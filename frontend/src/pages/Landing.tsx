@@ -201,7 +201,10 @@ export default function Landing() {
             <br />
             IPO appraisal
           </p>
-          <code className="mx-tag">Exact decimals · No silent assumptions</code>
+          <ul className="mx-tags" aria-label="Principles">
+            <li>Exact decimals</li>
+            <li>No silent assumptions</li>
+          </ul>
         </div>
         <a href="#abilities" className="mx-scroll">
           Scroll down
