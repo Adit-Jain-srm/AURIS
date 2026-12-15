@@ -627,6 +627,7 @@ def build_cme_deck() -> bytes:
             ("ppt/slides/slide1.xml", slide),
         ):
             info = zipfile.ZipInfo(name, date_time=(2026, 12, 1, 0, 0, 0))
+            info.create_system = 3  # Use the committed fixture's Unix ZIP metadata on every OS.
             archive.writestr(info, body)
     return buffer.getvalue()
 
