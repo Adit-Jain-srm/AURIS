@@ -24,6 +24,7 @@ class Unit(StrEnum):
     PERCENT = "percent"
     TIMES = "times"
     DAYS = "days"
+    MONTHS = "months"
     COUNT = "count"
     TEXT = "text"
     DATE = "date"

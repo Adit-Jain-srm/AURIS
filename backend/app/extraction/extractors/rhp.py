@@ -34,7 +34,7 @@ from app.extraction.periods import (
     parse_date,
 )
 from app.extraction.tables import StatementTable, extract_statement_tables
-from app.extraction.units import Unit
+from app.extraction.units import Unit, detect_money_unit, unit_after_number
 from app.models import DocumentType
 
 BASIS = "consolidated_restated"
@@ -121,6 +121,60 @@ _PUBLIC_PATTERN = re.compile(
     rf"\(B\)\s+Public\s+(?P<holders>\d+)\s+(?P<shares>{_COUNT})\s+-\s+-\s+{_COUNT}\s+(?P<pct>\d+\.\d+)",
     re.I,
 )
+_OBJECTS = re.compile(
+    r"(?P<v>The\s+objects\s+of\s+the\s+(?:Offer|Issue)\s+are\s+.{20,900}?\.)(?=\s+[A-Z]|\s*$)",
+    re.I | re.S,
+)
+_OFFER_EXPENSES = re.compile(
+    r"Offer\s+expenses\s+are\s+estimated\s+to\s+be\s+(?:approximately\s+)?(?:₹|Rs\.?|INR)\s*"
+    r"(?P<n>\[\W*\]|\d[\d,]*(?:\.\d+)?)\s*(?P<u>million|crore|lakhs?)",
+    re.I,
+)
+_PERIOD_WORD = (
+    r"(?P<m>\d{1,2}|one|two|three|six|nine|twelve|eighteen|twenty[\s-]+four|thirty[\s-]+six)"
+)
+_LOCKIN_PATTERNS = (
+    (
+        "lockin.promoter_contribution_months",
+        re.compile(
+            r"aggregate\s+of\s+(?P<pct>\d+(?:\.\d+)?)\s*%\s+of\s+the\s+fully\s+diluted\s+post-?\s*Offer"
+            rf".{{0,200}}?minimum\s+promoters?\W{{0,2}}\s+contribution\s+and\s+locked-?\s*in\s+for\s+a\s+period\s+of\s+{_PERIOD_WORD}\s+months",
+            re.I | re.S,
+        ),
+    ),
+    (
+        "lockin.promoter_excess_months",
+        re.compile(
+            r"in\s+excess\s+of\s+(?:the\s+)?(?:minimum\s+)?Promoters?\W{0,2}\s+Contribution,?\s+shall\s+be\s+"
+            rf"locked\s*-?\s*in\s+for\s+a\s+period\s+of\s+{_PERIOD_WORD}\s+months",
+            re.I | re.S,
+        ),
+    ),
+    (
+        "lockin.pre_offer_others_months",
+        re.compile(
+            r"pre-?\s*Offer\s+Equity\s+Share\s+capital\s+of\s+our\s+Company\s+held\s+by\s+persons\s+other\s+than"
+            rf"\s+our\s+Promoters.{{0,160}}?locked\s*-?\s*in\s+for\s+a\s+period\s+of\s+{_PERIOD_WORD}\s+months",
+            re.I | re.S,
+        ),
+    ),
+)
+_ANCHOR_LOCKIN = re.compile(
+    r"50\s*%\s+of\s+the\s+Equity\s+Shares\s+Allotted\s+to\s+Anchor\s+Investors.{0,80}?locked\s*-?\s*in\s+for"
+    r"\s+a\s+period\s+(?:of\s+)?(?P<a>\d{1,3})\s+days.{0,200}?remaining\s+50\s*%.{0,160}?"
+    r"period\s+(?:of\s+)?(?P<b>\d{1,3})\s+days",
+    re.I | re.S,
+)
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "six": 6, "nine": 9, "twelve": 12, "eighteen": 18,
+    "twenty four": 24, "thirty six": 36,
+}  # fmt: skip
+_RISK_HEADING = re.compile(r"^(?P<n>\d{1,3})\.$")
+_RISK_CATEGORY = re.compile(
+    r"^(?:(?:internal|external)\s+risk\s+factors?|risks?\s+(?:relat\w+|in\s+relation)\s+to\s+.{3,70})$",
+    re.I,
+)
+_SELLER_SHARES = re.compile(rf"Up\s+to\s+(?P<n>{_COUNT})\s+Equity\s+Shares", re.I)
 _PEER_RANGE = re.compile(
     r"highest\s+P/E\s+ratio\s+is\s+(?P<hi>\d+(?:\.\d+)?),\s+the\s+lowest\s+P/E\s+ratio\s+is\s+(?P<lo>\d+(?:\.\d+)?)"
     r"\s+and\s+the\s+average\s+P/E\s+ratio\s+is\s+(?P<avg>\d+(?:\.\d+)?)",
@@ -194,6 +248,13 @@ class RhpExtractor:
         self._shareholding(em, ctx)
         self._summary_financials(em, ctx)
         self._basis_for_offer_price(em, ctx)
+        self._authority_sellers(em, ctx)
+        self._seller_costs(em, ctx)
+        self._objects(em, ctx)
+        self._lockin(em, ctx)
+        self._contingent(em, ctx)
+        self._directors(em, ctx)
+        self._risk_factors(em, ctx)
         return em.output()
 
     # ------------------------------------------------------------------ page targeting
@@ -663,3 +724,414 @@ class RhpExtractor:
                         details={"kpi": label},
                     )
                 break
+
+    # ------------------------------------------------------------------ the full seller list
+
+    def _authority_sellers(self, em: Emitter, ctx: DocumentContext) -> None:
+        """Selling shareholders the cover leaves out, from "Authority for the Offer".
+
+        The cover table may list only some sellers and point to the complete list. Its rows are
+        matched to the cover by name, or (for a short defined name such as "XYZ India") by a
+        share count no other unmatched seller has. A matched seller with the same count is not
+        stated twice; a different count is emitted under the cover's name, so it is flagged as a
+        conflict. Sellers not on the cover are added.
+        """
+        pages = self._chapter(ctx, r"OTHER REGULATORY AND STATUTORY DISCLOSURES", (455, 480))
+        rows: list[tuple[str, ParsedNumber, int, list[RuledCell]]] = []
+        for number in pages:
+            for table in ctx.ruled_tables(number):
+                grid = table.texts()
+                head = " ".join(" ".join(r) for r in grid[:2]).lower()
+                if "selling shareholder" not in head or "offered shares" not in head:
+                    continue
+                for r_index, texts in enumerate(grid[1:], start=1):
+                    shares = _SELLER_SHARES.search(texts[1]) if len(texts) > 1 else None
+                    name = _clean_name(texts[0]) if texts else ""
+                    if not shares or not name:
+                        continue
+                    cells = self._non_empty(table.rows[r_index])[:2]
+                    rows.append((name, number_of(shares.group("n")), table.page, cells))
+        if not rows:
+            em.not_found("issue.selling_shareholder_shares", "no 'Authority for the Offer' table")
+            return
+        cover = {
+            _norm_name(c.entity or ""): c
+            for c in em.candidates
+            if c.field_key == "issue.selling_shareholder_shares" and c.entity
+        }
+        unmatched_cover = dict(cover)
+        pending: list[tuple[str, ParsedNumber, int, list[RuledCell]]] = []
+        for row in rows:
+            found = unmatched_cover.pop(_norm_name(row[0]), None)
+            if found is None:
+                pending.append(row)
+            elif found.value != row[1].value:
+                self._emit_seller(em, row, entity=found.entity or row[0])
+        for row in pending:
+            same_count = [c for c in unmatched_cover.values() if c.value == row[1].value]
+            rivals = [r for r in pending if r[1].value == row[1].value]
+            if len(same_count) == 1 and len(rivals) == 1:
+                match = same_count[0]
+                unmatched_cover.pop(_norm_name(match.entity or ""))
+                em.note(
+                    "matched",
+                    f"'{row[0]}' in Authority for the Offer is '{match.entity}' on the cover "
+                    "(same offered shares)",
+                    key="issue.selling_shareholder_shares",
+                    page=row[2],
+                )
+                continue
+            self._emit_seller(em, row, entity=row[0])
+
+    @staticmethod
+    def _emit_seller(
+        em: Emitter,
+        row: tuple[str, ParsedNumber, int, list[RuledCell]],
+        *,
+        entity: str,
+    ) -> None:
+        name, shares, page, cells = row
+        details: dict[str, object] = {"table": "Authority for the Offer", "complete_list": True}
+        if entity != name:
+            details["printed_name"] = name
+        em.number(
+            "issue.selling_shareholder_shares",
+            shares,
+            Unit.SHARES,
+            ref_for_ruled_cells(page, cells),
+            entity=entity,
+            details=details,
+        )
+
+    def _seller_costs(self, em: Emitter, ctx: DocumentContext) -> None:
+        """Cost of acquisition for sellers that have none yet, from the Capital Structure table."""
+        sellers = {
+            c.entity: c
+            for c in em.candidates
+            if c.field_key == "issue.selling_shareholder_shares" and c.entity
+        }
+        costed = {
+            c.entity for c in em.candidates if c.field_key == "issue.selling_shareholder_waca"
+        }
+        wanted = {name for name in sellers if name not in costed}
+        if not wanted:
+            return
+        for number in self._chapter(ctx, r"^CAPITAL STRUCTURE$", (105, 140)):
+            for table in ctx.ruled_tables(number):
+                grid = table.texts()
+                head = " ".join(" ".join(r) for r in grid[:9]).lower()
+                if "name" not in head or "weighted average" not in head:
+                    continue
+                if "cost of acquisition" not in " ".join(head.split()):
+                    continue
+                for row in table.rows:
+                    cells = self._non_empty(row)
+                    if len(cells) < 4 or not re.fullmatch(r"\d{1,3}\.", cells[0].text.strip()):
+                        continue
+                    name = _clean_name(cells[1].text)
+                    entity = next((w for w in wanted if _same_party(w, name)), None)
+                    if entity is None:
+                        continue
+                    printed = cells[3].text.strip()
+                    waca = re.sub(r"[&*^#]+$", "", printed).strip()
+                    parsed = parse_cell("-" if waca.lower() == "nil" else waca)
+                    if parsed is None or not parsed.is_value:
+                        em.note(
+                            "skipped",
+                            f"{entity}: cost of acquisition printed as {printed!r}",
+                            key="issue.selling_shareholder_waca",
+                            page=table.page,
+                        )
+                        continue
+                    em.number(
+                        "issue.selling_shareholder_waca",
+                        parsed,
+                        Unit.INR_PER_SHARE,
+                        ref_for_ruled_cells(table.page, [cells[1], cells[3]]),
+                        entity=entity,
+                        details={"printed": printed, "printed_name": name},
+                    )
+                    wanted.discard(entity)
+
+    # ------------------------------------------------------------------ objects, lock-in
+
+    def _objects(self, em: Emitter, ctx: DocumentContext) -> None:
+        finder = Finder(
+            ctx, pages=self._chapter(ctx, r"^OBJECTS OF THE (?:OFFER|ISSUE)$", (135, 145))
+        )
+        objects = finder.first(_OBJECTS)
+        if objects:
+            em.text("issue.objects", objects.group("v"), objects.ref("v"))
+        else:
+            em.not_found("issue.objects", "no 'The objects of the Offer are' sentence")
+        expenses = finder.first(_OFFER_EXPENSES)
+        if expenses:
+            unit = unit_after_number(" " + expenses.group("u"))
+            parsed = parse_cell(expenses.group("n"))
+            if unit is not None and parsed is not None:
+                em.number("issue.offer_expenses", parsed, unit, expenses.ref("n", "u"))
+
+    def _lockin(self, em: Emitter, ctx: DocumentContext) -> None:
+        finder = Finder(ctx, pages=self._chapter(ctx, r"^CAPITAL STRUCTURE$", (105, 140)))
+        for key, pattern in _LOCKIN_PATTERNS:
+            hit = finder.first(pattern)
+            months = _period_number(hit.group("m")) if hit else None
+            if hit is None or months is None:
+                em.not_found(key, "lock-in sentence not found in Capital Structure")
+                continue
+            em.decimal(key, Decimal(months), Unit.MONTHS, hit.group("m"), hit.ref("m"))
+            if key == "lockin.promoter_contribution_months":
+                em.number(
+                    "lockin.promoter_contribution_pct",
+                    hit.number("pct"),
+                    Unit.PERCENT,
+                    hit.ref("pct"),
+                    details={"basis": "fully diluted post-offer equity share capital"},
+                )
+        anchor = finder.first(_ANCHOR_LOCKIN)
+        if anchor:
+            for group, key in (
+                ("a", "lockin.anchor_first_half_days"),
+                ("b", "lockin.anchor_second_half_days"),
+            ):
+                em.number(key, anchor.number(group), Unit.DAYS, anchor.ref(group))
+        else:
+            em.not_found("lockin.anchor_first_half_days", "no anchor lock-in sentence")
+
+    # ------------------------------------------------------------------ contingent liabilities
+
+    def _contingent(self, em: Emitter, ctx: DocumentContext) -> None:
+        """The summary table, the disputed dues in its notes, and the commitments below it.
+
+        Each table carries its own unit; the 'as at' date is the one printed on the summary.
+        """
+        pages = self._chapter(ctx, r"^SUMMARY OF CONTINGENT LIABILITIES$", (95, 100))
+        when: Period | None = None
+        found = False
+        for number in pages:
+            page_unit = detect_money_unit(Finder(ctx, pages=[number]).text(number).text)
+            for table in sorted(ctx.ruled_tables(number), key=lambda t: t.bbox[1]):
+                grid = table.texts()
+                head = " ".join(" ".join(r) for r in grid[:3])
+                detected = detect_money_unit(head)
+                unit = detected.unit if detected else (page_unit.unit if page_unit else None)
+                labels = " ".join(r[1] if len(r) > 1 else "" for r in grid).lower()
+                dates = find_dates(head)
+                if dates and when is None:
+                    when = as_at(dates[0].value)
+                if unit is None or when is None:
+                    continue
+                if "name of the statute" in head.lower():
+                    found |= self._disputed_dues(em, table, unit, when)
+                elif "commitments" in labels:
+                    found |= self._commitments(em, table, unit, when)
+                elif "particulars" in head.lower():
+                    found |= self._contingent_summary(em, table, unit, when)
+        if not found:
+            em.not_found("contingent.total", "no contingent liabilities summary table")
+
+    def _contingent_summary(self, em: Emitter, table: RuledTable, unit: Unit, when: Period) -> bool:
+        emitted = False
+        for r_index, _texts in enumerate(table.texts()):
+            cells = self._non_empty(table.rows[r_index])
+            if len(cells) < 2:
+                continue
+            label = " ".join(cells[0].text.split())
+            parsed = parse_cell(cells[-1].text)
+            if parsed is None or not parsed.is_value or parse_cell(label) is not None:
+                continue
+            ref = ref_for_ruled_cells(table.page, [cells[0], cells[-1]])
+            if re.fullmatch(r"total", label, re.I):
+                em.number("contingent.total", parsed, unit, ref, period=when)
+            else:
+                em.number("contingent.item", parsed, unit, ref, period=when, entity=label)
+            emitted = True
+        return emitted
+
+    def _disputed_dues(self, em: Emitter, table: RuledTable, unit: Unit, when: Period) -> bool:
+        """Disputed dues not provided for, one row per statute and period; columns by header."""
+        grid = table.texts()
+        width = max(len(r) for r in grid)
+        header = [
+            " ".join(" ".join(r[c] for r in grid[:2] if c < len(r)).split()).lower()
+            for c in range(width)
+        ]
+
+        def column(word: str) -> int | None:
+            return next((c for c, h in enumerate(header) if word in h), None)
+
+        at = {w: column(w) for w in ("statute", "amount", "nature", "period", "forum")}
+        statute_at, amount_at = at["statute"], at["amount"]
+        if statute_at is None or amount_at is None:
+            em.note("skipped", "disputed dues table: no statute / amount column", page=table.page)
+            return False
+
+        def text_at(texts: list[str], key: str) -> str:
+            index = at[key]
+            return (
+                " ".join(texts[index].split()) if index is not None and index < len(texts) else ""
+            )
+
+        emitted = False
+        for r_index, texts in enumerate(grid):
+            if amount_at >= len(texts):
+                continue
+            parsed = parse_cell(texts[amount_at])
+            statute = text_at(texts, "statute")
+            if parsed is None or not parsed.is_value or not statute:
+                continue
+            relates_to = text_at(texts, "period")
+            cells = [c for c in table.rows[r_index] if c is not None and c.text.strip()]
+            em.number(
+                "contingent.disputed_dues",
+                parsed,
+                unit,
+                ref_for_ruled_cells(table.page, cells),
+                period=when,
+                entity=f"{statute} ({relates_to})" if relates_to else statute,
+                details={"nature": text_at(texts, "nature"), "forum": text_at(texts, "forum")},
+            )
+            emitted = True
+        return emitted
+
+    def _commitments(self, em: Emitter, table: RuledTable, unit: Unit, when: Period) -> bool:
+        emitted = False
+        for r_index, _texts in enumerate(table.texts()):
+            cells = self._non_empty(table.rows[r_index])
+            label_cell = next((c for c in cells if re.search(r"commitments", c.text, re.I)), None)
+            parsed = parse_cell(cells[-1].text) if cells else None
+            if label_cell is None or parsed is None or not parsed.is_value:
+                continue
+            key = (
+                "contingent.capital_commitments"
+                if re.match(r"\s*capital\s+commitments", label_cell.text, re.I)
+                else "contingent.other_commitments"
+            )
+            em.number(
+                key,
+                parsed,
+                unit,
+                ref_for_ruled_cells(table.page, [label_cell, cells[-1]]),
+                period=when,
+                details={"row_label": " ".join(label_cell.text.split())},
+            )
+            emitted = True
+        return emitted
+
+    # ------------------------------------------------------------------ board of directors
+
+    def _directors(self, em: Emitter, ctx: DocumentContext) -> None:
+        """Name, designation and DIN from the General Information board table.
+
+        The table also prints each director's home address; that column is never read.
+        """
+        found = False
+        for number in self._chapter(ctx, r"^GENERAL INFORMATION$", (95, 112)):
+            for table in ctx.ruled_tables(number):
+                grid = table.texts()
+                if not grid:
+                    continue
+                header = [" ".join(c.split()).lower() for c in grid[0]]
+                if "name" not in header or "designation" not in header or "din" not in header:
+                    continue
+                at = {h: header.index(h) for h in ("name", "designation", "din")}
+                for r_index, texts in enumerate(grid[1:], start=1):
+                    din = texts[at["din"]].strip() if len(texts) > at["din"] else ""
+                    if not re.fullmatch(r"\d{8}", din):
+                        continue
+                    row = table.rows[r_index]
+                    name_cell, role_cell, din_cell = (
+                        row[at[h]] for h in ("name", "designation", "din")
+                    )
+                    if name_cell is None or role_cell is None or din_cell is None:
+                        continue
+                    name = _clean_name(name_cell.text)
+                    role = re.sub(r"[*#^]+$", "", " ".join(role_cell.text.split())).strip()
+                    em.text(
+                        "director.designation",
+                        role,
+                        ref_for_ruled_cells(table.page, [name_cell, role_cell]),
+                        entity=name,
+                    )
+                    em.text(
+                        "director.din",
+                        din,
+                        ref_for_ruled_cells(table.page, [name_cell, din_cell]),
+                        entity=name,
+                    )
+                    found = True
+        if not found:
+            em.not_found("director.designation", "no Name / Designation / DIN board table")
+
+    # ------------------------------------------------------------------ risk factors
+
+    def _risk_factors(self, em: Emitter, ctx: DocumentContext) -> None:
+        """Every numbered risk factor heading, in order, with its category.
+
+        A heading is a row that starts with the next number ("12.") and the rows below it that
+        keep its hanging indent. Requiring the numbers to run in sequence keeps numbered lists
+        inside a risk factor's body text (tables of delays, notes "1.") out.
+        """
+        pages = self._chapter(ctx, r"RISK FACTORS$", (20, 90))
+        last = 0
+        category: str | None = None
+        for number in pages:
+            page = ctx.page(number)
+            rows = page.rows
+            i = 0
+            while i < len(rows):
+                words = [w for c in rows[i].cells for w in (c.words or ())]
+                text = " ".join(rows[i].text.split())
+                if _RISK_CATEGORY.match(text):
+                    category = text
+                head = _RISK_HEADING.match(words[0].text) if len(words) > 1 else None
+                if head is None or int(head.group("n")) != last + 1:
+                    i += 1
+                    continue
+                indent = words[1].bbox[0]
+                parts = [" ".join(w.text for w in words[1:])]
+                heading_cells = list(rows[i].cells)
+                j = i + 1
+                while j < len(rows) and j - i <= 10:
+                    first = min(rows[j].cells, key=lambda c: c.bbox[0])
+                    above = max(c.bbox[3] for c in rows[j - 1].cells)
+                    if abs(first.bbox[0] - indent) > 3 or first.bbox[1] - above > 6:
+                        break
+                    parts.append(rows[j].text)
+                    heading_cells += rows[j].cells
+                    j += 1
+                last = int(head.group("n"))
+                heading = " ".join(" ".join(parts).split())
+                em.text(
+                    "risk.factor",
+                    heading,
+                    ref_for_cells(heading_cells, number, page.method),
+                    details={"number": last, "category": category},
+                )
+                i = j
+        if last == 0:
+            em.not_found("risk.factor", "no numbered risk factor headings")
+
+
+def _clean_name(text: str) -> str:
+    return re.sub(r"[*#^]+$", "", " ".join(text.split())).strip()
+
+
+def _norm_name(text: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", _clean_name(text).lower().replace("’", "'"))
+
+
+def _same_party(a: str, b: str) -> bool:
+    """The same name, or one is the other plus more words ('X' and 'X and Y')."""
+    x, y = _norm_name(a).split(), _norm_name(b).split()
+    if not x or not y:
+        return False
+    short, long_ = (x, y) if len(x) <= len(y) else (y, x)
+    return long_[: len(short)] == short and len(short) >= 2
+
+
+def _period_number(word: str) -> int | None:
+    word = " ".join(word.lower().replace("-", " ").split())
+    if word.isdigit():
+        return int(word)
+    return _NUMBER_WORDS.get(word)

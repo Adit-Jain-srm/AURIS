@@ -87,6 +87,7 @@ const UNIT_SUFFIX: Record<string, string> = {
   INR_per_share: "per share",
   count: "",
   days: "days",
+  months: "months",
 };
 
 /** A fact's value as a person would read it. Exact digits come from the stored decimal text. */
@@ -132,7 +133,11 @@ export const GROUP_LABELS: Record<string, string> = {
   issuer: "Issuer",
   issue: "The offer",
   capital: "Capital and holdings",
+  lockin: "Lock-in",
+  governance: "Board of directors",
+  risk: "Risk factors",
   financial: "Financials (restated)",
+  contingent: "Contingent liabilities",
   valuation: "Valuation and peers",
   anchor: "Anchor investors",
   rating: "Credit rating",
