@@ -1,0 +1,208 @@
+{
+  "label": "SYNTHETIC TEST DOCUMENT - NOT TONBO DATA - FOR SOFTWARE TESTING ONLY",
+  "format_version": 1,
+  "documents": [
+    {
+      "file": "synthetic_rhp.pdf",
+      "doc_type": "rhp",
+      "page_count": 8,
+      "scanned_pages": [
+        8
+      ],
+      "page_labels": [
+        "i",
+        "ii",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ]
+    },
+    {
+      "file": "synthetic_price_band_ad.pdf",
+      "doc_type": "price_band_ad",
+      "page_count": 1,
+      "scanned_pages": [
+        1
+      ],
+      "redacted_pages": [
+        1
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "field_key": "issuer_name",
+      "value": "Example Optics Limited",
+      "unit": null,
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 1
+    },
+    {
+      "field_key": "face_value",
+      "value": "10",
+      "unit": "INR",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "price_band_low",
+      "value": "100",
+      "unit": "INR",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "price_band_high",
+      "value": "105",
+      "unit": "INR",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "fresh_issue_shares",
+      "value": "6000000",
+      "unit": "shares",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "ofs_shares",
+      "value": "4000000",
+      "unit": "shares",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "pre_issue_shares",
+      "value": "30000000",
+      "unit": "shares",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 5
+    },
+    {
+      "field_key": "promoter_holding_pre_issue_pct",
+      "value": "72.50",
+      "unit": "percent",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_rhp.pdf",
+      "page_number": 6
+    },
+    {
+      "field_key": "revenue_from_operations",
+      "value": "10250.50",
+      "unit": "INR_lakh",
+      "period": "FY2024",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "revenue_from_operations",
+      "value": "12480.75",
+      "unit": "INR_lakh",
+      "period": "FY2025",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "revenue_from_operations",
+      "value": "15102.30",
+      "unit": "INR_lakh",
+      "period": "FY2026",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "profit_after_tax",
+      "value": "1025.10",
+      "unit": "INR_lakh",
+      "period": "FY2024",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "profit_after_tax",
+      "value": "1310.40",
+      "unit": "INR_lakh",
+      "period": "FY2025",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "profit_after_tax",
+      "value": "1702.85",
+      "unit": "INR_lakh",
+      "period": "FY2026",
+      "accounting_basis": "consolidated",
+      "document": "synthetic_rhp.pdf",
+      "page_number": 7
+    },
+    {
+      "field_key": "price_band_low",
+      "value": "100",
+      "unit": "INR",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_price_band_ad.pdf",
+      "page_number": 1
+    },
+    {
+      "field_key": "price_band_high",
+      "value": "105",
+      "unit": "INR",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_price_band_ad.pdf",
+      "page_number": 1
+    },
+    {
+      "field_key": "bid_open_date",
+      "value": "2026-10-12",
+      "unit": "date",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_price_band_ad.pdf",
+      "page_number": 1
+    },
+    {
+      "field_key": "bid_close_date",
+      "value": "2026-10-14",
+      "unit": "date",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_price_band_ad.pdf",
+      "page_number": 1
+    },
+    {
+      "field_key": "minimum_bid_lot",
+      "value": "142",
+      "unit": "shares",
+      "period": null,
+      "accounting_basis": null,
+      "document": "synthetic_price_band_ad.pdf",
+      "page_number": 1
+    }
+  ]
+}

@@ -1,0 +1,306 @@
+"""API request/response contracts (Pydantic). Decimals serialise as strings."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from app.models import (
+    Confidentiality,
+    DocumentStatus,
+    DocumentType,
+    ExceptionKind,
+    ExceptionStatus,
+    ExtractionMethod,
+    FieldRole,
+    MetricStatus,
+    OcrStatus,
+    PageKind,
+    PolicyOutcome,
+    ReviewAction,
+    RunStatus,
+    Severity,
+    ValidationStatus,
+)
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite drops tzinfo; everything we store is UTC.
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
+
+
+class ORMModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --------------------------------------------------------------------------- documents
+
+
+class TocEntry(BaseModel):
+    level: int
+    title: str
+    start_page: int
+    end_page: int
+
+
+class DocumentRead(ORMModel):
+    id: uuid.UUID
+    filename: str
+    doc_type: DocumentType
+    classification_method: str
+    classification_confidence: float | None
+    classification_reason: str | None
+    content_type: str
+    size_bytes: int
+    sha256: str
+    version_label: str | None
+    document_date: date | None
+    owner: str | None
+    confidentiality: Confidentiality
+    is_synthetic: bool
+    page_count: int | None
+    status: DocumentStatus
+    status_detail: str | None
+    extractor_version: str | None
+    ingested_at: UtcDatetime
+    extracted_at: UtcDatetime | None
+
+
+class PageSummary(ORMModel):
+    page_number: int
+    page_label: str | None
+    width: float
+    height: float
+    kind: PageKind
+    char_count: int
+    image_coverage: float
+    section_path: list[str] | None
+    ocr_status: OcrStatus
+    ocr_engine: str | None
+    redacted_regions: list[list[float]] | None
+
+
+class DocumentDetail(DocumentRead):
+    toc: list[TocEntry] | None
+    pages: list[PageSummary]
+
+
+class EvidenceRead(ORMModel):
+    id: str
+    document_id: uuid.UUID
+    document_sha256: str
+    page_number: int
+    bbox: list[float]
+    text: str
+    method: ExtractionMethod
+    confidence: float | None
+    created_at: UtcDatetime
+
+
+class PageDetail(PageSummary):
+    document_id: uuid.UUID
+    text: str
+    evidence: list[EvidenceRead]
+
+
+class DuplicateDocument(BaseModel):
+    message: str
+    document_id: uuid.UUID
+
+
+# --------------------------------------------------------------------------- runs
+
+
+class RunCreate(BaseModel):
+    document_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class RunRead(ORMModel):
+    id: uuid.UUID
+    status: RunStatus
+    thread_id: str
+    document_ids: list[str]
+    manifest: dict[str, Any] | None
+    error: str | None
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+    finished_at: UtcDatetime | None
+
+
+# --------------------------------------------------------------------------- facts (Sprint 1+)
+
+
+class ExtractedFieldRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    document_id: uuid.UUID | None
+    field_key: str
+    role: FieldRole
+    raw_value: str
+    value_text: str | None
+    value_decimal: Decimal | None
+    original_unit: str | None
+    normalized_unit: str | None
+    period: str | None
+    accounting_basis: str | None
+    evidence_id: str | None
+    method: ExtractionMethod
+    confidence: float | None
+    validation_status: ValidationStatus
+    supersedes_id: uuid.UUID | None
+    entity: str | None
+    extractor: str | None
+    period_end: date | None
+    period_months: int | None
+    original_value: Decimal | None
+    value_date: date | None
+    page_number: int | None
+    source_priority: int | None
+    selected_candidate_id: uuid.UUID | None
+    details: dict[str, Any] | None
+    created_at: UtcDatetime
+
+
+class MetricRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    metric_key: str
+    value: Decimal | None
+    unit: str | None
+    formula: str
+    inputs: list[dict[str, Any]]
+    status: MetricStatus
+    blocked_reason: str | None
+    engine_version: str
+    computed_at: UtcDatetime
+
+
+class PolicyTestRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    rule_id: str
+    rule_version: str
+    clause: str
+    operator: str
+    threshold: str
+    actual_value: str | None
+    outcome: PolicyOutcome
+    evidence_ids: list[str]
+    metric_ids: list[str]
+    explanation: str
+    evaluated_at: UtcDatetime
+
+
+class ExceptionRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    kind: ExceptionKind
+    severity: Severity
+    status: ExceptionStatus
+    field_key: str | None
+    title: str
+    detail: str
+    evidence_ids: list[str]
+    candidate_ids: list[str]
+    details: dict[str, Any] | None
+    created_at: UtcDatetime
+    resolved_at: UtcDatetime | None
+
+
+class ReviewEventCreate(BaseModel):
+    actor: str = Field(min_length=1, max_length=128)
+    action: ReviewAction
+    target_type: str = Field(min_length=1, max_length=32)
+    target_id: str = Field(min_length=1, max_length=64)
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    # Every human decision must say why.
+    rationale: str = Field(min_length=3)
+
+
+class ReviewEventRead(ReviewEventCreate, ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID | None
+    exception_id: uuid.UUID | None
+    created_at: UtcDatetime
+
+
+# --------------------------------------------------------------------------- system
+
+
+class HealthRead(BaseModel):
+    status: str
+    version: str
+    database: str
+    storage: str
+    ocr_engine: str | None
+
+
+class StatsRead(BaseModel):
+    documents: int
+    documents_by_status: dict[str, int]
+    synthetic_documents: int
+    pages: int
+    scanned_pages: int
+    pages_needing_ocr_review: int
+    evidence: int
+    runs: int
+
+
+# --------------------------------------------------------------------------- facts
+
+
+class FieldSpecRead(BaseModel):
+    key: str
+    label: str
+    group: str
+    kind: str
+    unit: str
+    description: str
+    periodic: str
+    mandatory: bool
+    if_missing: Severity
+    sources: list[list[str]]  # authority tiers, most authoritative first
+    entity_scoped: bool
+    multi: bool
+    section: str
+
+
+class FieldDetail(BaseModel):
+    """A fact with the readings behind it, so a reviewer can compare sources."""
+
+    field: ExtractedFieldRead
+    selected: ExtractedFieldRead | None
+    supporting: list[ExtractedFieldRead]
+    competing: list[ExtractedFieldRead]
+    evidence: list[EvidenceRead]
+
+
+class GroupCoverage(BaseModel):
+    group: str
+    total: int
+    found: int
+
+
+class MissingField(BaseModel):
+    key: str
+    label: str
+    severity: Severity
+
+
+class CoverageRead(BaseModel):
+    mandatory_total: int
+    mandatory_found: int
+    missing: list[MissingField]
+    by_group: list[GroupCoverage]
+    candidates: int
+    canonical: int
+    needing_review: int
+    open_exceptions: dict[str, int]

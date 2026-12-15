@@ -1,0 +1,31 @@
+# Secrets and local config. Never commit these.
+.env
+.env.*
+!.env.example
+
+# Real, confidential or licensed source documents (RHP, anchor letter, policy, rating
+# rationale, exposure data ...). Keep them out of the public repository.
+/data/
+/private/
+fixtures/real/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+backend/var/
+*.db
+
+# Node
+node_modules/
+dist/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.tsbuildinfo

@@ -1,0 +1,62 @@
+# Local stack: PostgreSQL + API + web app. Files are kept on a Docker volume.
+#   cp .env.example .env    # optional: change ports/passwords
+#   docker compose up --build
+# Web app: http://localhost:8080   API docs: http://localhost:8000/docs
+# Ports are bound to 127.0.0.1 only (this computer), since the passwords are dev defaults.
+#
+# Object storage: the backend can also use any S3-compatible store
+# (AURIS_STORAGE_BACKEND=s3 plus the AURIS_S3_* settings). An S3 service is not part of
+# this compose file yet: the MinIO image is not pullable from Docker Hub any more, and the
+# replacement is still to be chosen (see README "Object storage").
+name: auris
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-auris}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-auris-local-dev}
+      POSTGRES_DB: ${POSTGRES_DB:-auris}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        # ocr-lite = PaddleOCR models on ONNX Runtime (fast build).
+        # ocr      = full PaddleOCR + PaddlePaddle (large download).
+        OCR_EXTRA: ${OCR_EXTRA:-ocr-lite}
+    environment:
+      AURIS_ENV: development
+      AURIS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-auris}:${POSTGRES_PASSWORD:-auris-local-dev}@postgres:5432/${POSTGRES_DB:-auris}
+      AURIS_STORAGE_BACKEND: local
+      AURIS_LOCAL_STORAGE_DIR: /data/storage
+      AURIS_OCR_ENGINE: ${AURIS_OCR_ENGINE:-auto}
+      AURIS_CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-8080}","http://localhost:5173"]'
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  storage:

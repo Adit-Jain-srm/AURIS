@@ -1,0 +1,80 @@
+"""FastAPI application factory.
+
+uvicorn app.main:app --reload
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import __version__
+from app.api import documents, evidence, facts, runs, system
+from app.config import Settings, get_settings
+from app.db import make_engine, make_session_factory
+from app.ingestion.ocr import OcrEngine, load_ocr_engine
+from app.services import Services
+from app.storage import build_store
+from app.workflow.graph import build_checkpointer, build_workflow
+
+_UNSET = object()
+
+
+def build_services(settings: Settings, ocr_engine: OcrEngine | object | None = _UNSET) -> Services:
+    engine = make_engine(settings.database_url)
+    services = Services(
+        settings=settings,
+        engine=engine,
+        session_factory=make_session_factory(engine),
+        store=build_store(settings),
+        ocr_engine=(
+            load_ocr_engine(settings.ocr_engine, settings.ocr_lang)
+            if ocr_engine is _UNSET
+            else ocr_engine  # type: ignore[arg-type]
+        ),
+    )
+    checkpointer, close_checkpointer = build_checkpointer(settings)
+    services.cleanups.append(close_checkpointer)
+    services.workflow = build_workflow(services, checkpointer)
+    return services
+
+
+def create_app(
+    settings: Settings | None = None, ocr_engine: OcrEngine | object | None = _UNSET
+) -> FastAPI:
+    settings = settings or get_settings()
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.services = build_services(settings, ocr_engine)
+        try:
+            yield
+        finally:
+            app.state.services.close()
+
+    app = FastAPI(
+        title="AURIS API",
+        version=__version__,
+        description="Evidence-first IPO appraisal workbench. AI extracts. Code calculates. "
+        "Humans approve.",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    for router in (system.router, documents.router, evidence.router, runs.router, facts.router):
+        app.include_router(router)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,426 @@
+"""Canonical database records (the shared data contracts).
+
+Sprint 0 populates Document, DocumentPage and Evidence. The remaining records
+(Run, ExtractedField, Metric, PolicyTest, ReviewException, ReviewEvent) are the
+agreed shapes that Sprint 1-2 fill in.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    event,
+)
+from sqlalchemy import Enum as SAEnum
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, Mapper, mapped_column, relationship
+
+from app.db import Base
+
+JSONType = JSON().with_variant(JSONB(), "postgresql")
+# Exact decimal storage for every financial value; never floats.
+DecimalType = Numeric(38, 10)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def str_enum(enum_cls: type[StrEnum]) -> SAEnum:
+    """Store enum *values* as VARCHAR (no native PG enum, so migrations stay simple)."""
+    return SAEnum(
+        enum_cls,
+        native_enum=False,
+        length=32,
+        values_callable=lambda members: [m.value for m in members],
+        validate_strings=True,
+    )
+
+
+# --------------------------------------------------------------------------- enums
+
+
+class DocumentType(StrEnum):
+    RHP = "rhp"
+    ANCHOR_LETTER = "anchor_letter"
+    INVESTMENT_POLICY = "investment_policy"
+    PRICE_BAND_AD = "price_band_ad"
+    MARKET_SNAPSHOT = "market_snapshot"
+    RATING_RATIONALE = "rating_rationale"
+    CME_EXPOSURE = "cme_exposure"
+    TEMPLATE_IPO_WORKING = "template_ipo_working"
+    TEMPLATE_IC_NOTE = "template_ic_note"
+    OTHER = "other"
+
+
+class Confidentiality(StrEnum):
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
+
+
+class DocumentStatus(StrEnum):
+    REGISTERED = "registered"
+    EXTRACTING = "extracting"
+    EXTRACTED = "extracted"
+    UNSUPPORTED = "unsupported"  # registered, but no extractor for this format yet
+    FAILED = "failed"
+
+
+class PageKind(StrEnum):
+    NATIVE = "native"
+    SCANNED = "scanned"
+    EMPTY = "empty"
+
+
+class OcrStatus(StrEnum):
+    NOT_NEEDED = "not_needed"
+    COMPLETED = "completed"
+    UNAVAILABLE = "unavailable"  # scanned, but no OCR engine installed: needs review
+    FAILED = "failed"
+
+
+class ExtractionMethod(StrEnum):
+    NATIVE_TEXT = "native_text"
+    OCR = "ocr"
+    VISION_LLM = "vision_llm"
+    MANUAL = "manual"
+
+
+class EvidenceOrigin(StrEnum):
+    """Who created an evidence record.
+
+    Ingestion records are what the page itself says (a text block, one line of OCR). Extraction
+    records are regions the extraction layer cut out to cite a value, such as a whole table
+    row. Only ingestion records may be read back as the text of a scanned page: reading
+    extraction's own output as scan text would duplicate it on every re-run.
+    """
+
+    INGESTION = "ingestion"
+    EXTRACTION = "extraction"
+
+
+class RunStatus(StrEnum):
+    CREATED = "created"
+    RUNNING = "running"
+    INTERRUPTED = "interrupted"  # waiting for a reviewer
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class FieldRole(StrEnum):
+    CANDIDATE = "candidate"  # raw extraction output; competing values are all kept
+    CANONICAL = "canonical"  # the value chosen by source hierarchy or a reviewer
+
+
+class ValidationStatus(StrEnum):
+    UNVALIDATED = "unvalidated"
+    VALID = "valid"
+    INVALID = "invalid"
+    NEEDS_REVIEW = "needs_review"
+    # The source prints a blank ([●]) because the value is not fixed yet: not a value, not an error.
+    PLACEHOLDER = "placeholder"
+
+
+class MetricStatus(StrEnum):
+    COMPUTED = "computed"
+    BLOCKED = "blocked"  # missing/invalid/non-comparable inputs
+    STALE = "stale"  # an input changed; awaiting recomputation
+
+
+class PolicyOutcome(StrEnum):
+    PASS = "pass"
+    FAIL = "fail"
+    CONDITIONAL = "conditional"
+    MANUAL_REVIEW = "manual_review"
+
+
+class ExceptionKind(StrEnum):
+    MISSING_FIELD = "missing_field"
+    SOURCE_CONFLICT = "source_conflict"
+    LOW_CONFIDENCE = "low_confidence"
+    STALE_DATA = "stale_data"
+    UNSUPPORTED_VALUE = "unsupported_value"
+    REDACTED_VALUE = "redacted_value"
+    CHRONOLOGY = "chronology"
+    POLICY_UNCERTAIN = "policy_uncertain"
+    EXTRACTION_ERROR = "extraction_error"
+    VALIDATION_FAILURE = "validation_failure"  # values that cannot all be true together
+    PLACEHOLDER = "placeholder"  # only source is a blank [●]; another source is needed
+
+
+class Severity(StrEnum):
+    BLOCKING = "blocking"
+    CRITICAL = "critical"
+    CONDITIONAL = "conditional"
+    INFORMATIONAL = "informational"
+
+
+class ExceptionStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    WAIVED = "waived"
+
+
+class ReviewAction(StrEnum):
+    CORRECT = "correct"
+    CONFIRM = "confirm"
+    WAIVE = "waive"
+    COMMENT = "comment"
+    APPROVE = "approve"
+    REJECT = "reject"
+
+
+# --------------------------------------------------------------------------- documents
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    filename: Mapped[str] = mapped_column(String(512))
+    doc_type: Mapped[DocumentType] = mapped_column(str_enum(DocumentType))
+    classification_method: Mapped[str] = mapped_column(String(16))  # manual | heuristic
+    classification_confidence: Mapped[float | None] = mapped_column(Float)
+    classification_reason: Mapped[str | None] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    version_label: Mapped[str | None] = mapped_column(String(64))
+    document_date: Mapped[date | None] = mapped_column(Date)
+    owner: Mapped[str | None] = mapped_column(String(128))
+    confidentiality: Mapped[Confidentiality] = mapped_column(str_enum(Confidentiality))
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    storage_key: Mapped[str] = mapped_column(String(1024))
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    toc: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONType)
+    status: Mapped[DocumentStatus] = mapped_column(
+        str_enum(DocumentStatus), default=DocumentStatus.REGISTERED
+    )
+    status_detail: Mapped[str | None] = mapped_column(Text)
+    extractor_version: Mapped[str | None] = mapped_column(String(32))
+    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    pages: Mapped[list[DocumentPage]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="DocumentPage.page_number",
+    )
+
+
+class DocumentPage(Base):
+    __tablename__ = "document_pages"
+    __table_args__ = (UniqueConstraint("document_id", "page_number"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    # 1-based physical page index in the original PDF (what a viewer's page box shows).
+    page_number: Mapped[int] = mapped_column(Integer)
+    # Printed page label if the PDF defines one (e.g. "iv", "123").
+    page_label: Mapped[str | None] = mapped_column(String(32))
+    width: Mapped[float] = mapped_column(Float)  # PDF points
+    height: Mapped[float] = mapped_column(Float)
+    kind: Mapped[PageKind] = mapped_column(str_enum(PageKind))
+    char_count: Mapped[int] = mapped_column(Integer)
+    image_coverage: Mapped[float] = mapped_column(Float)
+    text: Mapped[str] = mapped_column(Text, default="")
+    section_path: Mapped[list[str] | None] = mapped_column(JSONType)
+    ocr_status: Mapped[OcrStatus] = mapped_column(str_enum(OcrStatus))
+    ocr_engine: Mapped[str | None] = mapped_column(String(64))
+    redacted_regions: Mapped[list[list[float]] | None] = mapped_column(JSONType)
+
+    document: Mapped[Document] = relationship(back_populates="pages")
+
+
+class Evidence(Base):
+    """An immutable, citable region of a source page."""
+
+    __tablename__ = "evidence"
+    __table_args__ = (Index("ix_evidence_document_page", "document_id", "page_number"),)
+
+    # Deterministic id: same document + page + region + text always gives the same id.
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    document_sha256: Mapped[str] = mapped_column(String(64))
+    page_number: Mapped[int] = mapped_column(Integer)
+    bbox: Mapped[list[float]] = mapped_column(JSONType)  # [x0, y0, x1, y1] in PDF points
+    text: Mapped[str] = mapped_column(Text)
+    method: Mapped[ExtractionMethod] = mapped_column(str_enum(ExtractionMethod))
+    confidence: Mapped[float | None] = mapped_column(Float)  # None for a native text layer
+    origin: Mapped[EvidenceOrigin] = mapped_column(
+        str_enum(EvidenceOrigin), default=EvidenceOrigin.INGESTION, server_default="ingestion"
+    )
+    crop_key: Mapped[str | None] = mapped_column(String(1024))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# --------------------------------------------------------------------------- runs and facts
+
+
+class Run(Base):
+    __tablename__ = "runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    status: Mapped[RunStatus] = mapped_column(str_enum(RunStatus), default=RunStatus.CREATED)
+    thread_id: Mapped[str] = mapped_column(String(64))  # LangGraph checkpoint thread
+    document_ids: Mapped[list[str]] = mapped_column(JSONType)
+    manifest: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExtractedField(Base):
+    __tablename__ = "extracted_fields"
+    __table_args__ = (Index("ix_fields_run_key", "run_id", "role", "field_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    document_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("documents.id"))
+    field_key: Mapped[str] = mapped_column(String(128))
+    role: Mapped[FieldRole] = mapped_column(str_enum(FieldRole))
+    raw_value: Mapped[str] = mapped_column(Text)
+    value_text: Mapped[str | None] = mapped_column(Text)
+    value_decimal: Mapped[Decimal | None] = mapped_column(DecimalType)
+    original_unit: Mapped[str | None] = mapped_column(String(32))
+    normalized_unit: Mapped[str | None] = mapped_column(String(32))
+    period: Mapped[str | None] = mapped_column(String(64))
+    accounting_basis: Mapped[str | None] = mapped_column(String(32))
+    evidence_id: Mapped[str | None] = mapped_column(ForeignKey("evidence.id"))
+    method: Mapped[ExtractionMethod] = mapped_column(str_enum(ExtractionMethod))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    validation_status: Mapped[ValidationStatus] = mapped_column(
+        str_enum(ValidationStatus), default=ValidationStatus.UNVALIDATED
+    )
+    # A reviewer correction is a new row pointing at the row it replaces.
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("extracted_fields.id"))
+    # Who/what the value is about when it is not the issuer itself (a peer, an anchor investor).
+    entity: Mapped[str | None] = mapped_column(String(256))
+    extractor: Mapped[str | None] = mapped_column(String(64))  # name + version
+    period_end: Mapped[date | None] = mapped_column(Date)
+    period_months: Mapped[int | None] = mapped_column(Integer)  # 12 = full year, 3 = stub quarter
+    # value_decimal is in the normalized unit; this is the number as printed, in original_unit.
+    original_value: Mapped[Decimal | None] = mapped_column(DecimalType)
+    value_date: Mapped[date | None] = mapped_column(Date)
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    source_priority: Mapped[int | None] = mapped_column(Integer)  # 1 = most authoritative
+    # On a canonical row: the candidate it was chosen from.
+    selected_candidate_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("extracted_fields.id", name="fk_extracted_fields_selected_candidate")
+    )
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Metric(Base):
+    __tablename__ = "metrics"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    metric_key: Mapped[str] = mapped_column(String(128))
+    value: Mapped[Decimal | None] = mapped_column(DecimalType)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    formula: Mapped[str] = mapped_column(Text)
+    # Lineage: [{"field_id": ..., "field_key": ..., "value": "..."}]
+    inputs: Mapped[list[dict[str, Any]]] = mapped_column(JSONType)
+    status: Mapped[MetricStatus] = mapped_column(str_enum(MetricStatus))
+    blocked_reason: Mapped[str | None] = mapped_column(Text)
+    engine_version: Mapped[str] = mapped_column(String(32))
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PolicyTest(Base):
+    __tablename__ = "policy_tests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    rule_id: Mapped[str] = mapped_column(String(16))
+    rule_version: Mapped[str] = mapped_column(String(32))
+    clause: Mapped[str] = mapped_column(Text)
+    operator: Mapped[str] = mapped_column(String(16))
+    threshold: Mapped[str] = mapped_column(Text)  # kept as text: may be "BBB-" or "2000"
+    actual_value: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[PolicyOutcome] = mapped_column(str_enum(PolicyOutcome))
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    metric_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    explanation: Mapped[str] = mapped_column(Text)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReviewException(Base):
+    __tablename__ = "exceptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    kind: Mapped[ExceptionKind] = mapped_column(str_enum(ExceptionKind))
+    severity: Mapped[Severity] = mapped_column(str_enum(Severity))
+    status: Mapped[ExceptionStatus] = mapped_column(
+        str_enum(ExceptionStatus), default=ExceptionStatus.OPEN
+    )
+    field_key: Mapped[str | None] = mapped_column(String(128))
+    title: Mapped[str] = mapped_column(String(256))
+    detail: Mapped[str] = mapped_column(Text)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # The competing / affected extracted-field rows, so a reviewer can compare them.
+    candidate_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewEvent(Base):
+    """Append-only audit record of every human decision. Never updated or deleted."""
+
+    __tablename__ = "review_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("runs.id"))
+    exception_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("exceptions.id"))
+    actor: Mapped[str] = mapped_column(String(128))
+    action: Mapped[ReviewAction] = mapped_column(str_enum(ReviewAction))
+    target_type: Mapped[str] = mapped_column(String(32))
+    target_id: Mapped[str] = mapped_column(String(64))
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    rationale: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppendOnlyViolation(RuntimeError):
+    pass
+
+
+@event.listens_for(ReviewEvent, "before_update")
+def _forbid_review_event_update(_mapper: Mapper[Any], _conn: Any, _target: ReviewEvent) -> None:
+    raise AppendOnlyViolation("review_events is append-only; record a new event instead")
+
+
+@event.listens_for(ReviewEvent, "before_delete")
+def _forbid_review_event_delete(_mapper: Mapper[Any], _conn: Any, _target: ReviewEvent) -> None:
+    raise AppendOnlyViolation("review_events is append-only; events cannot be deleted")
