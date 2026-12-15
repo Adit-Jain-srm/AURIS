@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } from "../api";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
-import { formatDateTime, formatValue, GROUP_LABELS, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
+import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
 import { useLoad } from "../hooks";
 
 type Tab = "facts" | "exceptions" | "coverage";
@@ -17,6 +17,7 @@ function StatusBadge({ status }: { status: FieldRow["validation_status"] }) {
   if (status === "valid") return <Badge tone="good">Agreed</Badge>;
   if (status === "needs_review") return <Badge tone="warn">Needs review</Badge>;
   if (status === "placeholder") return <Badge tone="neutral">Blank</Badge>;
+  if (status === "superseded") return <Badge tone="neutral">Older version</Badge>;
   return <Badge tone="neutral">{status}</Badge>;
 }
 
@@ -38,7 +39,7 @@ function Sources({ fieldId, names, specLabel }: { fieldId: string; names: Map<st
             <th>Value as printed</th>
             <th>Normalised</th>
             <th>Document</th>
-            <th>Confidence</th>
+            <th>Read by</th>
           </tr>
         </thead>
         <tbody>
@@ -56,7 +57,7 @@ function Sources({ fieldId, names, specLabel }: { fieldId: string; names: Map<st
                 <td>
                   {link ? <Link to={link}>{names.get(row.document_id ?? "") ?? "document"} p.{row.page_number}</Link> : "-"}
                 </td>
-                <td>{row.confidence === null ? "text layer" : `${(row.confidence * 100).toFixed(1)}%`}</td>
+                <td>{methodLabel(row.method, row.confidence)}</td>
               </tr>
             );
           })}
@@ -310,7 +311,21 @@ export default function RunDetail() {
       <PageHeader
         title={`Run ${r.id.slice(0, 8)}`}
         subtitle={<>Started {formatDateTime(r.created_at)} · {r.document_ids.length} document(s) · extraction {r.manifest?.extraction?.extraction_version ?? "-"}</>}
-        actions={<RunBadge status={r.status} />}
+        actions={
+          <>
+            {r.status === "completed" && (
+              <>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "ipo-working")} download>
+                  IPO Working (XLSX)
+                </a>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "ic-note")} download>
+                  Draft IC Note (DOCX)
+                </a>
+              </>
+            )}
+            <RunBadge status={r.status} />
+          </>
+        }
       />
       {r.status === "running" || r.status === "created" ? (
         <Loading what="results (the run is still reading documents)" />

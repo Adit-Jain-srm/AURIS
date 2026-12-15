@@ -1,0 +1,308 @@
+{
+  "$defs": {
+    "DocumentType": {
+      "enum": [
+        "rhp",
+        "anchor_letter",
+        "investment_policy",
+        "price_band_ad",
+        "market_snapshot",
+        "rating_rationale",
+        "cme_exposure",
+        "template_ipo_working",
+        "template_ic_note",
+        "other"
+      ],
+      "title": "DocumentType",
+      "type": "string"
+    },
+    "EvidenceRecord": {
+      "additionalProperties": false,
+      "description": "Where on the source page a value was read.",
+      "properties": {
+        "bbox": {
+          "description": "[x0, y0, x1, y1] in PDF points, origin top-left",
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Bbox",
+          "type": "array"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "existing_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reuse this evidence record",
+          "title": "Existing Id"
+        },
+        "method": {
+          "$ref": "#/$defs/ExtractionMethod"
+        },
+        "page": {
+          "description": "1-based physical page of the original PDF / slide",
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "text": {
+          "description": "The printed text the value was read from",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "page",
+        "bbox",
+        "text",
+        "method"
+      ],
+      "title": "EvidenceRecord",
+      "type": "object"
+    },
+    "ExtractionMethod": {
+      "enum": [
+        "native_text",
+        "ocr",
+        "vision_llm",
+        "manual"
+      ],
+      "title": "ExtractionMethod",
+      "type": "string"
+    },
+    "PeriodRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "FY",
+            "STUB",
+            "AS_AT"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "months": {
+          "anyOf": [
+            {
+              "maximum": 24,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Months"
+        }
+      },
+      "required": [
+        "kind",
+        "end"
+      ],
+      "title": "PeriodRecord",
+      "type": "object"
+    },
+    "Unit": {
+      "enum": [
+        "INR",
+        "INR_thousand",
+        "INR_lakh",
+        "INR_million",
+        "INR_crore",
+        "INR_billion",
+        "INR_per_share",
+        "shares",
+        "percent",
+        "times",
+        "days",
+        "months",
+        "count",
+        "text",
+        "date",
+        "datetime"
+      ],
+      "title": "Unit",
+      "type": "string"
+    },
+    "ValidationStatus": {
+      "enum": [
+        "unvalidated",
+        "valid",
+        "invalid",
+        "needs_review",
+        "placeholder",
+        "superseded"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One reading of one fact, from one place in one document.",
+  "properties": {
+    "basis": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Accounting basis, e.g. consolidated",
+      "title": "Basis"
+    },
+    "decimals": {
+      "anyOf": [
+        {
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decimals"
+    },
+    "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+    },
+    "document_ref": {
+      "default": "",
+      "title": "Document Ref",
+      "type": "string"
+    },
+    "entity": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Peer / investor / shareholder",
+      "title": "Entity"
+    },
+    "evidence": {
+      "$ref": "#/$defs/EvidenceRecord"
+    },
+    "extractor": {
+      "description": "Extractor name and version",
+      "title": "Extractor",
+      "type": "string"
+    },
+    "field_key": {
+      "description": "A key from the field catalogue (GET /api/catalog/fields)",
+      "title": "Field Key",
+      "type": "string"
+    },
+    "period": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PeriodRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "raw": {
+      "description": "The value exactly as printed",
+      "title": "Raw",
+      "type": "string"
+    },
+    "source_type": {
+      "$ref": "#/$defs/DocumentType"
+    },
+    "status": {
+      "$ref": "#/$defs/ValidationStatus",
+      "default": "valid"
+    },
+    "unit": {
+      "$ref": "#/$defs/Unit",
+      "description": "The unit the value is printed in (money is not converted)"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Exact value as text: Decimal digits, ISO date/datetime, or the text itself",
+      "title": "Value"
+    },
+    "value_kind": {
+      "enum": [
+        "decimal",
+        "text",
+        "date",
+        "datetime",
+        "none"
+      ],
+      "title": "Value Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "field_key",
+    "value_kind",
+    "value",
+    "unit",
+    "raw",
+    "evidence",
+    "extractor",
+    "source_type"
+  ],
+  "title": "CandidateRecord",
+  "type": "object"
+}

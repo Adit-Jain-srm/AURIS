@@ -13,9 +13,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import documents, evidence, facts, runs, system
+from app.api import documents, evidence, exports, facts, runs, system
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
+from app.extraction.fallback import build_fallback
 from app.ingestion.ocr import OcrEngine, load_ocr_engine
 from app.services import Services
 from app.storage import build_store
@@ -36,6 +37,8 @@ def build_services(settings: Settings, ocr_engine: OcrEngine | object | None = _
             if ocr_engine is _UNSET
             else ocr_engine  # type: ignore[arg-type]
         ),
+        # Always installed: with no provider it only records which fields it would have asked.
+        fallback=build_fallback(settings),
     )
     checkpointer, close_checkpointer = build_checkpointer(settings)
     services.cleanups.append(close_checkpointer)
@@ -72,7 +75,14 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for router in (system.router, documents.router, evidence.router, runs.router, facts.router):
+    for router in (
+        system.router,
+        documents.router,
+        evidence.router,
+        runs.router,
+        facts.router,
+        exports.router,
+    ):
         app.include_router(router)
     return app
 

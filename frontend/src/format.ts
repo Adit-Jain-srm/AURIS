@@ -145,3 +145,16 @@ export const GROUP_LABELS: Record<string, string> = {
   exposure: "Bank exposure",
   policy: "Policy rules (draft)",
 };
+
+const METHOD_LABELS: Record<string, string> = {
+  native_text: "PDF text layer",
+  ocr: "OCR",
+  vision_llm: "Vision model (needs review)",
+  manual: "Entered by a person",
+};
+
+/** How a value was read, for people: a vision-model reading is never shown as plain text. */
+export function methodLabel(method: string, confidence: number | null = null): string {
+  const label = METHOD_LABELS[method] ?? method.replace(/_/g, " ");
+  return confidence !== null ? `${label} · ${(confidence * 100).toFixed(1)}%` : label;
+}

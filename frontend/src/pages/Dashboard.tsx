@@ -93,10 +93,11 @@ export default function Dashboard() {
           <li className="done">Upload, fingerprint (SHA-256) and register documents</li>
           <li className="done">Read text-based PDF pages, keeping original page numbers</li>
           <li className="done">Detect scanned pages and read them with OCR, with image crops as proof</li>
-          <li className="todo">Extract structured fields (Sprint 1)</li>
-          <li className="todo">Calculate metrics in exact decimals (Sprint 1)</li>
-          <li className="todo">Check the seven policy rules (Sprint 1)</li>
-          <li className="todo">Review exceptions, approve, export reports (Sprint 2)</li>
+          <li className="done">Extract structured fields with their source page, and flag conflicts, gaps and stale values</li>
+          <li className="done">Draft IPO Working and IC Note exports (layout not yet checked against the approved templates)</li>
+          <li className="todo">Calculate metrics in exact decimals (Sprint 1 analytics)</li>
+          <li className="todo">Check the seven policy rules (Sprint 1 analytics)</li>
+          <li className="todo">Review exceptions and approve (Sprint 2)</li>
         </ul>
       </section>
     </>

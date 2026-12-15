@@ -1,0 +1,745 @@
+{
+  "label": "SYNTHETIC packet answer key - NOT TONBO DATA (truth by construction)",
+  "format_version": 2,
+  "documents": [
+    {
+      "file": "rhp.pdf",
+      "doc_type": "rhp",
+      "scanned": false
+    },
+    {
+      "file": "price_band_ad.pdf",
+      "doc_type": "price_band_ad",
+      "scanned": true
+    },
+    {
+      "file": "nse_parameters.pdf",
+      "doc_type": "market_snapshot",
+      "scanned": false
+    },
+    {
+      "file": "anchor_allocation.pdf",
+      "doc_type": "anchor_letter",
+      "scanned": false
+    },
+    {
+      "file": "rating_rationale.pdf",
+      "doc_type": "rating_rationale",
+      "scanned": false
+    },
+    {
+      "file": "investment_policy.pdf",
+      "doc_type": "investment_policy",
+      "scanned": true
+    },
+    {
+      "file": "cme_exposure.pptx",
+      "doc_type": "cme_exposure",
+      "scanned": false
+    }
+  ],
+  "facts": [
+    {
+      "field": "issuer.name",
+      "value": "Example Optics Limited",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issuer.cin",
+      "value": "U12345KA2001PLC012345",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issuer.incorporation_date",
+      "value": "2001-03-03",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.rhp_date",
+      "value": "2026-10-05",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.face_value",
+      "value": "10",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.total_shares",
+      "value": "1000000",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.ofs_shares",
+      "value": "1000000",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.fresh_issue_shares",
+      "value": "0",
+      "period": null,
+      "entity": null,
+      "page": 4,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.employee_reservation_shares",
+      "value": "10000",
+      "period": null,
+      "entity": null,
+      "page": 4,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "capital.pre_offer_shares",
+      "value": "5000000",
+      "period": null,
+      "entity": null,
+      "page": 4,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "capital.post_offer_shares",
+      "value": "5000000",
+      "period": null,
+      "entity": null,
+      "page": 4,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.date_anchor",
+      "value": "2026-10-12",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.date_open",
+      "value": "2026-10-13",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.date_close",
+      "value": "2026-10-15",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.registrar",
+      "value": "Gamma Registrars Limited",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.selling_shareholder_shares",
+      "value": "600000",
+      "period": null,
+      "entity": "Asha Rao",
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.selling_shareholder_waca",
+      "value": "10.50",
+      "period": null,
+      "entity": "Asha Rao",
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.selling_shareholder_shares",
+      "value": "400000",
+      "period": null,
+      "entity": "Example Holdings Private Limited",
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.selling_shareholder_waca",
+      "value": "25.00",
+      "period": null,
+      "entity": "Example Holdings Private Limited",
+      "page": 1,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "holding.promoter_pre_shares",
+      "value": "3600000",
+      "period": null,
+      "entity": null,
+      "page": 5,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "holding.promoter_pre_pct",
+      "value": "72.00",
+      "period": null,
+      "entity": null,
+      "page": 5,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "lockin.promoter_contribution_months",
+      "value": "18",
+      "period": null,
+      "entity": null,
+      "page": 5,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "lockin.anchor_first_half_days",
+      "value": "90",
+      "period": null,
+      "entity": null,
+      "page": 5,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "lockin.anchor_second_half_days",
+      "value": "30",
+      "period": null,
+      "entity": null,
+      "page": 5,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.revenue_from_operations",
+      "value": "1",
+      "period": "3M_to_2026-06-30",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.revenue_from_operations",
+      "value": "1E+1",
+      "period": "FY2026",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.revenue_from_operations",
+      "value": "10.5",
+      "period": "FY2025",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.revenue_from_operations",
+      "value": "9.5",
+      "period": "FY2024",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.pat",
+      "value": "0.3",
+      "period": "3M_to_2026-06-30",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.pat",
+      "value": "2.5",
+      "period": "FY2026",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.pat",
+      "value": "3",
+      "period": "FY2025",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.pat",
+      "value": "2",
+      "period": "FY2024",
+      "entity": null,
+      "page": 7,
+      "mandatory": true,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.eps_diluted",
+      "value": "0.60",
+      "period": "3M_to_2026-06-30",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.eps_diluted",
+      "value": "5.00",
+      "period": "FY2026",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.eps_diluted",
+      "value": "6.00",
+      "period": "FY2025",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.eps_diluted",
+      "value": "4.00",
+      "period": "FY2024",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_equity",
+      "value": "2E+1",
+      "period": "AS_AT_2026-06-30",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_equity",
+      "value": "19.7",
+      "period": "AS_AT_2026-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_equity",
+      "value": "17.2",
+      "period": "AS_AT_2025-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_equity",
+      "value": "14.2",
+      "period": "AS_AT_2024-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_assets",
+      "value": "28",
+      "period": "AS_AT_2026-06-30",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_assets",
+      "value": "28",
+      "period": "AS_AT_2026-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_assets",
+      "value": "25",
+      "period": "AS_AT_2025-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "fin.total_assets",
+      "value": "21.2",
+      "period": "AS_AT_2024-03-31",
+      "entity": null,
+      "page": 7,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "valuation.peer_pe_high",
+      "value": "40.00",
+      "period": null,
+      "entity": null,
+      "page": 8,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "valuation.peer_pe_low",
+      "value": "20.00",
+      "period": null,
+      "entity": null,
+      "page": 8,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "valuation.peer_pe_average",
+      "value": "30.00",
+      "period": null,
+      "entity": null,
+      "page": 8,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "valuation.eps_weighted_diluted",
+      "value": "5.17",
+      "period": null,
+      "entity": null,
+      "page": 8,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "valuation.ronw_weighted",
+      "value": "12.50",
+      "period": null,
+      "entity": null,
+      "page": 8,
+      "mandatory": false,
+      "document": "rhp.pdf"
+    },
+    {
+      "field": "issue.price_band_low",
+      "value": "100",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "price_band_ad.pdf"
+    },
+    {
+      "field": "issue.price_band_high",
+      "value": "105",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "price_band_ad.pdf"
+    },
+    {
+      "field": "issue.lot_size",
+      "value": "140",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "price_band_ad.pdf"
+    },
+    {
+      "field": "valuation.pe_cap_reported",
+      "value": "21.00",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "price_band_ad.pdf"
+    },
+    {
+      "field": "valuation.pe_floor_reported",
+      "value": "20.00",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "price_band_ad.pdf"
+    },
+    {
+      "field": "issue.employee_discount",
+      "value": "5",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "nse_parameters.pdf"
+    },
+    {
+      "field": "market.tick_size",
+      "value": "1",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "nse_parameters.pdf"
+    },
+    {
+      "field": "issue.anchor_shares",
+      "value": "300000",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "anchor.allocation_price",
+      "value": "105",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "anchor.date",
+      "value": "2026-10-12",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "anchor.investor_shares",
+      "value": "100000",
+      "period": null,
+      "entity": "Alpha Mutual Fund",
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "anchor.investor_shares",
+      "value": "50000",
+      "period": null,
+      "entity": "Beta Mutual Fund",
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "anchor.investor_shares",
+      "value": "150000",
+      "period": null,
+      "entity": "Gamma Life Insurance",
+      "page": 1,
+      "mandatory": false,
+      "document": "anchor_allocation.pdf"
+    },
+    {
+      "field": "rating.agency",
+      "value": "Crisil",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rating_rationale.pdf"
+    },
+    {
+      "field": "rating.long_term",
+      "value": "BBB",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rating_rationale.pdf"
+    },
+    {
+      "field": "rating.outlook",
+      "value": "Stable",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "rating_rationale.pdf"
+    },
+    {
+      "field": "rating.date",
+      "value": "2026-08-14",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rating_rationale.pdf"
+    },
+    {
+      "field": "rating.facility_amount",
+      "value": "250",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "rating_rationale.pdf"
+    },
+    {
+      "field": "policy.mainboard.rating_min",
+      "value": "BBB",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.mainboard.post_issue_mcap_min",
+      "value": "1500",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.mainboard.profit_years",
+      "value": "3",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.mainboard.free_float_min_pct",
+      "value": "12",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.mainboard.bank_holding_max_pct",
+      "value": "2",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.mainboard.concentration_max",
+      "value": "40",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "policy.stop_loss.pct",
+      "value": "8",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": true,
+      "document": "investment_policy.pdf"
+    },
+    {
+      "field": "exposure.capital_market_total",
+      "value": "500.25",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "cme_exposure.pptx"
+    },
+    {
+      "field": "exposure.as_of",
+      "value": "2026-09-30",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "cme_exposure.pptx"
+    },
+    {
+      "field": "exposure.limit_internal_pct_networth",
+      "value": "12",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "cme_exposure.pptx"
+    },
+    {
+      "field": "exposure.utilisation_pct_networth",
+      "value": "3.50",
+      "period": null,
+      "entity": null,
+      "page": 1,
+      "mandatory": false,
+      "document": "cme_exposure.pptx"
+    }
+  ]
+}

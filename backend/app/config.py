@@ -53,6 +53,33 @@ class Settings(BaseSettings):
     # are flagged as stale. Unset: no staleness check (the capture times are still recorded).
     appraisal_as_of: datetime | None = None
     snapshot_max_age_hours: int = Field(default=24, ge=1)
+    # A credit rating older than this (before the appraisal time, or else the bid opening date)
+    # is flagged: ratings are reviewed at least once a year.
+    rating_max_age_days: int = Field(default=365, ge=1)
+    # Exposure data is reported quarterly: older than this and it may no longer be current.
+    exposure_max_age_days: int = Field(default=100, ge=1)
+
+    # Vision-LLM fallback for fields the rule-based extractors could not read well (see
+    # app/extraction/fallback.py). Off by default. "replay" answers from a recorded file and
+    # sends nothing anywhere; "anthropic" sends page images to an external model and runs only
+    # when vision_fallback_approved is set AND the document is synthetic or no more
+    # confidential than vision_fallback_max_confidentiality. Uploads default to confidential.
+    vision_fallback: Literal["none", "replay", "anthropic"] = "none"
+    vision_fallback_approved: bool = False
+    vision_fallback_max_confidentiality: Literal[
+        "public", "internal", "confidential", "restricted"
+    ] = "public"
+    vision_fallback_replay_path: Path | None = None
+    # The ID of the model your organisation approved for this use. No default on purpose:
+    # the anthropic provider will not start until someone names one.
+    vision_fallback_model: str = ""
+    vision_fallback_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    # A rule-based reading with OCR confidence below this is re-read by the fallback.
+    vision_fallback_min_confidence: float = Field(default=0.90, ge=0.0, le=1.0)
+    vision_fallback_max_pages: int = Field(default=4, ge=0)  # pages sent per document
+    # Page images are rendered to fit the model's vision limits so it never resizes them.
+    vision_fallback_max_edge_px: int = Field(default=2576, ge=256)
+    vision_fallback_max_image_tokens: int = Field(default=4784, ge=64)
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

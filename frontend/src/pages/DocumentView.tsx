@@ -11,7 +11,7 @@ import {
   StatusBadge,
   SyntheticBadge,
 } from "../components";
-import { bboxToPercent, formatBytes, formatDateTime, isBusy } from "../format";
+import { bboxToPercent, formatBytes, formatDateTime, isBusy, methodLabel } from "../format";
 import { useLoad } from "../hooks";
 
 function EvidencePanel({ evidence, onClose }: { evidence: EvidenceRead; onClose: () => void }) {
@@ -46,8 +46,7 @@ function EvidencePanel({ evidence, onClose }: { evidence: EvidenceRead; onClose:
         <dd>{evidence.page_number} (original PDF page)</dd>
         <dt>Found by</dt>
         <dd>
-          {evidence.method === "ocr" ? "OCR" : "PDF text layer"}
-          {evidence.confidence !== null && ` · confidence ${(evidence.confidence * 100).toFixed(1)}%`}
+          {methodLabel(evidence.method, evidence.confidence)}
         </dd>
         <dt>Box (pt)</dt>
         <dd>{evidence.bbox.map((v) => v.toFixed(1)).join(", ")}</dd>
@@ -110,7 +109,7 @@ function PageViewer({ documentId, pageNumber, initialEvidenceId }: { documentId:
             <button
               key={e.id}
               type="button"
-              className={`box ${e.method === "ocr" ? "box-ocr" : ""} ${e.id === selectedId ? "box-active" : ""}`}
+              className={`box ${e.method === "ocr" ? "box-ocr" : ""} ${e.method === "vision_llm" ? "box-vision" : ""} ${e.id === selectedId ? "box-active" : ""}`}
               style={bboxToPercent(e.bbox, p.width, p.height)}
               onClick={() => setSelectedId(e.id)}
               aria-label={`Evidence: ${e.text.slice(0, 80)}`}

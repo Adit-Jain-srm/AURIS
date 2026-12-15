@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter, defaultdict
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
 
 from app.api.deps import DbSession
 from app.extraction.catalog import all_specs
+from app.extraction.contract import json_schemas
 from app.models import (
     Evidence,
     ExceptionKind,
@@ -47,6 +49,12 @@ def _require_run(db: DbSession, run_id: uuid.UUID) -> Run:
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")
     return run
+
+
+@router.get("/catalog/schema")
+def worker_contract_schema() -> dict[str, Any]:
+    """JSON Schema of the extraction-worker contract (WorkerOutput, CandidateRecord)."""
+    return json_schemas()
 
 
 @router.get("/catalog/fields", response_model=list[FieldSpecRead])

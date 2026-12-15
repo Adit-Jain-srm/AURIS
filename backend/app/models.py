@@ -140,6 +140,8 @@ class ValidationStatus(StrEnum):
     NEEDS_REVIEW = "needs_review"
     # The source prints a blank ([●]) because the value is not fixed yet: not a value, not an error.
     PLACEHOLDER = "placeholder"
+    # Read from an older version of a document that a newer upload replaces: kept, never used.
+    SUPERSEDED = "superseded"
 
 
 class MetricStatus(StrEnum):
@@ -167,6 +169,11 @@ class ExceptionKind(StrEnum):
     EXTRACTION_ERROR = "extraction_error"
     VALIDATION_FAILURE = "validation_failure"  # values that cannot all be true together
     PLACEHOLDER = "placeholder"  # only source is a blank [●]; another source is needed
+    # The document itself cannot be relied on as given: a guessed type, an older version,
+    # synthetic material mixed with real, a date after the appraisal.
+    DOCUMENT_VALIDITY = "document_validity"
+    BASIS_MISMATCH = "basis_mismatch"  # statements on different accounting bases
+    MODEL_READING = "model_reading"  # value read by the Vision-LLM fallback: confirm it
 
 
 class Severity(StrEnum):
