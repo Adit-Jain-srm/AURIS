@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "ReplayReading": {
+      "additionalProperties": false,
+      "description": "A recorded reading, tied to the exact document (by SHA-256) and page it was read from.",
+      "properties": {
+        "basis": {
+          "default": "not_stated",
+          "enum": [
+            "consolidated_restated",
+            "standalone_restated",
+            "consolidated",
+            "standalone",
+            "not_stated"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "bbox_px": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Bbox Px",
+          "type": "array"
+        },
+        "confidence": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "document_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Document Sha256",
+          "type": "string"
+        },
+        "entity": {
+          "default": "",
+          "title": "Entity",
+          "type": "string"
+        },
+        "field_key": {
+          "title": "Field Key",
+          "type": "string"
+        },
+        "found": {
+          "title": "Found",
+          "type": "boolean"
+        },
+        "page": {
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "period_end": {
+          "default": "",
+          "title": "Period End",
+          "type": "string"
+        },
+        "period_kind": {
+          "default": "NONE",
+          "enum": [
+            "FY",
+            "STUB",
+            "AS_AT",
+            "NONE"
+          ],
+          "title": "Period Kind",
+          "type": "string"
+        },
+        "period_months": {
+          "default": 0,
+          "title": "Period Months",
+          "type": "integer"
+        },
+        "printed_text": {
+          "default": "",
+          "title": "Printed Text",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field_key",
+        "found",
+        "document_sha256",
+        "page"
+      ],
+      "title": "ReplayReading",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A file of recorded readings: the `auris.vision-replay/1` fixture format.",
+  "properties": {
+    "format": {
+      "const": "auris.vision-replay/1",
+      "title": "Format",
+      "type": "string"
+    },
+    "readings": {
+      "items": {
+        "$ref": "#/$defs/ReplayReading"
+      },
+      "title": "Readings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format"
+  ],
+  "title": "ReplayFile",
+  "type": "object"
+}

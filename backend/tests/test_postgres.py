@@ -123,3 +123,61 @@ def test_decimal_values_round_trip_exactly(pg_client: TestClient) -> None:
         with services.session_factory() as session:
             session.execute(delete(Run).where(Run.id == run_id))  # cascades to the field
             session.commit()
+
+
+def test_a_failed_run_resumes_after_a_restart_from_its_postgres_checkpoint(
+    tmp_path: Path, rhp_pdf: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fail at aggregation, shut the app down, start a new one: the run finishes from its
+    checkpoint without reading the document again."""
+    import app.workflow.graph as graph
+
+    settings = Settings(
+        env="test",
+        database_url=POSTGRES_URL or "",
+        local_storage_dir=tmp_path / "storage",
+        _env_file=None,  # type: ignore[call-arg]
+    )
+    calls = {"workers": 0}
+    real_worker, real_aggregate = graph.extract_document_worker, graph.aggregate_outputs
+
+    def counting_worker(*args, **kwargs):  # type: ignore[no-untyped-def]
+        calls["workers"] += 1
+        return real_worker(*args, **kwargs)
+
+    def failing(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        raise RuntimeError("simulated crash during aggregation")
+
+    monkeypatch.setattr(graph, "extract_document_worker", counting_worker)
+    monkeypatch.setattr(graph, "aggregate_outputs", failing)
+    with TestClient(create_app(settings, ocr_engine=FakeOcr())) as first:
+        upload = first.post(
+            "/api/documents",
+            files={"file": ("pg-resume.pdf", unique_pdf(rhp_pdf), "application/pdf")},
+            data={"doc_type": "rhp", "is_synthetic": "true"},
+        )
+        document_id = uuid.UUID(upload.json()["id"])
+        run_id = first.post("/api/runs", json={"document_ids": [str(document_id)]}).json()["id"]
+        failed = first.get(f"/api/runs/{run_id}").json()
+        thread_id = failed["thread_id"]
+    try:
+        assert failed["status"] == "failed", failed
+        assert calls["workers"] == 1
+
+        monkeypatch.setattr(graph, "aggregate_outputs", real_aggregate)
+        with TestClient(create_app(settings, ocr_engine=FakeOcr())) as second:  # "restarted"
+            assert second.post(f"/api/runs/{run_id}/resume").status_code == 202
+            resumed = second.get(f"/api/runs/{run_id}").json()
+            assert resumed["status"] == "completed", resumed
+            assert resumed["manifest"]["extraction"]["workers"] == {"rhp": 1}
+            assert calls["workers"] == 1  # the checkpointed worker output was reused
+            assert second.post(f"/api/runs/{run_id}/resume").status_code == 409  # nothing left
+            services = second.app.state.services  # type: ignore[attr-defined]
+            services.workflow.checkpointer.delete_thread(thread_id)
+    finally:
+        with TestClient(create_app(settings, ocr_engine=FakeOcr())) as cleanup:
+            services = cleanup.app.state.services  # type: ignore[attr-defined]
+            with services.session_factory() as session:
+                session.execute(delete(Run).where(Run.id == uuid.UUID(run_id)))
+                session.execute(delete(Document).where(Document.id == document_id))
+                session.commit()

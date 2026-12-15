@@ -35,9 +35,16 @@ from app.extraction.periods import (
 )
 from app.extraction.tables import StatementTable, extract_statement_tables
 from app.extraction.units import Unit, detect_money_unit, unit_after_number
-from app.models import DocumentType
+from app.models import DocumentType, ValidationStatus
 
-BASIS = "consolidated_restated"
+BASIS = "consolidated_restated"  # what the Summary Financial Information chapter presents
+# Accounting basis as printed in a statement's heading. Most specific first.
+_BASIS_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"restated\s+(?:summary\s+)?consolidated", re.I), "consolidated_restated"),
+    (re.compile(r"restated\s+(?:summary\s+)?standalone", re.I), "standalone_restated"),
+    (re.compile(r"\bconsolidated\b", re.I), "consolidated"),
+    (re.compile(r"\bstandalone\b", re.I), "standalone"),
+)
 _COUNT = r"\d{1,3}(?:,\d{2,3})*"
 _APOS = "'’"
 
@@ -461,14 +468,31 @@ class RhpExtractor:
 
     # ------------------------------------------------------------------ restated statements
 
+    @staticmethod
+    def statement_basis(text: str) -> tuple[str, str]:
+        """The accounting basis a page's statements are on, and how that was decided."""
+        found: list[str] = []
+        remaining = text
+        for pattern, basis in _BASIS_PATTERNS:
+            if pattern.search(remaining):
+                found.append(basis)
+                remaining = pattern.sub(" ", remaining)
+        if not found:
+            return BASIS, "chapter default: the page does not print a basis"
+        if len({b.replace("_restated", "") for b in found}) > 1:
+            return found[0], "ambiguous: the page names " + " and ".join(found)
+        return found[0], "printed on the page"
+
     def _summary_financials(self, em: Emitter, ctx: DocumentContext) -> None:
         pages = self._chapter(ctx, r"^SUMMARY FINANCIAL INFORMATION$", (88, 100))
         carried_unit: Unit | None = None
         for number in pages:
-            for table in extract_statement_tables(ctx.page(number)):
+            view = ctx.page(number)
+            basis, how = self.statement_basis(view.text)
+            for table in extract_statement_tables(view):
                 unit = table.unit.unit if table.unit else carried_unit
                 carried_unit = unit or carried_unit
-                self._statement(em, ctx, table, unit)
+                self._statement(em, ctx, table, unit, basis, how)
 
     @staticmethod
     def _kind(table: StatementTable) -> str:
@@ -483,7 +507,13 @@ class RhpExtractor:
         return "unknown"
 
     def _statement(
-        self, em: Emitter, ctx: DocumentContext, table: StatementTable, unit: Unit | None
+        self,
+        em: Emitter,
+        ctx: DocumentContext,
+        table: StatementTable,
+        unit: Unit | None,
+        basis: str = BASIS,
+        basis_source: str = "chapter default",
     ) -> None:
         kind = self._kind(table)
         mapping = {"bs": _BALANCE, "pnl": _PNL, "cf": _CASHFLOW}.get(kind)
@@ -518,15 +548,21 @@ class RhpExtractor:
                     if want_point != (cell.period.kind == "AS_AT"):
                         continue
                     refs = [*row.row.label_cells(), cell.cell]
-                    em.number(
+                    candidate = em.number(
                         key,
                         cell.number,
                         row_unit,
                         ref_for_cells(refs, table.page, row.row.method),
                         period=cell.period,
-                        basis=BASIS,
-                        details={"row_label": row.label},
+                        basis=basis,
+                        details={"row_label": row.label, "basis_source": basis_source},
                     )
+                    if (
+                        candidate is not None
+                        and basis_source.startswith("ambiguous")
+                        and not candidate.is_placeholder
+                    ):
+                        candidate.status = ValidationStatus.NEEDS_REVIEW
                 break
 
     # ------------------------------------------------------------------ basis for offer price

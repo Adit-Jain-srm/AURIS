@@ -81,3 +81,64 @@ def test_review_events_are_append_only(client: TestClient) -> None:
         session.delete(event)
         with pytest.raises(AppendOnlyViolation):
             session.commit()
+
+
+def test_extraction_fans_out_one_typed_worker_per_document(
+    client: TestClient, rhp_pdf: bytes, ad_pdf: bytes
+) -> None:
+    rhp = upload(client, "rhp.pdf", rhp_pdf, doc_type="rhp")
+    ad = upload(client, "ad.pdf", ad_pdf, doc_type="price_band_ad")
+    run = client.post("/api/runs", json={"document_ids": [rhp["id"], ad["id"]]}).json()
+    manifest = client.get(f"/api/runs/{run['id']}").json()["manifest"]
+    extraction = manifest["extraction"]
+    assert extraction["workers"] == {"rhp": 1, "offer_ads": 1}
+    assert extraction["worker_contract"] == "auris.worker-output/1"
+    assert {d["worker"] for d in extraction["documents"]} == {"rhp", "offer_ads"}
+
+    # Each worker's typed output is part of the checkpointed state.
+    services = client.app.state.services  # type: ignore[attr-defined]
+    with services.session_factory() as session:
+        from app.models import Run
+
+        thread_id = session.get(Run, uuid.UUID(run["id"])).thread_id
+    state = services.workflow.get_state({"configurable": {"thread_id": thread_id}})
+    outputs = state.values["worker_outputs"]
+    assert sorted(o["worker"] for o in outputs) == ["offer_ads", "rhp"]
+    assert all(o["schema_version"] == "auris.worker-output/1" for o in outputs)
+
+
+def test_a_failed_aggregation_resumes_without_reading_the_documents_again(
+    client: TestClient, rhp_pdf: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.workflow.graph as graph
+    from app.models import Run, RunStatus
+
+    rhp = upload(client, "rhp.pdf", rhp_pdf, doc_type="rhp")
+    calls = {"workers": 0, "aggregate": 0}
+    real_worker, real_aggregate = graph.extract_document_worker, graph.aggregate_outputs
+
+    def counting_worker(*args, **kwargs):  # type: ignore[no-untyped-def]
+        calls["workers"] += 1
+        return real_worker(*args, **kwargs)
+
+    def failing_once(*args, **kwargs):  # type: ignore[no-untyped-def]
+        calls["aggregate"] += 1
+        if calls["aggregate"] == 1:
+            raise RuntimeError("database went away")
+        return real_aggregate(*args, **kwargs)
+
+    monkeypatch.setattr(graph, "extract_document_worker", counting_worker)
+    monkeypatch.setattr(graph, "aggregate_outputs", failing_once)
+    run_id = client.post("/api/runs", json={"document_ids": [rhp["id"]]}).json()["id"]
+    failed = client.get(f"/api/runs/{run_id}").json()
+    assert failed["status"] == "failed" and "database went away" in failed["error"]
+    assert calls == {"workers": 1, "aggregate": 1}
+
+    services = client.app.state.services  # type: ignore[attr-defined]
+    graph.resume_run(services, uuid.UUID(run_id))
+    resumed = client.get(f"/api/runs/{run_id}").json()
+    assert resumed["status"] == RunStatus.COMPLETED.value, resumed
+    assert resumed["manifest"]["extraction"]["workers"] == {"rhp": 1}
+    assert calls == {"workers": 1, "aggregate": 2}  # the worker's checkpointed output was reused
+    with services.session_factory() as session:
+        assert session.get(Run, uuid.UUID(run_id)).error is None

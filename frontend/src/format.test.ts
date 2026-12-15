@@ -1,4 +1,4 @@
-import { bboxToPercent, formatBytes, formatValue, isBusy, shortHash } from "./format";
+import { bboxToPercent, formatBytes, formatValue, isBusy, methodLabel, shortHash } from "./format";
 
 describe("bboxToPercent", () => {
   it("converts PDF points to percentages of the page", () => {
@@ -67,5 +67,14 @@ describe("formatValue", () => {
     expect(formatValue({ ...base, value_decimal: null, value_text: "Stable" })).toBe("Stable");
     expect(formatValue({ ...base, value_decimal: null, value_text: null })).toBe("-");
     expect(formatValue({ ...base, value_decimal: null, validation_status: "placeholder" })).toBe("blank in this document");
+  });
+});
+
+describe("methodLabel", () => {
+  it("says how a value was read, with OCR confidence where there is one", () => {
+    expect(methodLabel("native_text")).toBe("PDF text layer");
+    expect(methodLabel("ocr", 0.9234)).toBe("OCR · 92.3%");
+    expect(methodLabel("vision_llm")).toBe("Vision model (needs review)");
+    expect(methodLabel("something_new")).toBe("something new");
   });
 });

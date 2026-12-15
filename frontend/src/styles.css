@@ -511,6 +511,10 @@ select {
   border-color: rgba(194, 120, 3, 0.7);
   background: rgba(245, 158, 11, 0.1);
 }
+.box-vision {
+  border: 2px dotted rgba(13, 148, 136, 0.8);
+  background: rgba(20, 184, 166, 0.1);
+}
 .box-active {
   border: 2px solid #dc2626;
   background: rgba(220, 38, 38, 0.15);
@@ -609,4 +613,10 @@ select {
 }
 .brand-ris {
   color: #111111;
+}
+
+/* reports */
+.run-picker {
+  max-width: 36rem;
+  margin: 0 0 1rem;
 }

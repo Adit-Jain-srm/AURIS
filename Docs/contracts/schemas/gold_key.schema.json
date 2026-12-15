@@ -1,0 +1,135 @@
+{
+  "$defs": {
+    "GoldFact": {
+      "additionalProperties": true,
+      "description": "One hand-checked fact: what a run should produce for this field, period and entity.",
+      "properties": {
+        "document": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "file the fact is read from",
+          "title": "Document"
+        },
+        "entity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity"
+        },
+        "field": {
+          "description": "catalogue key, e.g. fin.pat",
+          "title": "Field",
+          "type": "string"
+        },
+        "mandatory": {
+          "default": false,
+          "title": "Mandatory",
+          "type": "boolean"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "physical PDF page that proves it",
+          "title": "Page"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "FY2026, 3M_to_2026-06-30, AS_AT_...",
+          "title": "Period"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "expected value: a number in the catalogue's canonical unit (money in INR crore), a date as YYYY-MM-DD, or text",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ],
+      "title": "GoldFact",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "description": "An answer key. Kept apart from extraction inputs: extraction never reads it.",
+  "properties": {
+    "documents": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Documents",
+      "type": "array"
+    },
+    "facts": {
+      "items": {
+        "$ref": "#/$defs/GoldFact"
+      },
+      "title": "Facts",
+      "type": "array"
+    },
+    "format_version": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Format Version"
+    },
+    "label": {
+      "description": "what the key is, and whether it is synthetic",
+      "title": "Label",
+      "type": "string"
+    }
+  },
+  "required": [
+    "label",
+    "facts"
+  ],
+  "title": "GoldKey",
+  "type": "object"
+}

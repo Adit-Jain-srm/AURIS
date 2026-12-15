@@ -1,0 +1,102 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "readings": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "consolidated_restated",
+              "standalone_restated",
+              "consolidated",
+              "standalone",
+              "not_stated"
+            ],
+            "type": "string"
+          },
+          "bbox_px": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "entity": {
+            "type": "string"
+          },
+          "field_key": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "period_kind": {
+            "enum": [
+              "FY",
+              "STUB",
+              "AS_AT",
+              "NONE"
+            ],
+            "type": "string"
+          },
+          "period_months": {
+            "type": "integer"
+          },
+          "printed_text": {
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "INR",
+              "INR_billion",
+              "INR_crore",
+              "INR_lakh",
+              "INR_million",
+              "INR_per_share",
+              "INR_thousand",
+              "count",
+              "date",
+              "datetime",
+              "days",
+              "months",
+              "percent",
+              "shares",
+              "text",
+              "times"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field_key",
+          "found",
+          "printed_text",
+          "value",
+          "unit",
+          "period_kind",
+          "period_end",
+          "period_months",
+          "basis",
+          "entity",
+          "bbox_px",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "readings"
+  ],
+  "type": "object"
+}

@@ -22,6 +22,8 @@ class Services:
     store: ObjectStore
     ocr_engine: OcrEngine | None
     workflow: Any = None  # compiled LangGraph graph
+    # The Vision-LLM fallback hook. See app.extraction.fallback (None: not even recorded).
+    fallback: Any = None
     cleanups: list[Callable[[], None]] = field(default_factory=list)
 
     def close(self) -> None:

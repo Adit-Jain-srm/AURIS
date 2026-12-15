@@ -237,6 +237,28 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
                 key="issue.total_shares",
             )
         )
+    # Share ledger: an offer for sale moves existing shares; only a fresh issue adds new ones.
+    pre, post = get("capital.pre_offer_shares"), get("capital.post_offer_shares")
+    if pre and post and fresh and pre[1] + fresh[1] != post[1]:
+        findings.append(
+            _finding(
+                "Share ledger does not balance: pre-offer shares plus fresh issue is not post-offer",
+                f"{pre[1]:,} + {fresh[1]:,} = {pre[1] + fresh[1]:,}; the post-offer share count is {post[1]:,}. "
+                "Check whether the counts use the same denominator (fully diluted, or before a split or bonus).",
+                [pre[0], fresh[0], post[0]],
+                key="capital.post_offer_shares",
+                data={"pre": str(pre[1]), "fresh": str(fresh[1]), "post": str(post[1])},
+            )
+        )
+    elif pre and post and fresh is None and post[1] < pre[1]:
+        findings.append(
+            _finding(
+                "Post-offer share count is below the pre-offer count",
+                f"Pre-offer {pre[1]:,}, post-offer {post[1]:,}: an IPO cannot reduce the share count.",
+                [pre[0], post[0]],
+                key="capital.post_offer_shares",
+            )
+        )
     sellers = facts.all_of("issue.selling_shareholder_shares")
     if sellers and ofs:
         by_doc: dict[str, Decimal] = defaultdict(lambda: ZERO)
