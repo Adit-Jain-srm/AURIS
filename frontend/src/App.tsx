@@ -1,15 +1,17 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Link, NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
+import Brand from "./Brand";
 import { useLoad } from "./hooks";
 import Dashboard from "./pages/Dashboard";
 import DocumentView from "./pages/DocumentView";
 import Documents from "./pages/Documents";
+import Landing from "./pages/Landing";
 import Reports from "./pages/Reports";
 import RunDetail from "./pages/RunDetail";
 import Runs from "./pages/Runs";
 
 const NAV = [
-  { to: "/", label: "Dashboard", end: true },
+  { to: "/dashboard", label: "Dashboard", end: true },
   { to: "/documents", label: "Documents", end: false },
   { to: "/runs", label: "Runs", end: false },
   { to: "/reports", label: "Reports", end: false },
@@ -34,12 +36,14 @@ function Health() {
   );
 }
 
-export default function App() {
+function Workbench() {
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">AURIS</span>
+          <Link to="/" className="brand-mark" aria-label="AURIS home">
+            <Brand />
+          </Link>
           <span className="brand-sub">IPO appraisal workbench</span>
         </div>
         <nav aria-label="Main">
@@ -57,7 +61,7 @@ export default function App() {
         </div>
         <main>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/documents" element={<Documents />} />
             <Route path="/documents/:documentId" element={<DocumentView />} />
             <Route path="/runs" element={<Runs />} />
@@ -68,5 +72,14 @@ export default function App() {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/*" element={<Workbench />} />
+    </Routes>
   );
 }
