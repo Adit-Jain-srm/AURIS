@@ -1,0 +1,389 @@
+"""Run field extraction for a run: read each document, extract, check, reconcile, store.
+
+Everything an extractor reports is kept as a CANDIDATE row (what one document says, with its
+evidence). Reconciliation then writes CANONICAL rows (the chosen reading of each fact) that
+point back at the candidate they came from, and EXCEPTION rows for everything a person must
+look at. Candidates are never edited or deleted by later steps: corrections become new rows.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.extraction import EXTRACTION_VERSION
+from app.extraction.catalog import get_spec, mandatory_specs
+from app.extraction.context import DocumentContext
+from app.extraction.extractors.ad import PriceBandAdExtractor
+from app.extraction.extractors.anchor import AnchorExtractor
+from app.extraction.extractors.cme import CmeExtractor
+from app.extraction.extractors.nse import NseExtractor
+from app.extraction.extractors.policy import PolicyExtractor
+from app.extraction.extractors.rating import RatingExtractor
+from app.extraction.extractors.rhp import RhpExtractor
+from app.extraction.findings import Finding
+from app.extraction.pages import EvidenceRef, Segment
+from app.extraction.reconcile import reconcile
+from app.extraction.slides import SlideContext
+from app.extraction.types import Candidate
+from app.extraction.validate import run_checks
+from app.ingestion.evidence import stable_evidence_id
+from app.models import (
+    Document,
+    DocumentPage,
+    DocumentStatus,
+    DocumentType,
+    Evidence,
+    EvidenceOrigin,
+    ExceptionKind,
+    ExceptionStatus,
+    ExtractedField,
+    ExtractionMethod,
+    FieldRole,
+    PageKind,
+    ReviewException,
+    Severity,
+    ValidationStatus,
+)
+from app.storage import ObjectStore
+
+logger = logging.getLogger(__name__)
+
+EXTRACTORS: dict[DocumentType, Any] = {
+    DocumentType.RHP: RhpExtractor(),
+    DocumentType.PRICE_BAND_AD: PriceBandAdExtractor(),
+    DocumentType.MARKET_SNAPSHOT: NseExtractor(),
+    DocumentType.ANCHOR_LETTER: AnchorExtractor(),
+    DocumentType.RATING_RATIONALE: RatingExtractor(),
+    DocumentType.INVESTMENT_POLICY: PolicyExtractor(),
+    DocumentType.CME_EXPOSURE: CmeExtractor(),
+}
+_PPTX = "presentationml.presentation"
+
+
+def extractor_versions() -> dict[str, str]:
+    return {doc_type.value: str(extractor.name) for doc_type, extractor in EXTRACTORS.items()}
+
+
+def jsonable(value: Any) -> Any:
+    """Make a value safe for a JSON column (Decimal, dates and sets become text/lists)."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, datetime | date):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set):
+        return [jsonable(v) for v in value]
+    return value
+
+
+# --------------------------------------------------------------------------- loading
+
+
+def load_context(
+    session: Session, store: ObjectStore, settings: Settings, document: Document
+) -> DocumentContext | SlideContext:
+    """Open a registered document for extraction, with its scan text and chapters from the DB."""
+    data = store.get(document.storage_key)
+    if document.content_type.endswith(_PPTX):
+        return SlideContext.from_bytes(
+            data, filename=document.filename, document_sha256=document.sha256
+        )
+    kinds = {
+        p.page_number: p.kind
+        for p in session.execute(
+            select(DocumentPage.page_number, DocumentPage.kind).where(
+                DocumentPage.document_id == document.id
+            )
+        )
+    }
+    segments: dict[int, list[Segment]] = {}
+    scanned = [n for n, kind in kinds.items() if kind == PageKind.SCANNED]
+    if scanned:
+        rows = session.execute(
+            select(Evidence).where(
+                Evidence.document_id == document.id,
+                Evidence.method == ExtractionMethod.OCR,
+                Evidence.origin == EvidenceOrigin.INGESTION,  # never our own earlier output
+                Evidence.page_number.in_(scanned),
+            )
+        )
+        for (evidence,) in rows:
+            box = (evidence.bbox[0], evidence.bbox[1], evidence.bbox[2], evidence.bbox[3])
+            segments.setdefault(evidence.page_number, []).append(
+                Segment(evidence.text, box, evidence.confidence or 0.0, evidence.id)
+            )
+    return DocumentContext.from_bytes(
+        data,
+        document_sha256=document.sha256,
+        filename=document.filename,
+        settings=settings,
+        ocr_segments=segments,
+        page_kinds=kinds,
+        sections=list(document.toc or []),
+    )
+
+
+# --------------------------------------------------------------------------- persistence
+
+
+def _evidence_id(session: Session, document: Document, ref: EvidenceRef, seen: set[str]) -> str:
+    if ref.existing_id:
+        return ref.existing_id
+    evidence_id = stable_evidence_id(document.sha256, ref.page, ref.bbox, ref.method, ref.text)
+    if evidence_id not in seen:
+        seen.add(evidence_id)
+        if session.get(Evidence, evidence_id) is None:
+            session.add(
+                Evidence(
+                    id=evidence_id,
+                    document_id=document.id,
+                    document_sha256=document.sha256,
+                    page_number=ref.page,
+                    bbox=list(ref.bbox),
+                    text=ref.text,
+                    method=ref.method,
+                    confidence=ref.confidence,
+                    origin=EvidenceOrigin.EXTRACTION,
+                )
+            )
+    return evidence_id
+
+
+def _field_row(
+    run_id: uuid.UUID,
+    document: Document,
+    c: Candidate,
+    role: FieldRole,
+    evidence_id: str,
+) -> ExtractedField:
+    value, unit = c.normalized()
+    is_text = isinstance(value, str)
+    is_date = isinstance(value, date) and not isinstance(value, datetime)
+    spec = get_spec(c.field_key)
+    return ExtractedField(
+        id=uuid.uuid4(),
+        run_id=run_id,
+        document_id=document.id,
+        field_key=c.field_key,
+        role=role,
+        raw_value=c.raw or "",
+        value_text=(
+            value
+            if is_text
+            else (value.isoformat() if isinstance(value, date | datetime) else None)
+        ),
+        value_decimal=value if isinstance(value, Decimal) else None,
+        original_unit=c.unit.value,
+        normalized_unit=unit.value,
+        period=c.period.label if c.period else None,
+        accounting_basis=c.basis,
+        evidence_id=evidence_id,
+        method=c.evidence.method,
+        confidence=c.confidence,
+        validation_status=c.status,
+        entity=c.entity,
+        extractor=c.extractor,
+        period_end=c.period.end if c.period else None,
+        period_months=c.period.months if c.period else None,
+        original_value=c.value if isinstance(c.value, Decimal) else None,
+        value_date=value if is_date else None,
+        page_number=c.evidence.page,
+        source_priority=spec.priority_of(c.source_type),
+        details=jsonable({**c.details, "evidence_text": c.evidence.text[:300]}),
+    )
+
+
+@dataclass
+class ExtractionResult:
+    documents: list[dict[str, Any]] = field(default_factory=list)
+    candidates: int = 0
+    canonical: int = 0
+    needs_review: int = 0
+    exceptions: dict[str, int] = field(default_factory=dict)
+    mandatory_total: int = 0
+    mandatory_found: int = 0
+    mandatory_missing: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def as_manifest(self) -> dict[str, Any]:
+        return {
+            "extraction_version": EXTRACTION_VERSION,
+            "extractors": extractor_versions(),
+            "documents": self.documents,
+            "candidates": self.candidates,
+            "canonical_facts": self.canonical,
+            "facts_needing_review": self.needs_review,
+            "exceptions_by_severity": self.exceptions,
+            "mandatory_fields": {
+                "total": self.mandatory_total,
+                "found": self.mandatory_found,
+                "missing": self.mandatory_missing,
+            },
+            "notes": self.notes,
+        }
+
+
+def run_field_extraction(
+    session: Session,
+    store: ObjectStore,
+    settings: Settings,
+    run_id: uuid.UUID,
+    document_ids: list[uuid.UUID],
+) -> ExtractionResult:
+    """Extract, check and reconcile for one run, replacing any earlier result for it."""
+    result = ExtractionResult()
+    # Re-running a run replaces its derived facts. (Reviewer decisions live in review_events,
+    # which are append-only and never touched here.)
+    session.execute(delete(ReviewException).where(ReviewException.run_id == run_id))
+    session.execute(
+        delete(ExtractedField)
+        .where(ExtractedField.run_id == run_id, ExtractedField.role == FieldRole.CANONICAL)
+        .execution_options(synchronize_session=False)
+    )
+    session.execute(delete(ExtractedField).where(ExtractedField.run_id == run_id))
+
+    documents = list(session.scalars(select(Document).where(Document.id.in_(document_ids))))
+    candidates: list[Candidate] = []
+    owner: list[Document] = []
+    errors: list[Finding] = []
+    uploaded: set[DocumentType] = set()
+    for document in sorted(documents, key=lambda d: d.filename):
+        extractor = EXTRACTORS.get(document.doc_type)
+        info: dict[str, Any] = {
+            "document_id": str(document.id),
+            "filename": document.filename,
+            "doc_type": document.doc_type.value,
+            "extractor": getattr(extractor, "name", None),
+        }
+        if extractor is None:
+            info["status"] = "no extractor for this document type"
+            result.documents.append(info)
+            continue
+        if document.status != DocumentStatus.EXTRACTED:
+            info["status"] = f"not read yet ({document.status.value})"
+            result.documents.append(info)
+            continue
+        uploaded.add(document.doc_type)
+        try:
+            context = load_context(session, store, settings, document)
+            try:
+                output = extractor.extract(context)
+            finally:
+                context.close()
+        except Exception as exc:
+            logger.exception("extractor failed on %s", document.id)
+            info["status"] = f"extraction error: {type(exc).__name__}"
+            errors.append(
+                Finding(
+                    ExceptionKind.EXTRACTION_ERROR,
+                    Severity.CRITICAL,
+                    f"Could not extract from {document.filename}",
+                    f"{type(exc).__name__}: {exc}"[:500],
+                    None,
+                )
+            )
+            result.documents.append(info)
+            continue
+        for candidate in output.candidates:
+            candidate.document_ref = document.filename
+            candidates.append(candidate)
+            owner.append(document)
+        info.update(
+            status="extracted",
+            candidates=len(output.candidates),
+            not_found=[n.message for n in output.notes if n.kind == "not_found"],
+            skipped=[n.message for n in output.notes if n.kind != "not_found"],
+        )
+        result.documents.append(info)
+
+    as_of = settings.appraisal_as_of
+    reconciled = reconcile(
+        candidates,
+        uploaded_types=uploaded,
+        as_of=as_of,
+        max_snapshot_age=timedelta(hours=settings.snapshot_max_age_hours),
+    )
+    findings = [*errors, *run_checks(candidates), *reconciled.findings]
+    if as_of is None:
+        result.notes.append("No appraisal time is set, so snapshot staleness was not checked.")
+
+    # ---- store candidates
+    seen: set[str] = set()
+    row_ids: list[uuid.UUID] = []
+    candidate_rows: list[ExtractedField] = []
+    evidence_ids: list[str] = []
+    for candidate, document in zip(candidates, owner, strict=True):
+        evidence_id = _evidence_id(session, document, candidate.evidence, seen)
+        row = _field_row(run_id, document, candidate, FieldRole.CANDIDATE, evidence_id)
+        candidate_rows.append(row)
+        row_ids.append(row.id)
+        evidence_ids.append(evidence_id)
+    session.add_all(candidate_rows)
+    session.flush()
+
+    # ---- store canonical facts
+    for fact in reconciled.facts:
+        source = candidates[fact.candidate]
+        canon = _field_row(
+            run_id, owner[fact.candidate], source, FieldRole.CANONICAL, evidence_ids[fact.candidate]
+        )
+        canon.validation_status = fact.status
+        canon.selected_candidate_id = row_ids[fact.candidate]
+        canon.details = jsonable(
+            {
+                **(canon.details or {}),
+                "supporting": [str(row_ids[i]) for i in fact.supporting],
+                "competing": [str(row_ids[i]) for i in fact.competing],
+                "source_tier": fact.tier,
+                "note": fact.note,
+            }
+        )
+        session.add(canon)
+        if fact.status == ValidationStatus.NEEDS_REVIEW:
+            result.needs_review += 1
+    result.candidates = len(candidates)
+    result.canonical = len(reconciled.facts)
+
+    # ---- store exceptions
+    for finding in findings:
+        ids = [row_ids[i] for i in finding.candidates if 0 <= i < len(row_ids)]
+        evidence = list(
+            dict.fromkeys(evidence_ids[i] for i in finding.candidates if 0 <= i < len(evidence_ids))
+        )
+        session.add(
+            ReviewException(
+                id=uuid.uuid4(),
+                run_id=run_id,
+                kind=finding.kind,
+                severity=finding.severity,
+                status=ExceptionStatus.OPEN,
+                field_key=finding.field_key,
+                title=finding.title[:256],
+                detail=finding.detail,
+                evidence_ids=evidence,
+                candidate_ids=[str(i) for i in ids],
+                details=jsonable(finding.data) or None,
+            )
+        )
+    result.exceptions = dict(Counter(f.severity.value for f in findings))
+
+    # ---- mandatory-field coverage
+    found_keys = {candidates[f.candidate].field_key for f in reconciled.facts}
+    required = mandatory_specs()
+    result.mandatory_total = len(required)
+    result.mandatory_found = sum(1 for spec in required if spec.key in found_keys)
+    result.mandatory_missing = sorted(spec.key for spec in required if spec.key not in found_keys)
+    session.flush()
+    return result

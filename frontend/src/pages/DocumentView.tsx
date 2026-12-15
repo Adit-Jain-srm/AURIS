@@ -1,0 +1,258 @@
+import { useMemo, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { api, type EvidenceRead } from "../api";
+import {
+  DocTypeLabel,
+  ErrorNote,
+  KindBadge,
+  Loading,
+  OcrBadge,
+  PageHeader,
+  StatusBadge,
+  SyntheticBadge,
+} from "../components";
+import { bboxToPercent, formatBytes, formatDateTime, isBusy } from "../format";
+import { useLoad } from "../hooks";
+
+function EvidencePanel({ evidence, onClose }: { evidence: EvidenceRead; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(evidence.id);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable (e.g. insecure context) */
+    }
+  }
+  return (
+    <aside className="card evidence-panel" aria-label="Selected evidence">
+      <div className="row-between">
+        <h3>Evidence</h3>
+        <button className="btn btn-small" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <p className="evidence-text">{evidence.text}</p>
+      <dl className="meta">
+        <dt>Evidence ID</dt>
+        <dd>
+          <code>{evidence.id}</code>{" "}
+          <button className="btn btn-small" onClick={copy}>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </dd>
+        <dt>Page</dt>
+        <dd>{evidence.page_number} (original PDF page)</dd>
+        <dt>Found by</dt>
+        <dd>
+          {evidence.method === "ocr" ? "OCR" : "PDF text layer"}
+          {evidence.confidence !== null && ` · confidence ${(evidence.confidence * 100).toFixed(1)}%`}
+        </dd>
+        <dt>Box (pt)</dt>
+        <dd>{evidence.bbox.map((v) => v.toFixed(1)).join(", ")}</dd>
+        <dt>Document hash</dt>
+        <dd>
+          <code title={evidence.document_sha256}>{evidence.document_sha256.slice(0, 16)}…</code>
+        </dd>
+      </dl>
+      <p className="small muted">Source image of this region:</p>
+      <img className="crop" src={api.evidenceCropUrl(evidence.id)} alt={`Source crop for: ${evidence.text}`} />
+    </aside>
+  );
+}
+
+function PageViewer({ documentId, pageNumber, initialEvidenceId }: { documentId: string; pageNumber: number; initialEvidenceId: string | null }) {
+  const page = useLoad(() => api.page(documentId, pageNumber), [documentId, pageNumber]);
+  const [selectedId, setSelectedId] = useState<string | null>(initialEvidenceId);
+  const [showRedactions, setShowRedactions] = useState(true);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const selected = useMemo(
+    () => page.data?.evidence.find((e) => e.id === selectedId) ?? null,
+    [page.data, selectedId],
+  );
+
+  if (page.error) return <ErrorNote message={page.error} onRetry={page.reload} />;
+  if (!page.data) return <Loading what={`page ${pageNumber}`} />;
+  const p = page.data;
+
+  return (
+    <div className="viewer">
+      <div className="viewer-main">
+        <div className="viewer-tools">
+          <KindBadge kind={p.kind} /> <OcrBadge status={p.ocr_status} />
+          {p.ocr_engine && <span className="small muted">{p.ocr_engine}</span>}
+          {p.redacted_regions && p.redacted_regions.length > 0 && (
+            <label className="check small">
+              <input type="checkbox" checked={showRedactions} onChange={(e) => setShowRedactions(e.target.checked)} />
+              Mark {p.redacted_regions.length} redacted area(s)
+            </label>
+          )}
+        </div>
+        {p.ocr_status === "unavailable" || p.ocr_status === "failed" ? (
+          <div className="note note-warn" role="status">
+            This scanned page has not been read, so its values are <strong>unknown</strong> and will be
+            flagged for review rather than guessed.
+          </div>
+        ) : null}
+        <div className="page-frame" style={{ aspectRatio: `${p.width} / ${p.height}` }}>
+          {imageFailed ? (
+            <p className="muted pad">The page image could not be loaded.</p>
+          ) : (
+            <img
+              src={api.pageImageUrl(documentId, pageNumber, 130)}
+              alt={`Page ${pageNumber} of the document`}
+              onError={() => setImageFailed(true)}
+            />
+          )}
+          {p.evidence.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              className={`box ${e.method === "ocr" ? "box-ocr" : ""} ${e.id === selectedId ? "box-active" : ""}`}
+              style={bboxToPercent(e.bbox, p.width, p.height)}
+              onClick={() => setSelectedId(e.id)}
+              aria-label={`Evidence: ${e.text.slice(0, 80)}`}
+              title={e.text.slice(0, 120)}
+            />
+          ))}
+          {showRedactions &&
+            p.redacted_regions?.map((r, i) => (
+              <div key={i} className="box box-redacted" style={bboxToPercent(r, p.width, p.height)} aria-hidden />
+            ))}
+        </div>
+      </div>
+      <div className="viewer-side">
+        {selected ? (
+          <EvidencePanel evidence={selected} onClose={() => setSelectedId(null)} />
+        ) : (
+          <div className="card">
+            <h3>Evidence on this page ({p.evidence.length})</h3>
+            <p className="small muted">Click a box on the page, or a line below, to see its source.</p>
+            <ol className="evidence-list">
+              {p.evidence.map((e) => (
+                <li key={e.id}>
+                  <button className="link" onClick={() => setSelectedId(e.id)}>
+                    {e.text.length > 90 ? `${e.text.slice(0, 90)}…` : e.text}
+                  </button>
+                </li>
+              ))}
+            </ol>
+            {p.evidence.length === 0 && <p className="muted">No readable text on this page.</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function DocumentView() {
+  const { documentId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const doc = useLoad(() => api.document(documentId), [documentId], (d) => isBusy(d.status));
+
+  if (doc.error) return <ErrorNote message={doc.error} onRetry={doc.reload} />;
+  if (!doc.data) return <Loading what="document" />;
+  const d = doc.data;
+  const pageCount = d.pages.length;
+  const requested = Number(params.get("page") ?? "1");
+  const pageNumber = Number.isInteger(requested) && requested >= 1 && requested <= pageCount ? requested : 1;
+  const current = d.pages.find((p) => p.page_number === pageNumber);
+  const go = (n: number) => setParams({ page: String(Math.min(Math.max(n, 1), pageCount)) });
+
+  return (
+    <>
+      <p className="small">
+        <Link to="/documents">← Documents</Link>
+      </p>
+      <PageHeader
+        title={d.filename}
+        subtitle={
+          <>
+            <DocTypeLabel doc={d} /> · {formatBytes(d.size_bytes)} · added {formatDateTime(d.ingested_at)}
+          </>
+        }
+        actions={
+          <a className="btn" href={api.originalUrl(d.id)} target="_blank" rel="noreferrer">
+            Open original file
+          </a>
+        }
+      />
+      <div className="chips">
+        <StatusBadge status={d.status} />
+        {d.is_synthetic && <SyntheticBadge />}
+        <span className="small muted">{d.status_detail}</span>
+      </div>
+      <p className="small muted">
+        SHA-256 <code>{d.sha256}</code>
+      </p>
+
+      {d.status === "failed" && <ErrorNote message={d.status_detail ?? "Reading this document failed."} />}
+      {d.status === "unsupported" && (
+        <div className="note note-neutral">
+          This file type is registered and fingerprinted, but text extraction for it is not built yet.
+        </div>
+      )}
+
+      {pageCount > 0 && (
+        <div className="doc-layout">
+          <nav className="card pages-nav" aria-label="Pages and sections">
+            {d.toc && d.toc.length > 0 && (
+              <>
+                <h3>Sections</h3>
+                <ul className="toc">
+                  {d.toc.map((t, i) => (
+                    <li key={i} style={{ paddingLeft: `${(t.level - 1) * 12}px` }}>
+                      <button className="link" onClick={() => go(t.start_page)}>
+                        {t.title}
+                      </button>
+                      <span className="small muted"> p.{t.start_page}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <h3>Pages</h3>
+            <ul className="page-list">
+              {d.pages.map((p) => (
+                <li key={p.page_number}>
+                  <button
+                    className={`page-chip ${p.page_number === pageNumber ? "active" : ""} ${p.kind === "scanned" ? "scanned" : ""}`}
+                    onClick={() => go(p.page_number)}
+                    title={`${p.kind}${p.page_label ? ` · printed page ${p.page_label}` : ""}`}
+                  >
+                    {p.page_number}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="small muted">Highlighted numbers are scanned pages.</p>
+          </nav>
+
+          <section>
+            <div className="row-between">
+              <h2>
+                Page {pageNumber} of {pageCount}
+                {current?.page_label && <span className="muted small"> · printed “{current.page_label}”</span>}
+              </h2>
+              <div>
+                <button className="btn btn-small" onClick={() => go(pageNumber - 1)} disabled={pageNumber <= 1}>
+                  Previous
+                </button>{" "}
+                <button className="btn btn-small" onClick={() => go(pageNumber + 1)} disabled={pageNumber >= pageCount}>
+                  Next
+                </button>
+              </div>
+            </div>
+            {current?.section_path && current.section_path.length > 0 && (
+              <p className="small muted">{current.section_path.join(" › ")}</p>
+            )}
+            {/* key: remount per page so selection and image state reset */}
+            <PageViewer key={`${d.id}:${pageNumber}`} documentId={d.id} pageNumber={pageNumber} initialEvidenceId={params.get("evidence")} />
+          </section>
+        </div>
+      )}
+    </>
+  );
+}

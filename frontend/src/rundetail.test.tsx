@@ -1,0 +1,213 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import type { Coverage, ExceptionRow, FieldDetail, FieldRow, FieldSpecInfo, RunRead } from "./api";
+import RunDetail from "./pages/RunDetail";
+
+const run: RunRead = {
+  id: "11111111-2222-3333-4444-555555555555",
+  status: "completed",
+  thread_id: "t1",
+  document_ids: ["d1"],
+  manifest: {
+    workflow_version: "workflow-0.2.0",
+    review_required: true,
+    extraction: { extraction_version: "extract-0.1.0" },
+  } as unknown as RunRead["manifest"],
+  error: null,
+  created_at: "2026-12-15T10:00:00Z",
+  updated_at: "2026-12-15T10:00:05Z",
+  finished_at: "2026-12-15T10:00:05Z",
+};
+
+function field(over: Partial<FieldRow>): FieldRow {
+  return {
+    id: "f1",
+    run_id: run.id,
+    document_id: "d1",
+    field_key: "fin.pat",
+    role: "canonical",
+    raw_value: "12.34",
+    value_text: null,
+    value_decimal: "12.3400000000",
+    original_unit: "INR_crore",
+    normalized_unit: "INR_crore",
+    period: "FY2026",
+    accounting_basis: null,
+    evidence_id: "ev_1",
+    method: "native_text",
+    confidence: null,
+    validation_status: "valid",
+    entity: null,
+    extractor: "rhp-0.1",
+    period_end: null,
+    period_months: null,
+    original_value: null,
+    value_date: null,
+    page_number: 94,
+    source_priority: 1,
+    selected_candidate_id: "c1",
+    details: null,
+    ...over,
+  };
+}
+
+const specs: FieldSpecInfo[] = [
+  { key: "fin.pat", label: "Profit after tax", group: "financial" },
+  { key: "rating.long_term", label: "Long-term rating", group: "rating" },
+  { key: "policy.mainboard.rating_min", label: "Minimum rating (mainboard)", group: "policy" },
+].map((s) => ({
+  ...s,
+  kind: "number",
+  unit: "INR_crore",
+  description: "",
+  periodic: "flow",
+  mandatory: false,
+  if_missing: "informational",
+  sources: [["rhp"]],
+  entity_scoped: false,
+  multi: false,
+  section: "",
+}));
+
+const fields: FieldRow[] = [
+  field({}),
+  field({ id: "f2", field_key: "rating.long_term", raw_value: "BBB+", value_decimal: null, value_text: "BBB+", normalized_unit: null, period: null, page_number: 1 }),
+  field({ id: "f3", field_key: "policy.mainboard.rating_min", raw_value: "BBB-", value_decimal: null, value_text: "BBB-", normalized_unit: null, period: null, validation_status: "needs_review", page_number: 5 }),
+];
+
+const exceptions: ExceptionRow[] = [
+  { id: "x1", run_id: run.id, kind: "eps_anomaly", severity: "informational", status: "open", field_key: "fin.eps_basic", title: "Basic EPS differs from diluted EPS", detail: "FY2024 basic 60.00 vs diluted 12.00", evidence_ids: [], candidate_ids: ["c1", "c2"] },
+  { id: "x2", run_id: run.id, kind: "missing_field", severity: "blocking", status: "open", field_key: "issue.price_band_high", title: "Missing: price band (upper)", detail: "No RHP uploaded", evidence_ids: [], candidate_ids: [] },
+];
+
+const coverage: Coverage = {
+  mandatory_total: 54,
+  mandatory_found: 52,
+  missing: [{ key: "issue.price_band_high", label: "Price band (upper)", severity: "blocking" }],
+  by_group: [{ group: "financial", total: 20, found: 20 }],
+  candidates: 595,
+  canonical: 472,
+  needing_review: 20,
+  open_exceptions: { blocking: 1, informational: 1 },
+};
+
+const detail: FieldDetail = {
+  field: fields[0]!,
+  selected: fields[0]!,
+  supporting: [field({ id: "c9", role: "candidate", raw_value: "12.34", confidence: 0.963, page_number: 2 })],
+  competing: [field({ id: "c10", role: "candidate", raw_value: "12.30", value_decimal: "12.3000000000", page_number: 3 })],
+  evidence: [],
+};
+
+function route(table: Record<string, unknown>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const path = url.replace(/\?.*$/, "");
+      if (path in table) return Response.json(table[path]);
+      return Response.json({ detail: `unexpected ${url}` }, { status: 404 });
+    }),
+  );
+}
+
+function show() {
+  route({
+    [`/api/runs/${run.id}`]: run,
+    [`/api/runs/${run.id}/fields`]: fields,
+    [`/api/runs/${run.id}/exceptions`]: exceptions,
+    [`/api/runs/${run.id}/coverage`]: coverage,
+    "/api/catalog/fields": specs,
+    "/api/documents": [],
+    "/api/fields/f1": detail,
+  });
+  return render(
+    <MemoryRouter initialEntries={[`/runs/${run.id}`]}>
+      <Routes>
+        <Route path="/runs/:runId" element={<RunDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("RunDetail", () => {
+  it("summarises the run and says that nothing here is an approval", async () => {
+    show();
+    expect(await screen.findByText("472")).toBeInTheDocument(); // facts
+    expect(screen.getByText("52/54")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing here is an approval/)).toBeInTheDocument();
+  });
+
+  it("lists facts with readable values, periods and status", async () => {
+    show();
+    expect(await screen.findByText("₹ 12.34 crore")).toBeInTheDocument();
+    expect(screen.getByText("FY2026")).toBeInTheDocument();
+    expect(screen.getByText("BBB+")).toBeInTheDocument();
+    expect(screen.getAllByText("Agreed")).toHaveLength(2);
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+    expect(screen.getByText("3 of 3 facts")).toBeInTheDocument();
+  });
+
+  it("filters by group, by search text and to the ones that need review", async () => {
+    show();
+    const user = userEvent.setup();
+    await screen.findByText("₹ 12.34 crore");
+    await user.selectOptions(screen.getByLabelText("Group"), "rating");
+    expect(screen.getByText("1 of 3 facts")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Group"), "all");
+    await user.type(screen.getByLabelText("Search"), "profit");
+    expect(screen.getByText("1 of 3 facts")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Search"));
+    await user.click(screen.getByLabelText("Needs review only"));
+    expect(screen.getByText("1 of 3 facts")).toBeInTheDocument();
+    expect(screen.getByText("Minimum rating (mainboard)")).toBeInTheDocument();
+  });
+
+  it("opens a fact to compare the readings that agree and disagree", async () => {
+    show();
+    const user = userEvent.setup();
+    await screen.findByText("₹ 12.34 crore");
+    const row = screen.getByText("Profit after tax").closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "Sources" }));
+    const panel = await screen.findByLabelText("Sources for Profit after tax");
+    expect(within(panel).getByText("Chosen")).toBeInTheDocument();
+    expect(within(panel).getByText("Agrees")).toBeInTheDocument();
+    expect(within(panel).getByText("Disagrees")).toBeInTheDocument();
+    expect(within(panel).getByText("96.3%")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Hide sources" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows the most serious exceptions first", async () => {
+    show();
+    const user = userEvent.setup();
+    await screen.findByText("₹ 12.34 crore");
+    await user.click(screen.getByRole("tab", { name: "Exceptions" }));
+    const titles = (await screen.findAllByRole("heading", { level: 3 })).map((h) => h.textContent);
+    expect(titles).toEqual(["Missing: price band (upper)", "Basic EPS differs from diluted EPS"]);
+    expect(screen.getByText("Blocking")).toBeInTheDocument();
+  });
+
+  it("shows coverage and names what is missing", async () => {
+    show();
+    const user = userEvent.setup();
+    await screen.findByText("₹ 12.34 crore");
+    await user.click(screen.getByRole("tab", { name: "Coverage" }));
+    expect(await screen.findByText("Missing mandatory fields")).toBeInTheDocument();
+    expect(screen.getByText("Price band (upper)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("financial coverage")).toBeInTheDocument());
+  });
+
+  it("says so when the run cannot be loaded", async () => {
+    route({});
+    render(
+      <MemoryRouter initialEntries={[`/runs/${run.id}`]}>
+        <Routes>
+          <Route path="/runs/:runId" element={<RunDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/unexpected/)).toBeInTheDocument();
+  });
+});
