@@ -10,7 +10,7 @@ Every fact the extraction layer produces. The financial and policy engines read 
 - A fact with `validation_status = needs_review` is not agreed and must not feed a calculation or a policy decision until a reviewer confirms it. Draft policy rules are always `needs_review`.
 - `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have one value per item.
 
-146 fields, 54 mandatory.
+162 fields, 54 mandatory.
 
 ## Issuer
 
@@ -56,6 +56,8 @@ Every fact the extraction layer produces. The financial and policy engines read 
 | `issue.max_bid_qib_value` | Max bid, QIB (value) | INR_crore | - | market snapshot | - |
 | `issue.selling_shareholder_shares` | Shares offered by a selling shareholder (entity) | shares | - | rhp > price band ad | - |
 | `issue.selling_shareholder_waca` | Weighted average cost of acquisition (entity) | INR_per_share | - | rhp > price band ad | - |
+| `issue.objects` | Objects of the offer | text | - | rhp | - |
+| `issue.offer_expenses` | Estimated offer expenses | INR_crore | - | rhp | - |
 
 ## Capital and holdings
 
@@ -67,6 +69,30 @@ Every fact the extraction layer produces. The financial and policy engines read 
 | `holding.promoter_pre_shares` | Promoter & promoter group shares, pre-offer | shares | - | rhp | yes (critical if missing) |
 | `holding.public_pre_pct` | Public, pre-offer (%) | percent | - | rhp | - |
 | `holding.public_pre_shares` | Public shares, pre-offer | shares | - | rhp | - |
+
+## Lock-in
+
+| Key | Meaning | Unit | Period | Sources | Mandatory |
+|---|---|---|---|---|---|
+| `lockin.promoter_contribution_pct` | Minimum promoters' contribution (% of post-offer) | percent | - | rhp | - |
+| `lockin.promoter_contribution_months` | Promoters' contribution lock-in (months) | months | - | rhp | - |
+| `lockin.promoter_excess_months` | Promoter shares above the contribution, lock-in (months) | months | - | rhp | - |
+| `lockin.pre_offer_others_months` | Other pre-offer shareholders, lock-in (months) | months | - | rhp | - |
+| `lockin.anchor_first_half_days` | Anchor shares, first 50%, lock-in (days) | days | - | rhp | - |
+| `lockin.anchor_second_half_days` | Anchor shares, remaining 50%, lock-in (days) | days | - | rhp | - |
+
+## Board of directors
+
+| Key | Meaning | Unit | Period | Sources | Mandatory |
+|---|---|---|---|---|---|
+| `director.designation` | Director's designation (entity) | text | - | rhp | - |
+| `director.din` | Director identification number (DIN) (entity) | text | - | rhp | - |
+
+## Risk factors
+
+| Key | Meaning | Unit | Period | Sources | Mandatory |
+|---|---|---|---|---|---|
+| `risk.factor` | Risk factor (list) | text | - | rhp | - |
 
 ## Restated financials
 
@@ -106,6 +132,16 @@ Every fact the extraction layer produces. The financial and policy engines read 
 | `fin.total_current_assets` | Total current assets | INR_crore | as at | rhp | - |
 | `fin.total_current_liabilities` | Total current liabilities | INR_crore | as at | rhp | - |
 | `fin.total_liabilities` | Total liabilities | INR_crore | as at | rhp | - |
+
+## Contingent liabilities and commitments
+
+| Key | Meaning | Unit | Period | Sources | Mandatory |
+|---|---|---|---|---|---|
+| `contingent.total` | Contingent liabilities (total) | INR_crore | as at | rhp | - |
+| `contingent.item` | Contingent liability (entity) | INR_crore | as at | rhp | - |
+| `contingent.disputed_dues` | Disputed dues not provided for (entity) | INR_crore | as at | rhp | - |
+| `contingent.capital_commitments` | Capital commitments | INR_crore | as at | rhp | - |
+| `contingent.other_commitments` | Other commitments | INR_crore | as at | rhp | - |
 
 ## Valuation, ratios and peers
 

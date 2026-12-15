@@ -247,8 +247,32 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
             by_doc[doc] += _value(candidate) or ZERO
             first.setdefault(doc, i)
         most = max(by_doc.values())
+        # A document whose sellers add up to the whole offer for sale holds the complete list.
+        # If it also has a shorter summary (the RHP cover), another document listing exactly
+        # that summary (an advertisement) is a summary too, not a misread table.
+        summary: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for i in sellers:
+            candidate = facts.candidates[i]
+            if not candidate.details.get("complete_list"):
+                summary[candidate.document_ref or candidate.source_type.value] += (
+                    _value(candidate) or ZERO
+                )
+        complete = next((d for d, total in by_doc.items() if total == ofs[1]), None)
         for doc, seller_total in by_doc.items():
-            if seller_total > ofs[1]:
+            if complete is not None and doc != complete and seller_total == summary[complete]:
+                findings.append(
+                    _finding(
+                        "A document lists only some of the selling shareholders",
+                        f"{doc} lists the same sellers as the summary in {complete} "
+                        f"({seller_total:,} of {ofs[1]:,} shares); the complete list there "
+                        "accounts for the whole offer for sale.",
+                        [first[doc], first[complete]],
+                        key="issue.selling_shareholder_shares",
+                        severity=Severity.INFORMATIONAL,
+                        kind=ExceptionKind.UNSUPPORTED_VALUE,
+                    )
+                )
+            elif seller_total > ofs[1]:
                 findings.append(
                     _finding(
                         "Selling shareholders offer more shares than the offer for sale",
@@ -274,8 +298,8 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
                     _finding(
                         "Listed selling shareholders account for part of the offer for sale",
                         f"In {doc} the listed sellers offer {seller_total:,} of {ofs[1]:,} shares "
-                        f"({ofs[1] - seller_total:,} not listed). The prospectus cover points to a complete list "
-                        "elsewhere; the full list is not yet extracted.",
+                        f"({ofs[1] - seller_total:,} not listed). Some sellers in the complete list were "
+                        "probably not read: compare against the page image.",
                         [first[doc], ofs[0]],
                         key="issue.selling_shareholder_shares",
                         severity=Severity.INFORMATIONAL,

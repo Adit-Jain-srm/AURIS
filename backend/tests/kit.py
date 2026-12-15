@@ -30,6 +30,45 @@ def text_pdf(pages: list[list[str]], *, size: tuple[int, int] = (595, 842)) -> b
     return data
 
 
+Item = tuple[str, object]
+
+
+def layout_pdf(pages: list[list[Item]], *, size: tuple[int, int] = (595, 842)) -> bytes:
+    """A PDF laid out item by item, top to bottom, for layouts plain lines cannot show.
+
+    ("row", [(x, text), ...]) puts pieces of text side by side on one line (a hanging indent);
+    ("table", [[cell, ...], ...]) draws a ruled table, every cell boxed, columns of equal width.
+    """
+    doc = pymupdf.open()
+    for items in pages:
+        page = doc.new_page(width=size[0], height=size[1])
+        y = 60.0
+        for kind, payload in items:
+            if kind == "row":
+                for x, text in payload:  # type: ignore[attr-defined]
+                    page.insert_text((x, y), text, fontsize=9, fontname="helv")
+                y += 12
+            elif kind == "table":
+                rows: list[list[str]] = payload  # type: ignore[assignment]
+                left, width, height = 40.0, 515.0, 16.0
+                col = width / len(rows[0])
+                y += 6
+                for r, row in enumerate(rows):
+                    top = y + r * height
+                    for c, text in enumerate(row):
+                        rect = pymupdf.Rect(left + c * col, top, left + (c + 1) * col, top + height)
+                        page.draw_rect(rect, color=(0, 0, 0), width=0.6)
+                        page.insert_text(
+                            (rect.x0 + 2, rect.y1 - 5), text, fontsize=6.5, fontname="helv"
+                        )
+                y += len(rows) * height + 40  # far enough apart to stay separate tables
+            else:
+                raise ValueError(kind)
+        page.insert_text((40, size[1] - 14), LABEL, fontsize=6)
+    data: bytes = doc.tobytes()
+    return data
+
+
 def context(pdf: bytes, **kwargs: object) -> DocumentContext:
     return DocumentContext.from_bytes(
         pdf,
