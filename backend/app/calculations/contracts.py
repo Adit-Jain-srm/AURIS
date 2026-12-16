@@ -13,10 +13,14 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from app.extraction.periods import Period, as_at, fiscal_year
 from app.extraction.units import Unit
 from app.models import ExtractedField, FieldRole, ValidationStatus
+
+if TYPE_CHECKING:
+    from app.calculations.validation import ValidationIssue
 
 ENGINE_VERSION = "calculation-foundation-0.1.0"
 
@@ -44,6 +48,13 @@ class BlockingReason(StrEnum):
     NEGATIVE_DENOMINATOR = "negative_denominator"
 
 
+class CalculationWarning(StrEnum):
+    """Non-blocking conditions retained on a calculation result."""
+
+    NEGATIVE_REVENUE = "negative_revenue"
+    NEGATIVE_TOTAL_INCOME = "negative_total_income"
+
+
 @dataclass(frozen=True)
 class CalculationInput:
     """A calculation-ready view of one canonical extracted field."""
@@ -61,10 +72,20 @@ class CalculationInput:
     document_id: uuid.UUID | None = None
     period_label: str | None = None
     period_valid: bool = True
+    original_value: Decimal | None = None
+    original_unit: str | None = None
 
     def __post_init__(self) -> None:
-        if self.value is not None and not isinstance(self.value, Decimal):
-            raise TypeError("calculation values must be Decimal or None")
+        if self.value is not None:
+            if not isinstance(self.value, Decimal):
+                raise TypeError("calculation values must be Decimal or None")
+            if not self.value.is_finite():
+                raise ValueError("calculation values must be finite Decimals")
+        if self.original_value is not None:
+            if not isinstance(self.original_value, Decimal):
+                raise TypeError("original calculation values must be Decimal or None")
+            if not self.original_value.is_finite():
+                raise ValueError("original calculation values must be finite Decimals")
 
     @classmethod
     def from_extracted_field(cls, field: ExtractedField) -> CalculationInput:
@@ -76,12 +97,14 @@ class CalculationInput:
             unit = None
 
         period, period_valid = _period_from_field(
-            field.period, field.period_end, field.period_months
+            field.period, field.period_start, field.period_end, field.period_months
         )
+        exact_value = getattr(field, "value_decimal_exact", None)
+        exact_original = getattr(field, "original_value_exact", None)
         return cls(
             field_id=field.id,
             field_key=field.field_key,
-            value=field.value_decimal,
+            value=Decimal(exact_value) if exact_value is not None else field.value_decimal,
             unit=unit,
             period=period,
             accounting_basis=field.accounting_basis,
@@ -92,21 +115,33 @@ class CalculationInput:
             document_id=field.document_id,
             period_label=field.period,
             period_valid=period_valid,
+            original_value=(
+                Decimal(exact_original) if exact_original is not None else field.original_value
+            ),
+            original_unit=field.original_unit,
         )
 
 
 def _period_from_field(
-    label: str | None, end: date | None, months: int | None
+    label: str | None, start: date | None, end: date | None, months: int | None
 ) -> tuple[Period | None, bool]:
-    if label is None and end is None and months is None:
+    if label is None and start is None and end is None and months is None:
         return None, True
     if label is None or end is None:
         return None, False
 
     fy_match = re.fullmatch(r"FY(\d{4})", label)
     if fy_match is not None and months == 12:
-        period = fiscal_year(int(fy_match.group(1)))
-        return (period, True) if period.end == end else (None, False)
+        expected_end = fiscal_year(int(fy_match.group(1))).end
+        if expected_end != end:
+            return None, False
+        if start is not None:
+            try:
+                period = Period("FY", end, months, start)
+            except ValueError:
+                return None, False
+            return period, True
+        return Period("FY", end, months), True
 
     stub_match = re.fullmatch(r"([1-9]|1[0-2])M_to_(\d{4}-\d{2}-\d{2})", label)
     if stub_match is not None and months == int(stub_match.group(1)):
@@ -115,7 +150,10 @@ def _period_from_field(
         except ValueError:
             return None, False
         if parsed_end == end:
-            return Period("STUB", end, months), True
+            try:
+                return Period("STUB", end, months, start), True
+            except ValueError:
+                return None, False
         return None, False
 
     as_at_match = re.fullmatch(r"AS_AT_(\d{4}-\d{2}-\d{2})", label)
@@ -124,7 +162,7 @@ def _period_from_field(
             parsed_end = date.fromisoformat(as_at_match.group(1))
         except ValueError:
             return None, False
-        if parsed_end == end:
+        if parsed_end == end and start is None:
             return as_at(end), True
 
     return None, False
@@ -157,6 +195,8 @@ class CalculationLineage:
     document_id: uuid.UUID | None = None
     period_label: str | None = None
     period_valid: bool = True
+    original_value: Decimal | None = None
+    original_unit: str | None = None
 
     @classmethod
     def from_input(cls, item: CalculationInput) -> CalculationLineage:
@@ -174,6 +214,8 @@ class CalculationLineage:
             document_id=item.document_id,
             period_label=item.period_label,
             period_valid=item.period_valid,
+            original_value=item.original_value,
+            original_unit=item.original_unit,
         )
 
 
@@ -190,6 +232,8 @@ class CalculationResult:
     status: CalculationStatus
     inputs: tuple[CalculationLineage, ...]
     blocking_reasons: tuple[BlockingReason, ...] = ()
+    warnings: tuple[CalculationWarning, ...] = ()
+    validation_issues: tuple[ValidationIssue, ...] = ()
 
     def __post_init__(self) -> None:
         if self.status == CalculationStatus.COMPUTED and (
@@ -198,6 +242,10 @@ class CalculationResult:
             raise ValueError("computed results must contain a finite Decimal value")
         if self.value is not None and not isinstance(self.value, Decimal):
             raise TypeError("calculation results must be Decimal or None")
+        if self.value is not None and not self.value.is_finite():
+            raise ValueError("calculation results must contain a finite Decimal value")
+        if self.status == CalculationStatus.BLOCKED and not self.blocking_reasons:
+            raise ValueError("blocked results must contain a blocking reason")
         if self.status == CalculationStatus.COMPUTED and self.blocking_reasons:
             raise ValueError("computed results cannot contain blocking reasons")
         if self.status == CalculationStatus.BLOCKED and self.value is not None:

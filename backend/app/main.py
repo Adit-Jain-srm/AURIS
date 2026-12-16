@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import documents, evidence, facts, runs, system
+from app.api import documents, evidence, facts, metrics, runs, system
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
 from app.ingestion.ocr import OcrEngine, load_ocr_engine
@@ -72,7 +72,8 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for router in (system.router, documents.router, evidence.router, runs.router, facts.router):
+    for router in (system.router, documents.router, evidence.router, runs.router, facts.router,
+                   metrics.router):
         app.include_router(router)
     return app
 

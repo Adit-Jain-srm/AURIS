@@ -9,7 +9,7 @@ papers. Every fact keeps its source file, page and on-page location. Nothing her
 investment decision. The sprint plan lives in
 [issue #1](https://github.com/Adit-Jain-srm/AURIS/issues/1); background is in [`Docs/`](Docs).
 
-## Status: Sprint 0 (foundation) + extraction layer
+## Status: extraction layer + deterministic calculation core
 
 **Working and tested**
 
@@ -20,9 +20,10 @@ investment decision. The sprint plan lives in
 - **Field extraction** (see below): 146 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
+- Nine existing deterministic financial calculations plus diluted-EPS P/E metrics, exact result snapshots, and a run-scoped calculation API. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - Database schema (via migrations) for the full data model, including an append-only audit table.
 
-**Not built yet**: Decimal financial engine, the seven policy rules, approval flow, XLSX / IC Note / audit exports. The *Reports* page shows these as planned, not available. They read the facts the extraction layer stores (see [`FIELD_CATALOGUE.md`](backend/app/extraction/FIELD_CATALOGUE.md)).
+**Not built yet**: policy rules, approval flow, XLSX / IC Note / audit exports. The *Reports* page shows these as planned, not available. See [`FIELD_CATALOGUE.md`](backend/app/extraction/FIELD_CATALOGUE.md) for extracted fact definitions.
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
 
@@ -96,10 +97,10 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
 - **Evidence IDs are stable.** `ev_…` is a hash of document SHA-256 + page + box + method + text, so re-extracting the same file gives the same IDs, and a different OCR result gets a different ID instead of silently changing an old one.
 - **Page numbers are physical PDF pages** (what a viewer's page box shows). The printed label (i, ii, 1, 2 …) is stored separately.
 - **Scanned pages are never guessed.** If no OCR engine is installed, the page is marked "OCR not available: needs review" and has no text.
-- **Money is `Decimal`**, stored as `NUMERIC(38,10)`, never float (verified on PostgreSQL by `tests/test_postgres.py`).
+- **Money is `Decimal`**, never float. Newly extracted calculation values are retained as exact Decimal strings; `NUMERIC(38,10)` is a compatibility projection and is not treated as exact when precision exceeds its capacity.
 - **Audit events are append-only**: updating or deleting a `review_events` row raises an error.
 
-Main API routes: `POST/GET /api/documents`, `GET /api/documents/{id}`, `…/pages/{n}`, `…/pages/{n}/image`, `GET /api/evidence/{id}`, `…/crop`, `POST/GET /api/runs`, `GET /api/runs/{id}/fields | exceptions | coverage`, `GET /api/fields/{id}`, `GET /api/catalog/fields`, `GET /api/health`, `GET /api/stats`. Full list at `/docs`.
+Main API routes: `POST/GET /api/documents`, `GET /api/documents/{id}`, `…/pages/{n}`, `…/pages/{n}/image`, `GET /api/evidence/{id}`, `…/crop`, `POST/GET /api/runs`, `GET /api/runs/{id}/fields | exceptions | coverage`, `POST /api/runs/{id}/calculations`, `GET /api/runs/{id}/metrics`, `GET /api/fields/{id}`, `GET /api/catalog/fields`, `GET /api/health`, `GET /api/stats`. Full list at `/docs`.
 
 ## Extraction layer (`backend/app/extraction/`)
 
@@ -115,7 +116,7 @@ document ──▶ extractor (one per document type) ──▶ CANDIDATES   one 
 
 - **Candidates vs canonical.** Every reading is kept. A canonical fact names the candidate it was taken from, and the other readings stay visible (agreeing or disagreeing) in the run page.
 - **Source hierarchy.** RHP > NSE sheet / price-band ad > anchor letter > policy > snapshots, per field (see the catalogue). Equal-tier disagreements are never settled by the machine: the fact becomes `needs_review` and an exception is raised.
-- **Units and periods.** Money is stored in INR crore with exact `Decimal`, and the printed value and unit are kept. Flow figures carry a period (FY or stub), balances an *as at* date; different period lengths are never mixed.
+- **Units and periods.** Money is normalized to INR crore; exact normalized and printed Decimal text is retained for new facts. Flow figures carry a period (FY or stub), balances an *as at* date; different period lengths are never mixed.
 - **Blank is not zero.** `[●]` and `NA` are recorded as placeholders. `Nil` is a real zero. An unreadable OCR cell is noted, never guessed.
 - **Exceptions.** Missing mandatory fields, conflicts, failed checks, blanks, low OCR confidence (< 0.90), out-of-sequence dates and stale snapshots, ranked blocking → critical → conditional → informational.
 - **Policy rules are always drafts.** They are `needs_review` until an authorised person validates them.

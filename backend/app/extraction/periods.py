@@ -32,6 +32,21 @@ class Period:
     kind: PeriodKind
     end: date
     months: int | None  # length of the period; None for "as at" points
+    start: date | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind == "AS_AT":
+            if self.months is not None or self.start is not None:
+                raise ValueError("AS_AT periods cannot have a start date or duration")
+            return
+        if self.start is None:
+            return
+        if self.start >= self.end:
+            raise ValueError("period start must be before period end")
+        if self.months is None or self.months <= 0:
+            raise ValueError("bounded periods with a start date require a positive duration")
+        if self.kind == "FY" and self.months != 12:
+            raise ValueError("FY periods with explicit boundaries must be twelve months")
 
     @property
     def label(self) -> str:
@@ -44,7 +59,7 @@ class Period:
 
 def fiscal_year(year: int) -> Period:
     """The fiscal year ending 31 March of `year`."""
-    return Period("FY", date(year, 3, 31), 12)
+    return Period("FY", date(year, 3, 31), 12, date(year - 1, 4, 1))
 
 
 def _months_since_fiscal_start(end: date) -> int:
@@ -53,8 +68,9 @@ def _months_since_fiscal_start(end: date) -> int:
     return months or 12
 
 
-def stub_period(end: date) -> Period:
-    return Period("STUB", end, _months_since_fiscal_start(end))
+def stub_period(end: date, *, start: date | None = None) -> Period:
+    """Create a stub period, retaining a start only when explicitly supplied."""
+    return Period("STUB", end, _months_since_fiscal_start(end), start)
 
 
 def as_at(end: date) -> Period:

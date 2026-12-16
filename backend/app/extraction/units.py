@@ -52,7 +52,20 @@ def to_crore(value: Decimal, unit: Unit) -> Decimal:
     """Exact conversion of a money amount to INR crore."""
     if unit not in _RUPEES_PER_UNIT:
         raise ValueError(f"{unit} is not a money unit")
-    return value * _RUPEES_PER_UNIT[unit] / _RUPEES_PER_UNIT[Unit.INR_CRORE]
+    if not value.is_finite():
+        return value
+    # Every supported denomination is a power-of-ten multiple of INR crore. Constructing
+    # the adjusted Decimal tuple avoids ambient-context rounding for long source values.
+    shifts = {
+        Unit.INR: -7,
+        Unit.INR_THOUSAND: -4,
+        Unit.INR_LAKH: -2,
+        Unit.INR_MILLION: -1,
+        Unit.INR_CRORE: 0,
+        Unit.INR_BILLION: 2,
+    }
+    sign, digits, exponent = value.as_tuple()
+    return Decimal((sign, digits, exponent + shifts[unit]))
 
 
 def normalize(value: Decimal, unit: Unit) -> tuple[Decimal, Unit]:

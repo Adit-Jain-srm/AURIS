@@ -13,6 +13,7 @@ from app.calculations.contracts import (
     CalculationLineage,
     CalculationResult,
     CalculationStatus,
+    CalculationWarning,
     InputRequirement,
 )
 from app.extraction.periods import Period
@@ -64,6 +65,7 @@ def validate_inputs(
     expected_entity: str | None = None,
     require_same_entity: bool = False,
     denominator_keys: Iterable[str] = (),
+    reject_negative_denominators: bool = True,
 ) -> ValidationReport:
     """Validate canonical calculation inputs without substituting values."""
     ordered = tuple(sorted(inputs, key=_input_sort_key))
@@ -77,24 +79,28 @@ def validate_inputs(
         expected_value: Decimal | str | None = None,
         expected_unit: Unit | frozenset[Unit] | None = None,
         expected_period: Period | str | None = None,
+        actual_value: Decimal | str | None = None,
         detail: str | None = None,
     ) -> None:
-        issues.append(
-            ValidationIssue(
-                reason=reason,
-                field_key=item.field_key if item is not None else None,
-                expected_value=expected_value,
-                expected_unit=expected_unit,
-                expected_period=expected_period,
-                actual_value=item.value if item is not None else None,
-                actual_unit=item.unit if item is not None else None,
-                actual_period=(
-                    item.period if item is not None and item.period is not None else
-                    (item.period_label if item is not None else None)
-                ),
-                detail=detail,
-            )
+        issue = ValidationIssue(
+            reason=reason,
+            field_key=item.field_key if item is not None else None,
+            expected_value=expected_value,
+            expected_unit=expected_unit,
+            expected_period=expected_period,
+            actual_value=(
+                actual_value if actual_value is not None
+                else (item.value if item is not None else None)
+            ),
+            actual_unit=item.unit if item is not None else None,
+            actual_period=(
+                item.period if item is not None and item.period is not None else
+                (item.period_label if item is not None else None)
+            ),
+            detail=detail,
         )
+        if issue not in issues:
+            issues.append(issue)
 
     by_key: dict[str, list[CalculationInput]] = {}
     for item in ordered:
@@ -110,6 +116,23 @@ def validate_inputs(
                 BlockingReason.PERIOD_INCOMPATIBLE,
                 item,
                 detail="unsupported or inconsistent period metadata",
+            )
+        if item.value is not None and (
+            not isinstance(item.value, Decimal) or not item.value.is_finite()
+        ):
+            add_issue(
+                BlockingReason.INVALID_FACT,
+                item,
+                detail="calculation value must be a finite Decimal",
+            )
+        if item.original_value is not None and (
+            not isinstance(item.original_value, Decimal) or not item.original_value.is_finite()
+        ):
+            add_issue(
+                BlockingReason.INVALID_FACT,
+                item,
+                actual_value=item.original_value,
+                detail="original calculation value must be a finite Decimal",
             )
 
     for requirement in required:
@@ -137,7 +160,11 @@ def validate_inputs(
                     detail="required period is missing",
                 )
 
-    present = [item for item in ordered if item.value is not None]
+    present = [
+        item
+        for item in ordered
+        if isinstance(item.value, Decimal) and item.value.is_finite()
+    ]
     periods = [item.period for item in present]
     if expected_period is not None and any(
         period is None or period.label != expected_period.label for period in periods
@@ -222,7 +249,7 @@ def validate_inputs(
             continue
         if item.value == Decimal(0):
             add_issue(BlockingReason.ZERO_DENOMINATOR, item)
-        elif item.value < Decimal(0):
+        elif reject_negative_denominators and item.value < Decimal(0):
             add_issue(BlockingReason.NEGATIVE_DENOMINATOR, item)
 
     return ValidationReport(tuple(sorted(issues, key=_issue_sort_key)))
@@ -238,6 +265,7 @@ def build_result(
     report: ValidationReport,
     value: Decimal | None = None,
     engine_version: str = ENGINE_VERSION,
+    warnings: Iterable[CalculationWarning] = (),
 ) -> CalculationResult:
     """Build a safe result contract; invalid inputs can never yield a successful result."""
     lineage = tuple(
@@ -255,6 +283,8 @@ def build_result(
             status=CalculationStatus.BLOCKED,
             inputs=lineage,
             blocking_reasons=report.reasons,
+            warnings=tuple(warnings),
+            validation_issues=report.issues,
         )
     return CalculationResult(
         metric_key=metric_key,
@@ -265,6 +295,8 @@ def build_result(
         engine_version=engine_version,
         status=CalculationStatus.COMPUTED,
         inputs=lineage,
+        warnings=tuple(warnings),
+        validation_issues=report.issues,
     )
 
 

@@ -6,15 +6,29 @@ import io
 import uuid
 import zipfile
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.config import Settings
 from app.devtools.synthetic import build_synthetic_price_band_ad
+from app.extraction.periods import Period
+from app.extraction.reconcile import reconcile
 from app.extraction.service import run_field_extraction
+from app.extraction.units import Unit
 from app.ingestion.ocr import OcrLine
+from app.models import (
+    ExceptionKind,
+    ExceptionStatus,
+    ExtractedField,
+    FieldRole,
+    ReviewException,
+    Severity,
+)
 from tests.conftest import _client
+from tests.factory import num
 from tests.kit import pptx_bytes, text_pdf
 from tests.test_extractors import RATING_PAGE
 
@@ -107,6 +121,15 @@ def test_the_run_extracts_cited_facts_and_records_a_manifest(client: TestClient)
     assert (
         exposure["original_unit"] == "INR_crore" and exposure["value_decimal"] == "500.2500000000"
     )
+    with client.app.state.services.session_factory() as session:  # type: ignore[attr-defined]
+        stored = session.scalar(select(ExtractedField).where(
+            ExtractedField.run_id == uuid.UUID(run_id),
+            ExtractedField.field_key == "exposure.capital_market_total",
+            ExtractedField.role == FieldRole.CANONICAL,
+        ))
+        assert stored is not None
+        assert stored.value_decimal_exact == "500.25"
+        assert stored.original_value_exact == "500.25"
 
 
 def test_every_fact_points_at_stored_evidence_with_a_box(client: TestClient) -> None:
@@ -143,6 +166,76 @@ def test_missing_mandatory_facts_are_exceptions_ranked_by_severity(client: TestC
         f"/api/runs/{run_id}/exceptions", params={"severity": "blocking"}
     ).json()
     assert only_blocking and all(e["severity"] == "blocking" for e in only_blocking)
+
+
+def test_period_metadata_conflict_is_preserved_in_serialized_exception(client: TestClient) -> None:
+    run_id = make_run(client)
+    candidates = [
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12),
+            page=1,
+        ),
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1)),
+            page=2,
+            document="other.pdf",
+        ),
+    ]
+    finding = next(
+        finding
+        for finding in reconcile(candidates).findings
+        if finding.kind == ExceptionKind.SOURCE_CONFLICT
+    )
+    with client.app.state.services.session_factory() as session:  # type: ignore[attr-defined]
+        session.add(
+            ReviewException(
+                id=uuid.uuid4(),
+                run_id=uuid.UUID(run_id),
+                kind=finding.kind,
+                severity=Severity.CONDITIONAL,
+                status=ExceptionStatus.OPEN,
+                field_key=finding.field_key,
+                title=finding.title,
+                detail=finding.detail,
+                evidence_ids=["evidence-a", "evidence-b"],
+                candidate_ids=["candidate-a", "candidate-b"],
+                details=finding.data,
+            )
+        )
+        session.commit()
+
+    response = client.get(f"/api/runs/{run_id}/exceptions")
+    assert response.status_code == 200
+    conflict = next(
+        item
+        for item in response.json()
+        if item["field_key"] == "fin.pat"
+        and item["details"]["period_metadata_conflict"] is True
+    )
+    assert conflict["candidate_ids"] == ["candidate-a", "candidate-b"]
+    assert conflict["evidence_ids"] == ["evidence-a", "evidence-b"]
+    assert conflict["details"]["period_metadata"] == [
+        {
+            "candidate_index": 0,
+            "kind": "FY",
+            "start": None,
+            "end": "2026-03-31",
+            "months": 12,
+        },
+        {
+            "candidate_index": 1,
+            "kind": "FY",
+            "start": "2025-04-01",
+            "end": "2026-03-31",
+            "months": 12,
+        },
+    ]
 
 
 def test_coverage_reports_what_was_found_and_what_is_missing(client: TestClient) -> None:

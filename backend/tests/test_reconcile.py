@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from app.extraction.periods import Period, as_at, stub_period
 from app.extraction.reconcile import agree, reconcile
 from app.extraction.units import Unit
 from app.models import DocumentType, ExceptionKind, Severity, ValidationStatus
@@ -51,6 +52,21 @@ def test_text_agrees_regardless_of_case_punctuation_and_abbreviation() -> None:
     )
 
 
+def test_non_period_dependent_field_ignores_missing_vs_present_period_metadata() -> None:
+    unperiodized = num("issue.price_band_low", "475", Unit.INR_PER_SHARE)
+    periodized = num(
+        "issue.price_band_low",
+        "475",
+        Unit.INR_PER_SHARE,
+        period=FY26,
+        document="other.pdf",
+    )
+
+    assert agree(unperiodized, periodized)
+    result = reconcile([unperiodized, periodized])
+    assert ExceptionKind.SOURCE_CONFLICT not in kinds(result)
+
+
 # --------------------------------------------------------------------------- hierarchy and conflicts
 
 
@@ -63,6 +79,126 @@ def test_agreeing_sources_give_one_agreed_fact_citing_all() -> None:
     fact = next(f for f in result.facts if f.key == "issue.price_band_high")
     assert fact.status == ValidationStatus.VALID
     assert sorted([fact.candidate, *fact.supporting]) == [0, 1]
+    assert ExceptionKind.SOURCE_CONFLICT not in kinds(result)
+
+
+def test_conflicting_explicit_period_starts_need_review_without_splitting_group() -> None:
+    candidates = [
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12, date(2024, 4, 1)),
+            page=1,
+        ),
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1)),
+            page=2,
+            document="other.pdf",
+        ),
+    ]
+
+    result = reconcile(candidates)
+
+    assert len(result.facts) == 1
+    fact = result.facts[0]
+    assert fact.status == ValidationStatus.NEEDS_REVIEW
+    assert fact.supporting == []
+    assert {fact.candidate, *fact.competing} == {0, 1}
+    conflict = next(f for f in result.findings if f.kind == ExceptionKind.SOURCE_CONFLICT)
+    assert set(conflict.candidates) == {0, 1}
+    assert conflict.data["period_metadata_conflict"] is True
+    assert [item["start"] for item in conflict.data["period_metadata"]] == [
+        "2024-04-01",
+        "2025-04-01",
+    ]
+    assert "2024-04-01" in conflict.detail and "2025-04-01" in conflict.detail
+
+
+def test_missing_and_explicit_period_starts_need_review() -> None:
+    candidates = [
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12),
+            page=1,
+        ),
+        num(
+            "fin.pat",
+            "23.45",
+            Unit.INR_CRORE,
+            period=Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1)),
+            page=2,
+            document="other.pdf",
+        ),
+    ]
+
+    result = reconcile(candidates)
+
+    assert len(result.facts) == 1
+    fact = result.facts[0]
+    assert fact.status == ValidationStatus.NEEDS_REVIEW
+    assert fact.supporting == []
+    assert {fact.candidate, *fact.competing} == {0, 1}
+    conflict = next(f for f in result.findings if f.kind == ExceptionKind.SOURCE_CONFLICT)
+    assert [item["start"] for item in conflict.data["period_metadata"]] == [
+        None,
+        "2025-04-01",
+    ]
+
+
+def test_same_group_fy_end_date_or_duration_mismatch_needs_review() -> None:
+    period_pairs = [
+        (
+            Period("FY", date(2026, 3, 31), 12),
+            Period("FY", date(2026, 3, 30), 12),
+        ),
+        (
+            Period("FY", date(2026, 3, 31), 12),
+            Period("FY", date(2026, 3, 31), 6),
+        ),
+    ]
+
+    for first_period, second_period in period_pairs:
+        result = reconcile(
+            [
+                num("fin.pat", "23.45", Unit.INR_CRORE, period=first_period, page=1),
+                num(
+                    "fin.pat",
+                    "23.45",
+                    Unit.INR_CRORE,
+                    period=second_period,
+                    page=2,
+                    document="other.pdf",
+                ),
+            ]
+        )
+
+        assert len(result.facts) == 1
+        fact = result.facts[0]
+        assert fact.status == ValidationStatus.NEEDS_REVIEW
+        assert fact.supporting == []
+        assert len(fact.competing) == 1
+        conflict = next(f for f in result.findings if f.kind == ExceptionKind.SOURCE_CONFLICT)
+        assert conflict.data["period_metadata_conflict"] is True
+
+
+def test_identical_complete_period_metadata_still_reconciles_normally() -> None:
+    period = Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1))
+    candidates = [
+        num("fin.pat", "23.45", Unit.INR_CRORE, period=period, page=1),
+        num("fin.pat", "23.45", Unit.INR_CRORE, period=period, page=2, document="other.pdf"),
+    ]
+
+    result = reconcile(candidates)
+
+    assert len(result.facts) == 1
+    assert result.facts[0].status == ValidationStatus.VALID
+    assert sorted([result.facts[0].candidate, *result.facts[0].supporting]) == [0, 1]
     assert ExceptionKind.SOURCE_CONFLICT not in kinds(result)
 
 
@@ -100,6 +236,25 @@ def test_the_same_fact_for_different_periods_is_not_a_conflict() -> None:
     ]
     result = reconcile(candidates)
     assert len([f for f in result.facts if f.key == "fin.pat"]) == 2
+    assert ExceptionKind.SOURCE_CONFLICT not in kinds(result)
+
+
+def test_supported_period_kinds_and_stub_durations_keep_distinct_groups() -> None:
+    periods = [
+        FY26,
+        stub_period(date(2026, 6, 30), start=date(2026, 4, 1)),
+        stub_period(date(2026, 9, 30), start=date(2026, 4, 1)),
+        as_at(date(2026, 3, 31)),
+    ]
+    candidates = [
+        num("fin.pat", str(index + 1), Unit.INR_CRORE, period=period)
+        for index, period in enumerate(periods)
+    ]
+
+    result = reconcile(candidates)
+
+    assert len([fact for fact in result.facts if fact.key == "fin.pat"]) == len(periods)
+    assert all(fact.status == ValidationStatus.VALID for fact in result.facts)
     assert ExceptionKind.SOURCE_CONFLICT not in kinds(result)
 
 

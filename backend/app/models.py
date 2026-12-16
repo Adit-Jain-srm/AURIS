@@ -308,6 +308,8 @@ class ExtractedField(Base):
     raw_value: Mapped[str] = mapped_column(Text)
     value_text: Mapped[str | None] = mapped_column(Text)
     value_decimal: Mapped[Decimal | None] = mapped_column(DecimalType)
+    # Exact strings are canonical calculation inputs; Numeric remains a compatibility view.
+    value_decimal_exact: Mapped[str | None] = mapped_column(Text)
     original_unit: Mapped[str | None] = mapped_column(String(32))
     normalized_unit: Mapped[str | None] = mapped_column(String(32))
     period: Mapped[str | None] = mapped_column(String(64))
@@ -323,10 +325,12 @@ class ExtractedField(Base):
     # Who/what the value is about when it is not the issuer itself (a peer, an anchor investor).
     entity: Mapped[str | None] = mapped_column(String(256))
     extractor: Mapped[str | None] = mapped_column(String(64))  # name + version
+    period_start: Mapped[date | None] = mapped_column(Date)
     period_end: Mapped[date | None] = mapped_column(Date)
     period_months: Mapped[int | None] = mapped_column(Integer)  # 12 = full year, 3 = stub quarter
     # value_decimal is in the normalized unit; this is the number as printed, in original_unit.
     original_value: Mapped[Decimal | None] = mapped_column(DecimalType)
+    original_value_exact: Mapped[str | None] = mapped_column(Text)
     value_date: Mapped[date | None] = mapped_column(Date)
     page_number: Mapped[int | None] = mapped_column(Integer)
     source_priority: Mapped[int | None] = mapped_column(Integer)  # 1 = most authoritative
@@ -340,6 +344,10 @@ class ExtractedField(Base):
 
 class Metric(Base):
     __tablename__ = "metrics"
+    __table_args__ = (
+        UniqueConstraint("run_id", "metric_key", "snapshot_hash", name="uq_metrics_snapshot"),
+        UniqueConstraint("run_id", "metric_key", "revision", name="uq_metrics_revision"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
@@ -353,6 +361,31 @@ class Metric(Base):
     blocked_reason: Mapped[str | None] = mapped_column(Text)
     engine_version: Mapped[str] = mapped_column(String(32))
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Exact, versioned result contract. Legacy Numeric/status columns remain projections.
+    exact_value: Mapped[str | None] = mapped_column(Text)
+    formula_id: Mapped[str | None] = mapped_column(String(128))
+    formula_version: Mapped[str | None] = mapped_column(String(32))
+    calculation_status: Mapped[str | None] = mapped_column(String(32))
+    freshness_status: Mapped[str | None] = mapped_column(String(16))
+    snapshot_hash: Mapped[str | None] = mapped_column(String(64))
+    revision: Mapped[int | None] = mapped_column(Integer)
+    result_payload: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+
+    @property
+    def warnings(self) -> list[str]:
+        return list((self.result_payload or {}).get("warnings", []))
+
+    @property
+    def validation_issues(self) -> list[dict[str, Any]]:
+        return list((self.result_payload or {}).get("validation_issues", []))
+
+    @property
+    def blocking_reasons(self) -> list[str]:
+        return list((self.result_payload or {}).get("blocking_reasons", []))
+
+    @property
+    def lineage(self) -> list[dict[str, Any]]:
+        return list(self.inputs or [])
 
 
 class PolicyTest(Base):

@@ -40,6 +40,7 @@ function field(over: Partial<FieldRow>): FieldRow {
     validation_status: "valid",
     entity: null,
     extractor: "rhp-0.1",
+    period_start: null,
     period_end: null,
     period_months: null,
     original_value: null,

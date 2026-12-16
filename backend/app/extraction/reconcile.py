@@ -77,12 +77,41 @@ def _tolerance(c: Candidate) -> Decimal:
 
 
 def agree(a: Candidate, b: Candidate) -> bool:
+    if _period_metadata_conflicts(a, b):
+        return False
     va, vb = a.normalized()[0], b.normalized()[0]
     if isinstance(va, Decimal) and isinstance(vb, Decimal):
         return abs(va - vb) <= max(_tolerance(a), _tolerance(b))
     if isinstance(va, str) and isinstance(vb, str):
         return _norm_text(va) == _norm_text(vb)
     return bool(va == vb)
+
+
+def _period_signature(candidate: Candidate) -> tuple[object, ...] | None:
+    """Return every represented period boundary; missing metadata stays explicit."""
+    period = candidate.period
+    if period is None:
+        return None
+    return (period.kind, period.start, period.end, period.months)
+
+
+def _period_metadata_conflicts(a: Candidate, b: Candidate) -> bool:
+    """Compare period boundaries only for fields whose catalogue contract is periodic."""
+    if get_spec(a.field_key).periodic not in {"flow", "point"}:
+        return False
+    return _period_signature(a) != _period_signature(b)
+
+
+def _period_details(candidate: Candidate, index: int) -> dict[str, object]:
+    """JSON-safe period metadata identifying one candidate in a conflict finding."""
+    period = candidate.period
+    return {
+        "candidate_index": index,
+        "kind": period.kind if period else None,
+        "start": period.start.isoformat() if period and period.start else None,
+        "end": period.end.isoformat() if period else None,
+        "months": period.months if period else None,
+    }
 
 
 def _describe(c: Candidate) -> str:
@@ -177,28 +206,60 @@ def _reconcile_group(
     note = ""
     if competing:
         same_tier = any(tier(i) == best_tier for i in competing)
+        period_conflicts = [
+            i
+            for i in competing
+            if _period_metadata_conflicts(candidates[chosen], candidates[i])
+        ]
         values = "; ".join(_describe(candidates[i]) for i in [chosen, *competing])
         lead = candidates[chosen]
         title = f"{spec.label}: sources disagree"
+        if period_conflicts:
+            title += " on reporting-period metadata"
         if lead.entity:
             title += f" ({lead.entity})"
         if lead.period is not None:
             title += f" for {lead.period.label}"
         note = (
-            "equal-authority sources disagree"
-            if same_tier
-            else "a lower-authority source disagrees"
+            "reporting-period metadata differs"
+            if period_conflicts
+            else (
+                "equal-authority sources disagree"
+                if same_tier
+                else "a lower-authority source disagrees"
+            )
+        )
+        period_data = (
+            [_period_details(candidates[i], i) for i in [chosen, *period_conflicts]]
+            if period_conflicts
+            else []
+        )
+        period_text = (
+            " Period metadata by candidate (kind/start/end/months): "
+            + "; ".join(
+                f"{item['candidate_index']}="
+                f"({item['kind']}, {item['start']}, {item['end']}, {item['months']})"
+                for item in period_data
+            )
+            + "."
+            if period_conflicts
+            else ""
         )
         result.findings.append(
             Finding(
                 ExceptionKind.SOURCE_CONFLICT,
                 Severity.CRITICAL if spec.mandatory else Severity.CONDITIONAL,
                 title,
-                f"{values}. Shown: {_describe(candidates[chosen])} (the most authoritative reading); "
+                f"{values}.{period_text} Shown: {_describe(candidates[chosen])} "
+                "(the most authoritative reading); "
                 "a reviewer must confirm which is right.",
                 spec.key,
                 [chosen, *competing],
-                {"same_tier": same_tier},
+                {
+                    "same_tier": same_tier,
+                    "period_metadata_conflict": bool(period_conflicts),
+                    "period_metadata": period_data,
+                },
             )
         )
     result.facts.append(
