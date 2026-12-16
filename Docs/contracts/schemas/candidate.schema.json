@@ -122,7 +122,7 @@
         "months": {
           "anyOf": [
             {
-              "maximum": 24,
+              "maximum": 12,
               "minimum": 1,
               "type": "integer"
             },
@@ -132,6 +132,20 @@
           ],
           "default": null,
           "title": "Months"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First day, only when a source states it",
+          "title": "Start"
         }
       },
       "required": [

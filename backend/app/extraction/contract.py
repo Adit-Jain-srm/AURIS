@@ -92,7 +92,8 @@ class PeriodRecord(BaseModel):
 
     kind: Literal["FY", "STUB", "AS_AT"]
     end: date
-    months: int | None = Field(default=None, ge=1, le=24)
+    months: int | None = Field(default=None, ge=1, le=12)
+    start: date | None = Field(default=None, description="First day, only when a source states it")
 
     @model_validator(mode="after")
     def _consistent(self) -> PeriodRecord:
@@ -102,6 +103,7 @@ class PeriodRecord(BaseModel):
             raise ValueError("a flow period needs its length in months")
         if self.kind == "FY" and self.months != 12:
             raise ValueError("a fiscal year is twelve months")
+        self.to_period()  # end date, start date and length must agree with each other
         return self
 
     @property
@@ -110,10 +112,10 @@ class PeriodRecord(BaseModel):
 
     @classmethod
     def of(cls, period: Period) -> PeriodRecord:
-        return cls(kind=period.kind, end=period.end, months=period.months)
+        return cls(kind=period.kind, end=period.end, months=period.months, start=period.start)
 
     def to_period(self) -> Period:
-        return Period(self.kind, self.end, self.months)
+        return Period(self.kind, self.end, self.months, self.start)
 
 
 def _value_kind(value: Value) -> ValueKind:

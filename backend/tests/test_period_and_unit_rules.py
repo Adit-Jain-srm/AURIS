@@ -6,7 +6,9 @@ from datetime import date, datetime
 from decimal import Decimal as D
 
 import pytest
+from pydantic import ValidationError
 
+from app.extraction.contract import CandidateRecord, PeriodRecord
 from app.extraction.periods import Period, as_at, columns_from_header, fiscal_year, stub_period
 from app.extraction.reconcile import reconcile
 from app.extraction.units import Unit, normalize, to_crore
@@ -184,3 +186,22 @@ def test_same_or_missing_start_date_still_agrees(other: date | None) -> None:
 
 def test_as_at_helper_has_no_start() -> None:
     assert as_at(MAR).start is None
+
+
+def test_start_date_survives_the_handover_between_workflow_steps() -> None:
+    original = _revenue("100.00", date(2025, 1, 15))
+    stored = CandidateRecord.of(original).model_dump_json()
+    assert CandidateRecord.model_validate_json(stored).to_candidate().period == original.period
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"kind": "STUB", "end": "2025-12-31", "months": 18},
+        {"kind": "FY", "end": "2026-06-30", "months": 12},
+        {"kind": "STUB", "end": "2025-12-31", "months": 9, "start": "2025-07-01"},
+    ],
+)
+def test_the_contract_refuses_periods_the_code_cannot_build(fields: dict) -> None:  # type: ignore[type-arg]
+    with pytest.raises(ValidationError):
+        PeriodRecord(**fields)
