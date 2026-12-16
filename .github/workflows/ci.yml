@@ -57,6 +57,24 @@ jobs:
         run: python -m pytest tests/test_postgres.py -q
         env:
           AURIS_TEST_POSTGRES_URL: postgresql+psycopg://auris:ci-only-password@localhost:5432/auris
+      - name: Start S3-compatible object storage (SeaweedFS, as in docker compose --profile s3)
+        # Started by hand: a service container cannot be given the "server -s3" command.
+        run: |
+          docker run -d --name s3 -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=auris -e AWS_SECRET_ACCESS_KEY=ci-only-secret \
+            chrislusf/seaweedfs:4.58 server -dir=/data -s3 -s3.port=8333
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8333/healthz >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs s3
+          exit 1
+      - name: Object storage works on S3
+        run: python -m pytest tests/test_s3.py -q
+        env:
+          AURIS_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+          AURIS_TEST_S3_ACCESS_KEY: auris
+          AURIS_TEST_S3_SECRET_KEY: ci-only-secret
 
   frontend:
     name: Frontend (lint, types, tests, build)
@@ -82,4 +100,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Compose files are valid (default stack and the s3 profile)
+        run: docker compose config --quiet && docker compose --profile s3 config --quiet
       - run: docker compose build

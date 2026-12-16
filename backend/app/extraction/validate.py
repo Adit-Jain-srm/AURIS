@@ -237,6 +237,28 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
                 key="issue.total_shares",
             )
         )
+    # Share ledger: an offer for sale moves existing shares; only a fresh issue adds new ones.
+    pre, post = get("capital.pre_offer_shares"), get("capital.post_offer_shares")
+    if pre and post and fresh and pre[1] + fresh[1] != post[1]:
+        findings.append(
+            _finding(
+                "Share ledger does not balance: pre-offer shares plus fresh issue is not post-offer",
+                f"{pre[1]:,} + {fresh[1]:,} = {pre[1] + fresh[1]:,}; the post-offer share count is {post[1]:,}. "
+                "Check whether the counts use the same denominator (fully diluted, or before a split or bonus).",
+                [pre[0], fresh[0], post[0]],
+                key="capital.post_offer_shares",
+                data={"pre": str(pre[1]), "fresh": str(fresh[1]), "post": str(post[1])},
+            )
+        )
+    elif pre and post and fresh is None and post[1] < pre[1]:
+        findings.append(
+            _finding(
+                "Post-offer share count is below the pre-offer count",
+                f"Pre-offer {pre[1]:,}, post-offer {post[1]:,}: an IPO cannot reduce the share count.",
+                [pre[0], post[0]],
+                key="capital.post_offer_shares",
+            )
+        )
     sellers = facts.all_of("issue.selling_shareholder_shares")
     if sellers and ofs:
         by_doc: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -247,8 +269,32 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
             by_doc[doc] += _value(candidate) or ZERO
             first.setdefault(doc, i)
         most = max(by_doc.values())
+        # A document whose sellers add up to the whole offer for sale holds the complete list.
+        # If it also has a shorter summary (the RHP cover), another document listing exactly
+        # that summary (an advertisement) is a summary too, not a misread table.
+        summary: dict[str, Decimal] = defaultdict(lambda: ZERO)
+        for i in sellers:
+            candidate = facts.candidates[i]
+            if not candidate.details.get("complete_list"):
+                summary[candidate.document_ref or candidate.source_type.value] += (
+                    _value(candidate) or ZERO
+                )
+        complete = next((d for d, total in by_doc.items() if total == ofs[1]), None)
         for doc, seller_total in by_doc.items():
-            if seller_total > ofs[1]:
+            if complete is not None and doc != complete and seller_total == summary[complete]:
+                findings.append(
+                    _finding(
+                        "A document lists only some of the selling shareholders",
+                        f"{doc} lists the same sellers as the summary in {complete} "
+                        f"({seller_total:,} of {ofs[1]:,} shares); the complete list there "
+                        "accounts for the whole offer for sale.",
+                        [first[doc], first[complete]],
+                        key="issue.selling_shareholder_shares",
+                        severity=Severity.INFORMATIONAL,
+                        kind=ExceptionKind.UNSUPPORTED_VALUE,
+                    )
+                )
+            elif seller_total > ofs[1]:
                 findings.append(
                     _finding(
                         "Selling shareholders offer more shares than the offer for sale",
@@ -274,8 +320,8 @@ def _offer_checks(facts: _Facts) -> list[Finding]:
                     _finding(
                         "Listed selling shareholders account for part of the offer for sale",
                         f"In {doc} the listed sellers offer {seller_total:,} of {ofs[1]:,} shares "
-                        f"({ofs[1] - seller_total:,} not listed). The prospectus cover points to a complete list "
-                        "elsewhere; the full list is not yet extracted.",
+                        f"({ofs[1] - seller_total:,} not listed). Some sellers in the complete list were "
+                        "probably not read: compare against the page image.",
                         [first[doc], ofs[0]],
                         key="issue.selling_shareholder_shares",
                         severity=Severity.INFORMATIONAL,

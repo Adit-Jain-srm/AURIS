@@ -216,6 +216,52 @@ _f("holding.public_pre_shares", "Public shares, pre-offer", "capital", "decimal"
    "Shares held by the public before the offer.", tiers=((RHP,),),
    section="IPO Summary: Shareholding of Public")  # fmt: skip
 
+_f("issue.objects", "Objects of the offer", "issue", "text", Unit.TEXT,
+   "The RHP's own statement of what the offer is for (source text, not a summary).",
+   tiers=((RHP,),), section="IC Note: Objects of the Issue")  # fmt: skip
+_f("issue.offer_expenses", "Estimated offer expenses", "issue", "decimal", Unit.INR_CRORE,
+   "Estimated total offer expenses. Usually a blank ([●]) until the final prospectus.",
+   tiers=((RHP,),), section="IC Note: Objects of the Issue")  # fmt: skip
+
+# --------------------------------------------------------------------------- lock-in
+# Read from the Capital Structure chapter. The periods are what the RHP commits to; the share
+# counts locked in are fixed only at allotment, so they are not read here.
+
+_LOCKIN = "IC Note: Lock-in"
+_f("lockin.promoter_contribution_pct", "Minimum promoters' contribution (% of post-offer)",
+   "lockin", "decimal", Unit.PERCENT,
+   "Share of the fully diluted post-offer capital locked in as the minimum promoters' contribution.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+_f("lockin.promoter_contribution_months", "Promoters' contribution lock-in (months)", "lockin",
+   "decimal", Unit.MONTHS, "Lock-in period of the minimum promoters' contribution, from allotment.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+_f("lockin.promoter_excess_months", "Promoter shares above the contribution, lock-in (months)",
+   "lockin", "decimal", Unit.MONTHS,
+   "Lock-in of promoter shares held in excess of the minimum contribution, from allotment.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+_f("lockin.pre_offer_others_months", "Other pre-offer shareholders, lock-in (months)", "lockin",
+   "decimal", Unit.MONTHS, "Lock-in of pre-offer capital held by persons other than the promoters.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+_f("lockin.anchor_first_half_days", "Anchor shares, first 50%, lock-in (days)", "lockin",
+   "decimal", Unit.DAYS, "Lock-in of the first half of the shares allotted to anchor investors.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+_f("lockin.anchor_second_half_days", "Anchor shares, remaining 50%, lock-in (days)", "lockin",
+   "decimal", Unit.DAYS, "Lock-in of the remaining half of the shares allotted to anchor investors.",
+   tiers=((RHP,),), section=_LOCKIN)  # fmt: skip
+
+# --------------------------------------------------------------------------- board, risks
+# Directors' home addresses are printed next to their names; they are deliberately not read.
+
+_f("director.designation", "Director's designation", "governance", "text", Unit.TEXT,
+   "Each director's designation on the board, as printed (one value per director).",
+   entity_scoped=True, tiers=((RHP,),), section="IC Note: Board of Directors")  # fmt: skip
+_f("director.din", "Director identification number (DIN)", "governance", "text", Unit.TEXT,
+   "Each director's DIN.", entity_scoped=True, tiers=((RHP,),),
+   section="IC Note: Board of Directors")  # fmt: skip
+_f("risk.factor", "Risk factor", "risk", "text", Unit.TEXT,
+   "Each numbered risk factor heading, in order, with its category (internal / external).",
+   multi=True, tiers=((RHP,),), section="IC Note: Key Risks")  # fmt: skip
+
 # --------------------------------------------------------------------------- financials
 # Restated consolidated statements, in INR million in the RHP and stored as INR crore.
 
@@ -363,6 +409,26 @@ for _key, _label, _unit in (
 ):
     _f(_key, _label, "valuation", "decimal", _unit, f"{_label} from the peer comparison table.",
        entity_scoped=True, tiers=((RHP,),), section="IC Note: Peer Comparison")  # fmt: skip
+
+# --------------------------------------------------------------------------- contingent
+# The RHP's "Summary of Contingent Liabilities": restated, as at the latest balance sheet date.
+
+_CONTINGENT = "IC Note: Contingent Liabilities"
+_f("contingent.total", "Contingent liabilities (total)", "contingent", "decimal",
+   Unit.INR_CRORE, "Total contingent liabilities not provided for, as summarised in the RHP.",
+   periodic="point", tiers=((RHP,),), section=_CONTINGENT)  # fmt: skip
+_f("contingent.item", "Contingent liability", "contingent", "decimal", Unit.INR_CRORE,
+   "Each line of the contingent liabilities summary (bank guarantees, claims, ...).",
+   periodic="point", entity_scoped=True, tiers=((RHP,),), section=_CONTINGENT)  # fmt: skip
+_f("contingent.disputed_dues", "Disputed dues not provided for", "contingent", "decimal",
+   Unit.INR_CRORE, "Each disputed statutory due listed in the notes, by statute and period.",
+   periodic="point", entity_scoped=True, tiers=((RHP,),), section=_CONTINGENT)  # fmt: skip
+_f("contingent.capital_commitments", "Capital commitments", "contingent", "decimal",
+   Unit.INR_CRORE, "Capital commitments disclosed with the contingent liabilities.",
+   periodic="point", tiers=((RHP,),), section=_CONTINGENT)  # fmt: skip
+_f("contingent.other_commitments", "Other commitments", "contingent", "decimal",
+   Unit.INR_CRORE, "Other contractual commitments disclosed with the contingent liabilities.",
+   periodic="point", tiers=((RHP,),), section=_CONTINGENT)  # fmt: skip
 
 # --------------------------------------------------------------------------- anchor
 

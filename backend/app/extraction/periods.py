@@ -4,6 +4,8 @@ Indian companies report on a fiscal year ending 31 March, so "Fiscal 2026" means
 months ended 31 March 2026. A "stub" is a part-year ending later (three months to 30 June
 2026). Balance-sheet figures are "as at" a date, not over a period.
 
+A period's start date is kept only when a source states it; it is never filled in by guesswork.
+
 Periods carry a stable label, an end date and a length, so a three-month figure can never be
 mistaken for (or compared with) a full year.
 """
@@ -14,7 +16,7 @@ import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, get_args
 
 PeriodKind = Literal["FY", "STUB", "AS_AT"]
 
@@ -35,18 +37,23 @@ class Period:
     start: date | None = None
 
     def __post_init__(self) -> None:
+        if self.kind not in get_args(PeriodKind):
+            raise ValueError(f"unknown period kind: {self.kind!r}")
+        _require_date("end", self.end)
+        if self.start is not None:
+            _require_date("start", self.start)
         if self.kind == "AS_AT":
             if self.months is not None or self.start is not None:
                 raise ValueError("AS_AT periods cannot have a start date or duration")
             return
-        if self.start is None:
-            return
-        if self.start >= self.end:
+        if type(self.months) is not int:
+            raise ValueError(f"{self.kind} months must be a whole number, got {self.months!r}")
+        if not 1 <= self.months <= 12:
+            raise ValueError(f"{self.kind} duration must be between 1 and 12 months")
+        if self.start is not None and self.start >= self.end:
             raise ValueError("period start must be before period end")
-        if self.months is None or self.months <= 0:
-            raise ValueError("bounded periods with a start date require a positive duration")
         if self.kind == "FY" and self.months != 12:
-            raise ValueError("FY periods with explicit boundaries must be twelve months")
+            raise ValueError("FY periods must be twelve months")
 
     @property
     def label(self) -> str:
@@ -55,6 +62,11 @@ class Period:
         if self.kind == "STUB":
             return f"{self.months}M_to_{self.end.isoformat()}"
         return f"AS_AT_{self.end.isoformat()}"
+
+
+def _require_date(name: str, value: object) -> None:
+    if type(value) is not date:  # datetime is a subclass of date, and is not wanted here
+        raise TypeError(f"period {name} must be a date, got {type(value).__name__}")
 
 
 def fiscal_year(year: int) -> Period:
@@ -68,9 +80,16 @@ def _months_since_fiscal_start(end: date) -> int:
     return months or 12
 
 
-def stub_period(end: date, *, start: date | None = None) -> Period:
-    """Create a stub period, retaining a start only when explicitly supplied."""
-    return Period("STUB", end, _months_since_fiscal_start(end), start)
+def stub_period(end: date, start: date | None = None) -> Period:
+    """Create a stub period, retaining a start only when explicitly supplied.
+
+    Duration retains its fiscal-period classification; it is not inferred by counting
+    calendar months touched by explicit dates.
+    """
+    months = _months_since_fiscal_start(end)
+    if (end.month, end.day) == (3, 31) and (start is None or start == date(end.year - 1, 4, 1)):
+        return Period("FY", end, 12, start)
+    return Period("STUB", end, months, start)
 
 
 def as_at(end: date) -> Period:
@@ -166,7 +185,7 @@ _FY_RANGE = re.compile(
     r"\b(?:fiscal|financial\s+year|fy)\s*(?:year\s*)?(20\d{2})\s*[-\u2013/]\s*(\d{4}|\d{2})\b", re.I
 )
 _PERIOD_PHRASE = re.compile(
-    rf"(?P<lead>(?:for\s+the\s+)?(?:(?:three|3|six|6|nine|9)\s+months?|period|quarter|year)\s+ended|as\s+at|as\s+on)"
+    rf"(?P<lead>(?:for\s+the\s+)?(?:(?:three|3|six|6|nine|9)\s+months?|half[\s-]year|period|quarter|year)\s+ended|as\s+at|as\s+on)"
     rf"\s+(?P<month>{_MONTH_RE})\.?\s*(?P<day>\d{{1,2}})\s*,?\s*(?P<year>\d{{4}})?",
     re.I,
 )  # fmt: skip
@@ -185,8 +204,12 @@ def _kind_for(lead: str, end: date) -> Period:
         return Period("STUB", end, _MONTH_COUNTS[counted.group(1)])
     if "quarter" in lead:
         return Period("STUB", end, 3)
+    if "half" in lead:
+        return Period("STUB", end, 6)
     if end.month == 3 and end.day == 31:
         return fiscal_year(end.year)  # a period ending on 31 March is the fiscal year
+    if "year" in lead:
+        return Period("STUB", end, 12)  # "year ended 31 December": a full, non-April year
     return stub_period(end)
 
 
@@ -248,6 +271,11 @@ def columns_from_header(header: str) -> list[Period]:
             end = _date(min(template.end.day, calendar.monthrange(yr, template.end.month)[1]),
                         template.end.month, yr)  # fmt: skip
             if end is not None:
-                columns.append(_kind_for("as at" if template.kind == "AS_AT" else "year", end))
+                if template.kind == "AS_AT":
+                    columns.append(as_at(end))
+                elif template.kind == "FY":
+                    columns.append(fiscal_year(end.year))
+                else:  # an earlier year's column covers the same length as the one named
+                    columns.append(Period("STUB", end, template.months))
             pos = year.end()
     return columns

@@ -103,15 +103,20 @@ def _period_metadata_conflicts(a: Candidate, b: Candidate) -> bool:
 
 
 def _period_details(candidate: Candidate, index: int) -> dict[str, object]:
-    """JSON-safe period metadata identifying one candidate in a conflict finding."""
+    """JSON-safe period and source metadata identifying one candidate in a conflict."""
     period = candidate.period
     return {
         "candidate_index": index,
+        "evidence_id": candidate.evidence.existing_id,
+        "evidence_page": candidate.evidence.page,
+        "source_type": candidate.source_type.value,
+        "document_ref": candidate.document_ref,
         "kind": period.kind if period else None,
         "start": period.start.isoformat() if period and period.start else None,
         "end": period.end.isoformat() if period else None,
         "months": period.months if period else None,
     }
+
 
 
 def _describe(c: Candidate) -> str:
@@ -234,6 +239,11 @@ def _reconcile_group(
             if period_conflicts
             else []
         )
+        period_starts = sorted({
+            candidates[i].period.start.isoformat()
+            for i in [chosen, *period_conflicts]
+            if candidates[i].period is not None and candidates[i].period.start is not None
+        })
         period_text = (
             " Period metadata by candidate (kind/start/end/months): "
             + "; ".join(
@@ -259,6 +269,7 @@ def _reconcile_group(
                     "same_tier": same_tier,
                     "period_metadata_conflict": bool(period_conflicts),
                     "period_metadata": period_data,
+                    "period_starts": period_starts,
                 },
             )
         )

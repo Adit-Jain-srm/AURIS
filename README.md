@@ -9,7 +9,7 @@ papers. Every fact keeps its source file, page and on-page location. Nothing her
 investment decision. The sprint plan lives in
 [issue #1](https://github.com/Adit-Jain-srm/AURIS/issues/1); background is in [`Docs/`](Docs).
 
-## Status: extraction layer + deterministic calculation core
+## Status: extraction, deterministic calculations, verification and draft exports
 
 **Working and tested**
 
@@ -17,13 +17,20 @@ investment decision. The sprint plan lives in
 - Native PDF text with original page numbers and printed page labels; table-of-contents → chapter slicing (printed contents page when the PDF has no bookmarks).
 - Scanned-page detection, OpenCV clean-up, OCR with PaddleOCR models, redaction-box detection. PowerPoint (.pptx) decks are read as slides.
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
-- **Field extraction** (see below): 146 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
 - Nine existing deterministic financial calculations plus diluted-EPS P/E metrics, exact result snapshots, and a run-scoped calculation API. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
+- **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
+- **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
+- **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
+- **Vision-LLM fallback** for hard tables and low-confidence readings, **off by default** and gated (see below). Its readings are always *needs review*.
+- **Draft exports**: an IPO Working workbook (XLSX) and an IC Note (DOCX) from a completed run, every value with its page and evidence ID, labelled DRAFT (and SYNTHETIC when any input was). Policy rules are listed as NOT EVALUATED.
+- Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with the two downloads.
+- Object storage on local disk or any S3-compatible store (tested against SeaweedFS in CI and Docker Compose).
 - Database schema (via migrations) for the full data model, including an append-only audit table.
+- Contracts: scope, records, API routes, evidence IDs, state transitions, fixture formats and the policy rules' open definitions, in [`Docs/contracts/`](Docs/contracts).
 
-**Not built yet**: policy rules, approval flow, XLSX / IC Note / audit exports. The *Reports* page shows these as planned, not available. See [`FIELD_CATALOGUE.md`](backend/app/extraction/FIELD_CATALOGUE.md) for extracted fact definitions.
+**Not built yet**: policy evaluation, review/approval workflow, and exception/audit exports. Draft IPO Working and IC Note exports are available; calculated metrics are available through the run-scoped calculation API. Policy rules remain unresolved. See the field catalogue and policy-rules documentation.
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
 
@@ -36,8 +43,15 @@ docker compose up --build
 ```
 
 Then open <http://localhost:8080> (API docs: <http://localhost:8000/docs>). Ports are bound to
-this computer only. Upload the two files in `fixtures/synthetic/documents/`, tick the *synthetic*
-box, and open them. Optional settings: copy `.env.example` to `.env`.
+this computer only. Upload the seven files in `fixtures/synthetic/packet/documents/` (a complete
+synthetic packet) with the *synthetic* box ticked, select them, start a run, and download the
+draft exports from the run page or *Reports*. Optional settings: copy `.env.example` to `.env`.
+
+To keep files in an S3-compatible store instead of a disk volume:
+
+```bash
+AURIS_STORAGE_BACKEND=s3 docker compose --profile s3 up --build
+```
 
 ```bash
 docker compose down        # stop (data is kept)
@@ -73,6 +87,9 @@ cd backend
 ruff check . && ruff format --check . && mypy && pytest
 AURIS_TEST_POSTGRES_URL=postgresql+psycopg://auris:auris-local-dev@localhost:5432/auris \
   pytest tests/test_postgres.py        # needs the Docker postgres, migrated
+AURIS_TEST_S3_ENDPOINT=http://127.0.0.1:8333 AURIS_TEST_S3_ACCESS_KEY=auris \
+  AURIS_TEST_S3_SECRET_KEY=auris-local-dev-secret \
+  pytest tests/test_s3.py              # needs: docker compose --profile s3 up -d s3
 alembic check                          # models and migrations agree
 
 cd frontend
@@ -80,18 +97,21 @@ npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 Changing a model in `backend/app/models.py` needs a migration:
-`alembic revision --autogenerate -m "what changed"`, then review the generated file.
+`alembic revision --autogenerate -m "what changed"`, then review the generated file. Changing the
+catalogue or a contract model needs `python -m app.extraction.catalog_doc > app/extraction/FIELD_CATALOGUE.md`
+and `python -m app.devtools.schemas` (tests fail while either is stale).
 
 ## How it fits together
 
 ```
 frontend (React + TS)  ──/api──▶  backend (FastAPI)
                                     ├─ ingestion/   fingerprint, classify, PyMuPDF, OpenCV, OCR, evidence
-                                    ├─ extraction/  extractors, validation, reconciliation, field catalogue
-                                    ├─ workflow/    LangGraph graph + PostgreSQL checkpointer
+                                    ├─ extraction/  workers, contract, verification, reconciliation, vision fallback, catalogue
+                                    ├─ workflow/    LangGraph graph (fan-out per document) + PostgreSQL checkpointer
+                                    ├─ exports/     draft IPO Working (XLSX) and IC Note (DOCX)
                                     ├─ models.py    canonical records (documents, evidence, runs, fields, …)
                                     └─ storage.py   originals, page images, evidence crops
-                                  PostgreSQL (data + checkpoints)    local disk or S3-compatible store
+                                  PostgreSQL (data + checkpoints)    local disk or S3-compatible store (SeaweedFS in Compose)
 ```
 
 - **Evidence IDs are stable.** `ev_…` is a hash of document SHA-256 + page + box + method + text, so re-extracting the same file gives the same IDs, and a different OCR result gets a different ID instead of silently changing an old one.
@@ -100,11 +120,11 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
 - **Money is `Decimal`**, never float. Newly extracted calculation values are retained as exact Decimal strings; `NUMERIC(38,10)` is a compatibility projection and is not treated as exact when precision exceeds its capacity.
 - **Audit events are append-only**: updating or deleting a `review_events` row raises an error.
 
-Main API routes: `POST/GET /api/documents`, `GET /api/documents/{id}`, `…/pages/{n}`, `…/pages/{n}/image`, `GET /api/evidence/{id}`, `…/crop`, `POST/GET /api/runs`, `GET /api/runs/{id}/fields | exceptions | coverage`, `POST /api/runs/{id}/calculations`, `GET /api/runs/{id}/metrics`, `GET /api/fields/{id}`, `GET /api/catalog/fields`, `GET /api/health`, `GET /api/stats`. Full list at `/docs`.
+Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx and /api/runs/{id}/exports/ic-note.docx), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
 
 ## Extraction layer (`backend/app/extraction/`)
 
-*AI extracts. Code calculates. Humans approve.* The extraction layer is rule-based and runs locally: **no document text is sent to any outside AI service.**
+*AI extracts. Code calculates. Humans approve.* The extractors are rule-based and run locally. **No page is sent to an outside AI service** unless the Vision-LLM fallback is switched on *and* approved (it is off by default; see below).
 
 ```
 document ──▶ extractor (one per document type) ──▶ CANDIDATES   one per reading, with page, box, confidence
@@ -123,9 +143,23 @@ document ──▶ extractor (one per document type) ──▶ CANDIDATES   one 
 
 Run it by creating a run (UI, or `POST /api/runs`), then read `GET /api/runs/{id}/fields | exceptions | coverage`, `GET /api/fields/{id}` (the readings behind one fact) and `GET /api/catalog/fields`. Re-running a run replaces its results, never duplicates them. Evidence records carry an `origin` (`ingestion` = what the page says, `extraction` = a region cut out to cite a value); extraction reads only ingestion records as scan text, so repeated runs never feed on their own output. A database created before migration 0003 should re-ingest its scanned documents.
 
-**Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It is AI-assisted, awaiting human verification, and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage.
+**Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It is AI-assisted, awaiting human verification, and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage. The synthetic packet's key (`fixtures/synthetic/packet/labels/`, 78 facts, true by construction) is scored in `tests/test_packet_e2e.py`. That shows the path works end to end, not accuracy on real documents, because the packet was written to match the extractors.
 
-**Known gaps.** Not extracted: contingent liabilities, business description, directors and management, risk-factor headings, objects of the offer, lock-in / free-float inputs, the full seller list (the cover lists some sellers; the rest are in the body), GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slide images are not available. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
+**Known gaps.** Not extracted: the business description, management beyond the board table (designation and DIN), post-offer holdings (so free float cannot be computed yet), GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slides are read as text; slide images are not rendered, so the vision fallback cannot read a slide. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
+
+## Vision-LLM fallback (`backend/app/extraction/fallback.py`)
+
+For a hard table or a reading the rules could not make (OCR confidence below 0.90, a field the extractor skipped, or a mandatory field missing from its top source), a worker can ask a vision model to read the page image. Gates, all checked per document:
+
+- `AURIS_VISION_FALLBACK=none` (default) sends nothing. `replay` answers from a recorded file (local; used by tests and demos). `anthropic` calls the Claude API: install the `vision` extra, name the approved model in `AURIS_VISION_FALLBACK_MODEL` (there is no default, so it will not start until someone does), and supply `ANTHROPIC_API_KEY` through your secret store, never in a committed file.
+- An external provider also needs `AURIS_VISION_FALLBACK_APPROVED=true`, and a real document must be at or below `AURIS_VISION_FALLBACK_MAX_CONFIDENTIALITY` (default `public`). Confidential or licensed documents are therefore not sent unless someone changes that on purpose, as the operating rules require.
+- Every answer is checked against the page: the quoted text must be on it, the number in the quote, and the unit and period must fit the field. What passes is stored as method `vision_llm`, **needs review**, with a `model_reading` exception; what fails is recorded with the reason. The model only reads; it never calculates.
+
+The Anthropic provider is tested with a fake client only. It has not been run against the live API from this repository.
+
+## Draft exports (`backend/app/exports/`)
+
+`GET /api/runs/{id}/exports/ipo-working.xlsx` and `…/ic-note.docx` (also on the run page and *Reports*). Code fills every cell from the run's canonical facts, with the source file, page and evidence ID; there is no AI-written narrative. Both files are labelled **DRAFT**, and **SYNTHETIC** when any input was. Calculated metrics are not yet included in these exports; the seven policy rules are listed as **NOT EVALUATED**, and the recommendation fields are left blank for a person. The sheet and section layout is a proposed mapping that has not been checked against an approved sample template.
 
 ## OCR
 
@@ -133,7 +167,7 @@ Run it by creating a run (UI, or `POST /api/runs`), then read `GET /api/runs/{id
 
 ## Object storage
 
-Files are kept on disk (a Docker volume in Compose). The backend can also use any S3-compatible store (`AURIS_STORAGE_BACKEND=s3` + `AURIS_S3_*`, see `.env.example`), but that path is **untested**: MinIO's Docker image could not be pulled when this was set up, and no replacement has been chosen or verified yet.
+Files are kept on local disk by default (a Docker volume in Compose). With `AURIS_STORAGE_BACKEND=s3` and `AURIS_S3_*` (see `.env.example`) they go to an S3-compatible store instead; that path is tested against SeaweedFS only. Compose ships one, SeaweedFS (Apache-2.0; MinIO's image could not be pulled when this was set up), behind the `s3` profile, bound to this computer only. `tests/test_s3.py` checks the round trip, wrong-key refusal, and an upload whose page images and evidence crops are served from S3. The CI workflow runs it against SeaweedFS. Use a real secret, not the development default, anywhere but your own machine.
 
 ## Known limitations
 

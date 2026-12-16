@@ -4,10 +4,10 @@
 # Web app: http://localhost:8080   API docs: http://localhost:8000/docs
 # Ports are bound to 127.0.0.1 only (this computer), since the passwords are dev defaults.
 #
-# Object storage: the backend can also use any S3-compatible store
-# (AURIS_STORAGE_BACKEND=s3 plus the AURIS_S3_* settings). An S3 service is not part of
-# this compose file yet: the MinIO image is not pullable from Docker Hub any more, and the
-# replacement is still to be chosen (see README "Object storage").
+# Object storage: files go to a Docker volume by default. To keep them in S3-compatible
+# object storage instead, start the optional "s3" profile (SeaweedFS, Apache-2.0):
+#   AURIS_STORAGE_BACKEND=s3 docker compose --profile s3 up --build
+# The S3 credentials below are local dev defaults: change them in .env for anything shared.
 name: auris
 
 services:
@@ -27,6 +27,26 @@ services:
       timeout: 3s
       retries: 20
 
+  s3:
+    # S3-compatible object storage for originals, page renders and evidence crops.
+    # Pinned: SeaweedFS 4.58. (The MinIO image is no longer published on Docker Hub.)
+    image: chrislusf/seaweedfs:4.58
+    profiles: ["s3"]
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333"]
+    environment:
+      # The S3 gateway's admin identity. Unsigned and wrongly signed requests are refused.
+      AWS_ACCESS_KEY_ID: ${AURIS_S3_ACCESS_KEY:-auris}
+      AWS_SECRET_ACCESS_KEY: ${AURIS_S3_SECRET_KEY:-auris-local-dev-secret}
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
   backend:
     build:
       context: ./backend
@@ -37,8 +57,13 @@ services:
     environment:
       AURIS_ENV: development
       AURIS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-auris}:${POSTGRES_PASSWORD:-auris-local-dev}@postgres:5432/${POSTGRES_DB:-auris}
-      AURIS_STORAGE_BACKEND: local
+      # local (Docker volume, the default) or s3 (start the "s3" profile too)
+      AURIS_STORAGE_BACKEND: ${AURIS_STORAGE_BACKEND:-local}
       AURIS_LOCAL_STORAGE_DIR: /data/storage
+      AURIS_S3_ENDPOINT_URL: ${AURIS_S3_ENDPOINT_URL:-http://s3:8333}
+      AURIS_S3_ACCESS_KEY: ${AURIS_S3_ACCESS_KEY:-auris}
+      AURIS_S3_SECRET_KEY: ${AURIS_S3_SECRET_KEY:-auris-local-dev-secret}
+      AURIS_S3_BUCKET: ${AURIS_S3_BUCKET:-auris}
       AURIS_OCR_ENGINE: ${AURIS_OCR_ENGINE:-auto}
       AURIS_CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-8080}","http://localhost:5173"]'
     ports:
@@ -48,6 +73,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      s3:
+        condition: service_healthy
+        required: false  # only when the "s3" profile is started
 
   frontend:
     build:
@@ -60,3 +88,4 @@ services:
 volumes:
   pgdata:
   storage:
+  s3data:

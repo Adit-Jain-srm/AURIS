@@ -204,12 +204,26 @@ export const api = {
     `/api/documents/${id}/pages/${page}/image?dpi=${dpi}`,
   evidenceCropUrl: (evidenceId: string) => `/api/evidence/${evidenceId}/crop`,
   originalUrl: (id: string) => `/api/documents/${id}/file`,
+  exportUrl: (runId: string, kind: ExportKind) => `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
+};
+
+/** Exports a completed run can produce today (Sprint 0 draft templates). */
+export type ExportKind = "ipo-working" | "ic-note";
+const EXPORT_FILES: Record<ExportKind, string> = {
+  "ipo-working": "ipo-working.xlsx",
+  "ic-note": "ic-note.docx",
 };
 
 // ------------------------------------------------------------------ extracted facts (Decimal values arrive as strings)
 
 export type FieldRole = "candidate" | "canonical";
-export type ValidationStatus = "unvalidated" | "valid" | "invalid" | "needs_review" | "placeholder";
+export type ValidationStatus =
+  | "unvalidated"
+  | "valid"
+  | "invalid"
+  | "needs_review"
+  | "placeholder"
+  | "superseded";
 export type Severity = "blocking" | "critical" | "conditional" | "informational";
 
 export interface FieldRow {

@@ -14,7 +14,11 @@ _GROUPS = (
     ("issuer", "Issuer"),
     ("issue", "The offer"),
     ("capital", "Capital and holdings"),
+    ("lockin", "Lock-in"),
+    ("governance", "Board of directors"),
+    ("risk", "Risk factors"),
     ("financial", "Restated financials"),
+    ("contingent", "Contingent liabilities and commitments"),
     ("valuation", "Valuation, ratios and peers"),
     ("anchor", "Anchor investors"),
     ("rating", "Credit rating"),
@@ -44,6 +48,8 @@ def render() -> str:
         "or a policy decision until a reviewer confirms it. Draft policy rules are always `needs_review`.",
         "- `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have "
         "one value per item.",
+        "- `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, "
+        "audit). The mapping is proposed: it has not been checked against an approved sample template.",
         "",
         f"{len(specs)} fields, {sum(s.mandatory for s in specs)} mandatory.",
         "",
@@ -55,8 +61,8 @@ def render() -> str:
         lines += [
             f"## {title}",
             "",
-            "| Key | Meaning | Unit | Period | Sources | Mandatory |",
-            "|---|---|---|---|---|---|",
+            "| Key | Meaning | Unit | Period | Sources | Mandatory | Output |",
+            "|---|---|---|---|---|---|---|",
         ]
         for s in members:
             tiers = " > ".join(" / ".join(_SOURCE_NAMES[d.value] for d in tier) for tier in s.tiers)
@@ -67,7 +73,8 @@ def render() -> str:
             period = {"none": "-", "flow": "FY / stub", "point": "as at"}[s.periodic]
             required = f"yes ({s.if_missing.value} if missing)" if s.mandatory else "-"
             lines.append(
-                f"| `{s.key}` | {meaning} | {s.unit.value} | {period} | {tiers} | {required} |"
+                f"| `{s.key}` | {meaning} | {s.unit.value} | {period} | {tiers} | {required} "
+                f"| {s.section or '-'} |"
             )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

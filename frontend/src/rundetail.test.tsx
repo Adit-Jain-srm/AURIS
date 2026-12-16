@@ -96,7 +96,7 @@ const coverage: Coverage = {
 const detail: FieldDetail = {
   field: fields[0]!,
   selected: fields[0]!,
-  supporting: [field({ id: "c9", role: "candidate", raw_value: "12.34", confidence: 0.963, page_number: 2 })],
+  supporting: [field({ id: "c9", role: "candidate", raw_value: "12.34", method: "ocr", confidence: 0.963, page_number: 2 })],
   competing: [field({ id: "c10", role: "candidate", raw_value: "12.30", value_decimal: "12.3000000000", page_number: 3 })],
   evidence: [],
 };
@@ -176,7 +176,7 @@ describe("RunDetail", () => {
     expect(within(panel).getByText("Chosen")).toBeInTheDocument();
     expect(within(panel).getByText("Agrees")).toBeInTheDocument();
     expect(within(panel).getByText("Disagrees")).toBeInTheDocument();
-    expect(within(panel).getByText("96.3%")).toBeInTheDocument();
+    expect(within(panel).getByText("OCR · 96.3%")).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Hide sources" })).toHaveAttribute("aria-expanded", "true");
   });
 

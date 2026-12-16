@@ -8,7 +8,7 @@ extracted) or MISSING (nothing was extracted), and whether the fact cites the pa
 expects. Totals are reported as correct/total with the denominators, never as a bare
 percentage.
 
-Answer key format (JSON):
+Answer key format (JSON; `GoldKey` below, published as Docs/contracts/schemas/gold_key.schema.json):
     {"label": "...", "facts": [{"field": "fin.pat", "value": "50.88", "period": "FY2026",
                                "entity": null, "page": 94, "mandatory": true}, ...]}
 Numeric values are in the catalogue's canonical unit (money in INR crore).
@@ -26,7 +26,37 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from app.extraction.reconcile import _norm_text
+
+
+class GoldFact(BaseModel):
+    """One hand-checked fact: what a run should produce for this field, period and entity."""
+
+    model_config = ConfigDict(extra="allow")
+
+    field: str = Field(description="catalogue key, e.g. fin.pat")
+    value: str | int | float = Field(
+        description="expected value: a number in the catalogue's canonical unit (money in INR "
+        "crore), a date as YYYY-MM-DD, or text"
+    )
+    period: str | None = Field(default=None, description="FY2026, 3M_to_2026-06-30, AS_AT_...")
+    entity: str | None = None
+    page: int | None = Field(default=None, ge=1, description="physical PDF page that proves it")
+    mandatory: bool = False
+    document: str | None = Field(default=None, description="file the fact is read from")
+
+
+class GoldKey(BaseModel):
+    """An answer key. Kept apart from extraction inputs: extraction never reads it."""
+
+    model_config = ConfigDict(extra="allow")
+
+    label: str = Field(description="what the key is, and whether it is synthetic")
+    format_version: int | None = None
+    documents: list[dict[str, Any]] = Field(default_factory=list)
+    facts: list[GoldFact]
 
 
 @dataclass
@@ -173,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="write the full report as JSON")
     args = parser.parse_args(argv)
     gold = json.loads(args.gold.read_text())
+    GoldKey.model_validate(gold)  # a malformed key fails here, with the reason
     fields = _fetch(args.api, f"/api/runs/{args.run}/fields?role=canonical&limit=10000")
     report = score(gold, fields)
     print(format_report(report))

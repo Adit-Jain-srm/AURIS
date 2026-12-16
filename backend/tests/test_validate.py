@@ -151,6 +151,37 @@ def test_seller_lists_are_checked_against_the_offer_for_sale() -> None:
     assert any(f.kind == ExceptionKind.LOW_CONFIDENCE and "fewer" in f.title for f in uneven)
 
 
+def test_an_advert_repeating_the_rhp_cover_summary_is_not_a_misread() -> None:
+    """The RHP's cover lists some sellers and its full list adds the rest; an advertisement that
+    prints the cover's sellers is a summary, not a table with rows missed."""
+    ofs = num("issue.ofs_shares", "1000", Unit.SHARES, RHP)
+    rhp = [
+        num("issue.selling_shareholder_shares", "600", Unit.SHARES, RHP, entity="A", document="rhp.pdf"),
+        num("issue.selling_shareholder_shares", "300", Unit.SHARES, RHP, entity="B", document="rhp.pdf"),
+        num("issue.selling_shareholder_shares", "100", Unit.SHARES, RHP, entity="C", document="rhp.pdf",
+            details={"complete_list": True}),
+    ]  # fmt: skip
+    advert = [
+        num("issue.selling_shareholder_shares", "600", Unit.SHARES, AD, entity="A", document="ad.pdf"),
+        num("issue.selling_shareholder_shares", "300", Unit.SHARES, AD, entity="B", document="ad.pdf"),
+    ]  # fmt: skip
+    found = [
+        f
+        for f in run_checks([ofs, *rhp, *advert])
+        if f.field_key == "issue.selling_shareholder_shares"
+    ]
+    assert [(f.severity, f.title) for f in found] == [
+        (Severity.INFORMATIONAL, "A document lists only some of the selling shareholders")
+    ]
+    # An advert missing a row of the summary is still suspicious.
+    short = [
+        f
+        for f in run_checks([ofs, *rhp, advert[0]])
+        if f.field_key == "issue.selling_shareholder_shares"
+    ]
+    assert any(f.kind == ExceptionKind.LOW_CONFIDENCE for f in short)
+
+
 # --------------------------------------------------------------------------- statements
 
 

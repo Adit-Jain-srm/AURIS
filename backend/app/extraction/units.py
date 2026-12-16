@@ -24,6 +24,7 @@ class Unit(StrEnum):
     PERCENT = "percent"
     TIMES = "times"
     DAYS = "days"
+    MONTHS = "months"
     COUNT = "count"
     TEXT = "text"
     DATE = "date"
@@ -48,21 +49,21 @@ def is_money(unit: Unit) -> bool:
     return unit in MONEY_UNITS
 
 
+def _require_amount(value: object) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"amount must be a finite Decimal, got {value!r}")
+
+
 def to_crore(value: Decimal, unit: Unit) -> Decimal:
     """Exact conversion of a money amount to INR crore."""
     if unit not in _RUPEES_PER_UNIT:
         raise ValueError(f"{unit} is not a money unit")
-    if not value.is_finite():
-        return value
-    # Every supported denomination is a power-of-ten multiple of INR crore. Constructing
-    # the adjusted Decimal tuple avoids ambient-context rounding for long source values.
+    _require_amount(value)
+    # Every supported money denomination differs from INR crore by an exact power of ten.
+    # Shift the Decimal exponent to avoid ambient-context rounding for long source values.
     shifts = {
-        Unit.INR: -7,
-        Unit.INR_THOUSAND: -4,
-        Unit.INR_LAKH: -2,
-        Unit.INR_MILLION: -1,
-        Unit.INR_CRORE: 0,
-        Unit.INR_BILLION: 2,
+        Unit.INR: -7, Unit.INR_THOUSAND: -4, Unit.INR_LAKH: -2,
+        Unit.INR_MILLION: -1, Unit.INR_CRORE: 0, Unit.INR_BILLION: 2,
     }
     sign, digits, exponent = value.as_tuple()
     return Decimal((sign, digits, exponent + shifts[unit]))
@@ -70,6 +71,8 @@ def to_crore(value: Decimal, unit: Unit) -> Decimal:
 
 def normalize(value: Decimal, unit: Unit) -> tuple[Decimal, Unit]:
     """Money -> INR crore; every other unit is already canonical."""
+    Unit(unit)  # an unknown unit is an error, not something to pass through
+    _require_amount(value)
     if is_money(unit):
         return to_crore(value, unit), CANONICAL_MONEY_UNIT
     return value, unit

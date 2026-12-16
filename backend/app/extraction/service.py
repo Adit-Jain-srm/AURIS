@@ -9,9 +9,10 @@ look at. Candidates are never edited or deleted by later steps: corrections beco
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -22,8 +23,16 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.extraction import EXTRACTION_VERSION
+from app.extraction.base import ExtractionOutput
 from app.extraction.catalog import get_spec, mandatory_specs
 from app.extraction.context import DocumentContext
+from app.extraction.contract import (
+    WORKER_OUTPUT_SCHEMA,
+    CandidateRecord,
+    FallbackRecord,
+    NoteRecord,
+    WorkerOutput,
+)
 from app.extraction.extractors.ad import PriceBandAdExtractor
 from app.extraction.extractors.anchor import AnchorExtractor
 from app.extraction.extractors.cme import CmeExtractor
@@ -37,6 +46,7 @@ from app.extraction.reconcile import reconcile
 from app.extraction.slides import SlideContext
 from app.extraction.types import Candidate
 from app.extraction.validate import run_checks
+from app.extraction.verify import assess_documents, verify
 from app.ingestion.evidence import stable_evidence_id
 from app.models import (
     Document,
@@ -69,6 +79,13 @@ EXTRACTORS: dict[DocumentType, Any] = {
     DocumentType.CME_EXPOSURE: CmeExtractor(),
 }
 _PPTX = "presentationml.presentation"
+
+# A fallback reads a document the rule-based extractor struggled with and returns extra
+# readings (always needs_review) plus a record of every request it was asked to make.
+FallbackHook = Callable[
+    [Document, "DocumentContext | SlideContext", ExtractionOutput],
+    tuple[list[CandidateRecord], list[FallbackRecord]],
+]
 
 
 def extractor_versions() -> dict[str, str]:
@@ -219,6 +236,7 @@ class ExtractionResult:
     mandatory_found: int = 0
     mandatory_missing: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    workers: dict[str, int] = field(default_factory=dict)
 
     def as_manifest(self) -> dict[str, Any]:
         return {
@@ -235,17 +253,106 @@ class ExtractionResult:
                 "missing": self.mandatory_missing,
             },
             "notes": self.notes,
+            "workers": self.workers,
+            "worker_contract": WORKER_OUTPUT_SCHEMA,
         }
 
 
-def run_field_extraction(
+WORKER_FAMILY: dict[DocumentType, str] = {
+    DocumentType.RHP: "rhp",
+    DocumentType.PRICE_BAND_AD: "offer_ads",
+    DocumentType.MARKET_SNAPSHOT: "market",
+    DocumentType.ANCHOR_LETTER: "anchor",
+    DocumentType.RATING_RATIONALE: "rating",
+    DocumentType.INVESTMENT_POLICY: "policy",
+    DocumentType.CME_EXPOSURE: "exposure",
+}
+
+
+def worker_family(doc_type: DocumentType) -> str:
+    return WORKER_FAMILY.get(doc_type, "unsupported")
+
+
+def extract_document(
     session: Session,
     store: ObjectStore,
     settings: Settings,
+    document_id: uuid.UUID,
+    *,
+    fallback: FallbackHook | None = None,
+) -> WorkerOutput:
+    """One extraction worker: read ONE document into typed candidates. Writes nothing.
+
+    The result is validated against the worker contract (`app.extraction.contract`) before it
+    is returned, so the aggregator only ever sees well-formed, catalogued, cited readings.
+    """
+    started = time.monotonic()
+    document = session.get(Document, document_id)
+    if document is None:
+        return WorkerOutput(
+            worker="unsupported",
+            document_id=str(document_id),
+            filename="?",
+            doc_type=DocumentType.OTHER,
+            status="skipped",
+            status_detail="document not found",
+        )
+    extractor = EXTRACTORS.get(document.doc_type)
+    base: dict[str, Any] = {
+        "worker": worker_family(document.doc_type),
+        "document_id": str(document.id),
+        "filename": document.filename,
+        "doc_type": document.doc_type,
+        "extractor": getattr(extractor, "name", None),
+    }
+    if extractor is None:
+        return WorkerOutput(
+            **base, status="skipped", status_detail="no extractor for this document type"
+        )
+    if document.status != DocumentStatus.EXTRACTED:
+        return WorkerOutput(
+            **base, status="skipped", status_detail=f"not read yet ({document.status.value})"
+        )
+    try:
+        context = load_context(session, store, settings, document)
+        try:
+            output = extractor.extract(context)
+            for candidate in output.candidates:
+                candidate.document_ref = document.filename
+            records = [CandidateRecord.of(c) for c in output.candidates]
+            notes = [NoteRecord.of(n) for n in output.notes]
+            requests: list[FallbackRecord] = []
+            if fallback is not None:
+                extra, requests = fallback(document, context, output)
+                records.extend(extra)
+        finally:
+            context.close()
+    except Exception as exc:
+        logger.exception("extractor failed on %s", document.id)
+        return WorkerOutput(
+            **base,
+            status="error",
+            status_detail=f"extraction error: {type(exc).__name__}",
+            error=f"{type(exc).__name__}: {exc}"[:500],
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+    return WorkerOutput(
+        **base,
+        status="extracted",
+        candidates=records,
+        notes=notes,
+        fallback=requests,
+        duration_ms=int((time.monotonic() - started) * 1000),
+    )
+
+
+def aggregate_outputs(
+    session: Session,
+    settings: Settings,
     run_id: uuid.UUID,
-    document_ids: list[uuid.UUID],
+    outputs: list[WorkerOutput],
 ) -> ExtractionResult:
-    """Extract, check and reconcile for one run, replacing any earlier result for it."""
+    """Check, reconcile and store the workers' outputs for one run, replacing earlier results."""
     result = ExtractionResult()
     # Re-running a run replaces its derived facts. (Reviewer decisions live in review_events,
     # which are append-only and never touched here.)
@@ -257,60 +364,50 @@ def run_field_extraction(
     )
     session.execute(delete(ExtractedField).where(ExtractedField.run_id == run_id))
 
-    documents = list(session.scalars(select(Document).where(Document.id.in_(document_ids))))
     candidates: list[Candidate] = []
     owner: list[Document] = []
     errors: list[Finding] = []
     uploaded: set[DocumentType] = set()
-    for document in sorted(documents, key=lambda d: d.filename):
-        extractor = EXTRACTORS.get(document.doc_type)
+    run_documents: list[Document] = []
+    for output in sorted(outputs, key=lambda o: (o.filename, o.document_id)):
         info: dict[str, Any] = {
-            "document_id": str(document.id),
-            "filename": document.filename,
-            "doc_type": document.doc_type.value,
-            "extractor": getattr(extractor, "name", None),
+            "document_id": output.document_id,
+            "filename": output.filename,
+            "doc_type": output.doc_type.value,
+            "worker": output.worker,
+            "extractor": output.extractor,
+            "status": output.status if output.status != "skipped" else output.status_detail,
+            "duration_ms": output.duration_ms,
         }
-        if extractor is None:
-            info["status"] = "no extractor for this document type"
-            result.documents.append(info)
-            continue
-        if document.status != DocumentStatus.EXTRACTED:
-            info["status"] = f"not read yet ({document.status.value})"
-            result.documents.append(info)
-            continue
-        uploaded.add(document.doc_type)
-        try:
-            context = load_context(session, store, settings, document)
-            try:
-                output = extractor.extract(context)
-            finally:
-                context.close()
-        except Exception as exc:
-            logger.exception("extractor failed on %s", document.id)
-            info["status"] = f"extraction error: {type(exc).__name__}"
+        if output.status == "error":
+            info["status"] = output.status_detail
             errors.append(
                 Finding(
                     ExceptionKind.EXTRACTION_ERROR,
                     Severity.CRITICAL,
-                    f"Could not extract from {document.filename}",
-                    f"{type(exc).__name__}: {exc}"[:500],
+                    f"Could not extract from {output.filename}",
+                    output.error or output.status_detail,
                     None,
                 )
             )
-            result.documents.append(info)
-            continue
-        for candidate in output.candidates:
-            candidate.document_ref = document.filename
-            candidates.append(candidate)
-            owner.append(document)
-        info.update(
-            status="extracted",
-            candidates=len(output.candidates),
-            not_found=[n.message for n in output.notes if n.kind == "not_found"],
-            skipped=[n.message for n in output.notes if n.kind != "not_found"],
-        )
+        document = session.get(Document, uuid.UUID(output.document_id))
+        if document is not None:
+            run_documents.append(document)
+        if output.status == "extracted" and document is not None:
+            uploaded.add(document.doc_type)
+            for record in output.candidates:
+                candidates.append(record.to_candidate())
+                owner.append(document)
+            info.update(
+                candidates=len(output.candidates),
+                not_found=[n.message for n in output.notes if n.kind == "not_found"],
+                skipped=[n.message for n in output.notes if n.kind != "not_found"],
+                fallback=[r.model_dump() for r in output.fallback],
+            )
         result.documents.append(info)
 
+    # Document authority first: a superseded version's readings must not compete.
+    document_findings = assess_documents(run_documents, candidates, owner, settings)
     as_of = settings.appraisal_as_of
     reconciled = reconcile(
         candidates,
@@ -318,9 +415,16 @@ def run_field_extraction(
         as_of=as_of,
         max_snapshot_age=timedelta(hours=settings.snapshot_max_age_hours),
     )
-    findings = [*errors, *run_checks(candidates), *reconciled.findings]
+    findings = [
+        *errors,
+        *document_findings,
+        *run_checks(candidates),
+        *reconciled.findings,
+        *verify(session, settings, candidates, owner, reconciled.facts),
+    ]
     if as_of is None:
         result.notes.append("No appraisal time is set, so snapshot staleness was not checked.")
+    result.workers = dict(Counter(o.worker for o in outputs))
 
     # ---- store candidates
     seen: set[str] = set()
@@ -390,3 +494,24 @@ def run_field_extraction(
     result.mandatory_missing = sorted(spec.key for spec in required if spec.key not in found_keys)
     session.flush()
     return result
+
+
+def run_field_extraction(
+    session: Session,
+    store: ObjectStore,
+    settings: Settings,
+    run_id: uuid.UUID,
+    document_ids: list[uuid.UUID],
+    *,
+    fallback: FallbackHook | None = None,
+) -> ExtractionResult:
+    """Extract, check and reconcile for one run, one document after another.
+
+    The workflow runs the same two steps with one worker per document in parallel
+    (`app.workflow.graph`); this sequential form is for scripts and tests.
+    """
+    outputs = [
+        extract_document(session, store, settings, document_id, fallback=fallback)
+        for document_id in document_ids
+    ]
+    return aggregate_outputs(session, settings, run_id, outputs)

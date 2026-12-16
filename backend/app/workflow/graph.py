@@ -1,10 +1,21 @@
 """Appraisal workflow (LangGraph), checkpointed per run.
 
-Graph: START -> ingest_document (a branch per document) -> extract_fields -> record_manifest -> END
+    START ─▶ ingest_document ×N ─▶ dispatch ─▶ extract_document ×N ─▶ aggregate ─▶ record_manifest
+             (one per document)                (one worker per document:     (validate, check,
+                                                rhp, offer_ads, market,       reconcile, store)
+                                                anchor, rating, policy,
+                                                exposure)
 
-extract_fields reads every document into cited facts, checks them against each other and
-reconciles competing sources (see app.extraction). Planned (Sprint 1-2), after it:
-    calculate -> evaluate_policy -> human_review (interrupt) -> report
+* ingest_document fingerprints, reads text, OCRs scanned pages and cuts evidence (per document).
+* extract_document is an extraction worker: it reads one document into typed candidates and
+  returns a `WorkerOutput` (app.extraction.contract), JSON-safe so it is checkpointed as is.
+  Workers run in parallel and write nothing to the database.
+* aggregate validates every worker output against the contract, then checks documents and
+  values, reconciles competing sources and stores candidates, canonical facts and exceptions.
+
+Every step is checkpointed under the run's thread id, so a run interrupted after its workers
+finished resumes at aggregation instead of reading the documents again.
+Planned (Sprint 1-2), after aggregate: calculate -> evaluate_policy -> human_review -> report.
 """
 
 from __future__ import annotations
@@ -22,7 +33,9 @@ from langgraph.types import Send
 from sqlalchemy import func, select
 
 from app.config import Settings
-from app.extraction.service import run_field_extraction
+from app.extraction.contract import WorkerOutput
+from app.extraction.service import aggregate_outputs
+from app.extraction.service import extract_document as extract_document_worker
 from app.ingestion import INGEST_VERSION
 from app.ingestion.pipeline import run_extraction
 from app.models import (
@@ -39,13 +52,15 @@ from app.services import Services
 
 logger = logging.getLogger(__name__)
 
-WORKFLOW_VERSION = "workflow-0.2.0"
+WORKFLOW_VERSION = "workflow-0.3.0"
 
 
 class RunState(TypedDict):
     run_id: str
     document_ids: list[str]
     ingested: Annotated[list[dict[str, Any]], operator.add]
+    # One WorkerOutput (as JSON) per document, from the parallel extraction workers.
+    worker_outputs: Annotated[list[dict[str, Any]], operator.add]
     extraction: dict[str, Any]
 
 
@@ -118,16 +133,36 @@ def build_workflow(services: Services, checkpointer: BaseCheckpointSaver[Any]) -
             )
         return {"ingested": [_document_summary(services, document_id)]}
 
-    def extract_fields(state: RunState) -> dict[str, Any]:
-        """Read every document into cited facts, check them, reconcile them, store the result."""
-        run_id = uuid.UUID(state["run_id"])
+    def ingestion_done(state: RunState) -> dict[str, Any]:
+        return {}  # a join: every ingest branch has finished
+
+    def dispatch(state: RunState) -> list[Send]:
+        """One extraction worker per document, once every document is ingested."""
+        return [
+            Send("extract_document", {"run_id": state["run_id"], "document_id": document_id})
+            for document_id in state["document_ids"]
+        ]
+
+    def extract_document(task: DocumentTask) -> dict[str, Any]:
         with services.session_factory() as session:
-            outcome = run_field_extraction(
+            output = extract_document_worker(
                 session,
                 services.store,
                 services.settings,
-                run_id,
-                [uuid.UUID(d) for d in state["document_ids"]],
+                uuid.UUID(task["document_id"]),
+                fallback=services.fallback,
+            )
+        return {"worker_outputs": [output.model_dump(mode="json")]}
+
+    def aggregate(state: RunState) -> dict[str, Any]:
+        """Validate the workers' typed outputs, then check, reconcile and store them."""
+        outputs = [WorkerOutput.model_validate(item) for item in state["worker_outputs"]]
+        # Keep the run's document order, whatever order the workers finished in.
+        order = {d: i for i, d in enumerate(state["document_ids"])}
+        outputs.sort(key=lambda o: order.get(o.document_id, len(order)))
+        with services.session_factory() as session:
+            outcome = aggregate_outputs(
+                session, services.settings, uuid.UUID(state["run_id"]), outputs
             )
             session.commit()
         return {"extraction": outcome.as_manifest()}
@@ -165,11 +200,19 @@ def build_workflow(services: Services, checkpointer: BaseCheckpointSaver[Any]) -
         ingest_document,
         input_schema=DocumentTask,
     )  # type: ignore[call-overload]
-    graph.add_node("extract_fields", extract_fields)
+    graph.add_node("dispatch", ingestion_done)
+    graph.add_node(
+        "extract_document",
+        extract_document,  # type: ignore[arg-type]
+        input_schema=DocumentTask,
+    )
+    graph.add_node("aggregate", aggregate)
     graph.add_node("record_manifest", record_manifest)
     graph.add_conditional_edges(START, fan_out, ["ingest_document"])
-    graph.add_edge("ingest_document", "extract_fields")
-    graph.add_edge("extract_fields", "record_manifest")
+    graph.add_edge("ingest_document", "dispatch")
+    graph.add_conditional_edges("dispatch", dispatch, ["extract_document"])
+    graph.add_edge("extract_document", "aggregate")
+    graph.add_edge("aggregate", "record_manifest")
     graph.add_edge("record_manifest", END)
     return graph.compile(checkpointer=checkpointer)
 
@@ -196,22 +239,34 @@ def build_checkpointer(settings: Settings) -> tuple[BaseCheckpointSaver[Any], Ca
     return saver, pool.close
 
 
-def execute_run(services: Services, run_id: uuid.UUID) -> None:
-    """Background job: run the workflow for one Run and record the outcome."""
+def _drive(services: Services, run_id: uuid.UUID, *, resume: bool) -> None:
     with services.session_factory() as session:
         run = session.get(Run, run_id)
         if run is None:
             return
         run.status = RunStatus.RUNNING
+        run.error = None
         session.commit()
         thread_id, document_ids = run.thread_id, list(run.document_ids)
 
+    config = {"configurable": {"thread_id": thread_id}}
     status, error = RunStatus.COMPLETED, None
     try:
-        services.workflow.invoke(
-            {"run_id": str(run_id), "document_ids": document_ids, "ingested": [], "extraction": {}},
-            config={"configurable": {"thread_id": thread_id}},
-        )
+        if resume:
+            # Continue from the last checkpoint: finished steps (ingestion, each extraction
+            # worker) are not run again.
+            services.workflow.invoke(None, config=config)
+        else:
+            services.workflow.invoke(
+                {
+                    "run_id": str(run_id),
+                    "document_ids": document_ids,
+                    "ingested": [],
+                    "worker_outputs": [],
+                    "extraction": {},
+                },
+                config=config,
+            )
     except Exception as exc:
         logger.exception("run %s failed", run_id)
         status, error = RunStatus.FAILED, f"{type(exc).__name__}: {exc}"[:2000]
@@ -223,3 +278,19 @@ def execute_run(services: Services, run_id: uuid.UUID) -> None:
             run.error = error
             run.finished_at = utcnow()
             session.commit()
+
+
+def execute_run(services: Services, run_id: uuid.UUID) -> None:
+    """Background job: run the workflow for one Run and record the outcome."""
+    _drive(services, run_id, resume=False)
+
+
+def can_resume(services: Services, thread_id: str) -> bool:
+    """True when the run's checkpoint has steps still to do."""
+    state = services.workflow.get_state({"configurable": {"thread_id": thread_id}})
+    return bool(state.next)
+
+
+def resume_run(services: Services, run_id: uuid.UUID) -> None:
+    """Background job: continue a failed or interrupted run from its last checkpoint."""
+    _drive(services, run_id, resume=True)

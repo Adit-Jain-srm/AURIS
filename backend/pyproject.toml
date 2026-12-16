@@ -22,6 +22,8 @@ dependencies = [
     "boto3>=1.34",
     "langgraph>=0.2",
     "langgraph-checkpoint-postgres>=2.0",
+    "openpyxl>=3.1",
+    "python-docx>=1.1",
 ]
 
 [project.optional-dependencies]
@@ -42,6 +44,10 @@ ocr-lite = [
 ocr = [
     "paddleocr>=3.0",
     "paddlepaddle>=3.0",
+]
+# Vision-LLM fallback through the Anthropic API (off unless AURIS_VISION_FALLBACK=anthropic).
+vision = [
+    "anthropic>=2.21",
 ]
 
 [tool.setuptools.packages.find]
@@ -64,6 +70,11 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 # Exception messages are full sentences for a reviewer; wrapping them mid-sentence hurts.
 "app/extraction/validate.py" = ["E501"]
 "app/extraction/reconcile.py" = ["E501"]
+"app/extraction/verify.py" = ["E501"]
+# Export templates are mostly the words that appear in the workbook and the note.
+"app/exports/*.py" = ["E501"]
+# Synthetic documents: each string is one printed line of the fake document.
+"app/devtools/packet.py" = ["E501"]
 # The generated catalogue document is prose for readers; wrapped lines would just be noise.
 "app/extraction/catalog_doc.py" = ["E501"]
 # Test data reads best one case per line.
@@ -79,7 +90,7 @@ warn_redundant_casts = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["boto3.*", "botocore.*", "paddleocr.*", "fitz.*", "pymupdf.*"]
+module = ["boto3.*", "botocore.*", "paddleocr.*", "fitz.*", "pymupdf.*", "openpyxl.*", "anthropic"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

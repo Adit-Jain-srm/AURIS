@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.deps import DbSession, ServicesDep
 from app.models import Document, Run, RunStatus
 from app.schemas import RunCreate, RunRead
-from app.workflow.graph import execute_run
+from app.workflow.graph import can_resume, execute_run, resume_run
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
 
@@ -47,4 +47,24 @@ def get_run(run_id: uuid.UUID, db: DbSession) -> Run:
     run = db.get(Run, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")
+    return run
+
+
+@router.post("/{run_id}/resume", status_code=202, response_model=RunRead)
+def resume(
+    run_id: uuid.UUID, background: BackgroundTasks, services: ServicesDep, db: DbSession
+) -> Run:
+    """Continue a failed or interrupted run from its last checkpoint (finished steps are kept)."""
+    run = db.get(Run, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    if run.status in {RunStatus.RUNNING, RunStatus.CREATED}:
+        raise HTTPException(status_code=409, detail="the run is still in progress")
+    if not can_resume(services, run.thread_id):
+        raise HTTPException(
+            status_code=409,
+            detail="nothing to resume: the run has no unfinished checkpoint "
+            "(it finished, or the server restarted without a PostgreSQL checkpointer)",
+        )
+    background.add_task(resume_run, services, run.id)
     return run
