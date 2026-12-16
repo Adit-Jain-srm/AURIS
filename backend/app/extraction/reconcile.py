@@ -6,6 +6,8 @@ fact (same field, period, entity), applies the source hierarchy, and decides:
 * they agree        -> one canonical fact, citing all the sources that back it;
 * they disagree     -> the most authoritative reading is shown, marked NEEDS_REVIEW, and an
                        exception records every competing value. Nothing is silently chosen;
+* different stated start dates -> not the same period: one is shown, marked NEEDS_REVIEW,
+                       and the others are recorded as competing, even if the numbers match;
 * only blanks [●]   -> no value, and a PLACEHOLDER exception: another source is needed;
 * nothing           -> a missing-field exception if the field is mandatory.
 
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
+from typing import Any
 
 from app.extraction.catalog import FieldSpec, all_specs, get_spec
 from app.extraction.findings import Finding
@@ -83,6 +86,10 @@ def agree(a: Candidate, b: Candidate) -> bool:
     if isinstance(va, str) and isinstance(vb, str):
         return _norm_text(va) == _norm_text(vb)
     return bool(va == vb)
+
+
+def _start(c: Candidate) -> date | None:
+    return c.period.start if c.period else None
 
 
 def _describe(c: Candidate) -> str:
@@ -169,7 +176,19 @@ def _reconcile_group(
     )
     chosen = leaders[0]
     needs_review = candidates[chosen].status == ValidationStatus.NEEDS_REVIEW
-    supporting = [i for i in valid if i != chosen and agree(candidates[chosen], candidates[i])]
+    # Sources that state different start dates are not reporting the same period. A source
+    # that states none is not contradicting anyone, and no date is assumed for it.
+    starts = sorted({d for i in valid if (d := _start(candidates[i])) is not None})
+    mixed_starts = len(starts) > 1
+
+    def same_period(i: int) -> bool:
+        return not mixed_starts or _start(candidates[i]) in (None, _start(candidates[chosen]))
+
+    supporting = [
+        i
+        for i in valid
+        if i != chosen and same_period(i) and agree(candidates[chosen], candidates[i])
+    ]
     competing = [i for i in valid if i != chosen and i not in supporting]
     status = (
         ValidationStatus.NEEDS_REVIEW if (competing or needs_review) else ValidationStatus.VALID
@@ -180,6 +199,8 @@ def _reconcile_group(
         values = "; ".join(_describe(candidates[i]) for i in [chosen, *competing])
         lead = candidates[chosen]
         title = f"{spec.label}: sources disagree"
+        if mixed_starts:
+            title = f"{spec.label}: sources give different period start dates"
         if lead.entity:
             title += f" ({lead.entity})"
         if lead.period is not None:
@@ -189,6 +210,12 @@ def _reconcile_group(
             if same_tier
             else "a lower-authority source disagrees"
         )
+        data: dict[str, Any] = {"same_tier": same_tier}
+        if mixed_starts:
+            note = "sources give different period start dates"
+            stated = [d.isoformat() for d in starts]
+            data["period_starts"] = stated
+            values += f". Start dates stated: {', '.join(stated)}"
         result.findings.append(
             Finding(
                 ExceptionKind.SOURCE_CONFLICT,
@@ -198,7 +225,7 @@ def _reconcile_group(
                 "a reviewer must confirm which is right.",
                 spec.key,
                 [chosen, *competing],
-                {"same_tier": same_tier},
+                data,
             )
         )
     result.facts.append(

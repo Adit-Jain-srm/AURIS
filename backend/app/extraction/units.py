@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, Inexact, localcontext
 from enum import StrEnum
 
 
@@ -49,15 +49,27 @@ def is_money(unit: Unit) -> bool:
     return unit in MONEY_UNITS
 
 
+def _require_amount(value: object) -> None:
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError(f"amount must be a finite Decimal, got {value!r}")
+
+
 def to_crore(value: Decimal, unit: Unit) -> Decimal:
     """Exact conversion of a money amount to INR crore."""
     if unit not in _RUPEES_PER_UNIT:
         raise ValueError(f"{unit} is not a money unit")
-    return value * _RUPEES_PER_UNIT[unit] / _RUPEES_PER_UNIT[Unit.INR_CRORE]
+    _require_amount(value)
+    with localcontext() as context:
+        # Room for every digit, however long; the trap turns any rounding into an error.
+        context.prec = len(value.as_tuple().digits) + 20
+        context.traps[Inexact] = True
+        return value * _RUPEES_PER_UNIT[unit] / _RUPEES_PER_UNIT[Unit.INR_CRORE]
 
 
 def normalize(value: Decimal, unit: Unit) -> tuple[Decimal, Unit]:
     """Money -> INR crore; every other unit is already canonical."""
+    Unit(unit)  # an unknown unit is an error, not something to pass through
+    _require_amount(value)
     if is_money(unit):
         return to_crore(value, unit), CANONICAL_MONEY_UNIT
     return value, unit
