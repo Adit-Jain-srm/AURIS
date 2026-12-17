@@ -4,6 +4,7 @@ import {
   reviewApi,
   type Comparison,
   type DecisionResult,
+  type EvidenceRead,
   type FieldRow,
   type FieldSpecInfo,
   type GateCategory,
@@ -104,7 +105,11 @@ function ComparisonPanel({
   );
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState("");
-  const [period, setPeriod] = useState("");
+  const [period, setPeriod] = useState(typeof e.details?.period === "string" ? e.details.period : "");
+  const [targetId, setTargetId] = useState(item.current_field_id ?? "");
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<EvidenceRead[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [evidenceId, setEvidenceId] = useState("");
   const [candidateId, setCandidateId] = useState("");
   const [outcome, setOutcome] = useState<PolicyOutcome>("conditional");
@@ -116,9 +121,25 @@ function ComparisonPanel({
   if (comparison.error) return <ErrorNote message={comparison.error} onRetry={comparison.reload} />;
   if (!comparison.data) return <Loading what="evidence comparison" />;
   const c: Comparison = comparison.data;
-  const current = c.current[0] ?? null;
+  const current = c.current.length === 1 ? c.current[0] : c.current.find(row => row.id === targetId);
+  const candidates = c.candidates.filter(row => row.field_key === e.field_key && (!current ||
+    (row.period === current.period && row.entity === current.entity && row.accounting_basis === current.accounting_basis)));
+  const regions = [...new Map([...c.evidence, ...(matches ?? [])].map(region => [region.id, region])).values()];
   const spec = e.field_key ? specs.get(e.field_key) : undefined;
   const closed = e.status !== "open";
+
+  async function search() {
+    setSearching(true);
+    setError(null);
+    try {
+      setMatches(await reviewApi.searchEvidence(runId, query.trim()));
+      setEvidenceId("");
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSearching(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -136,6 +157,7 @@ function ComparisonPanel({
       } else if (action === "comment") {
         outcomeResult = await reviewApi.comment(runId, e.id, { actor, rationale });
       } else {
+        if (c.current.length > 1 && !current) return setError("Choose the fact you are reviewing.");
         outcomeResult = await reviewApi.decideFact(runId, {
           actor,
           rationale,
@@ -145,8 +167,9 @@ function ComparisonPanel({
           value: action === "correct" && !candidateId ? value : null,
           unit: action === "correct" && !candidateId && unit ? unit : null,
           candidate_id: action === "correct" && candidateId ? candidateId : null,
-          evidence_id: evidenceId || null,
-          period: period || null,
+          evidence_id: action === "correct" && candidateId ? null : evidenceId || null,
+          period: current || candidateId ? null : period || null,
+          entity: !current && !candidateId && typeof e.details?.entity === "string" ? e.details.entity : null,
           exception_id: e.id,
         });
       }
@@ -230,9 +253,9 @@ function ComparisonPanel({
         </div>
       )}
 
-      {c.evidence.length > 0 && (
+      {regions.length > 0 && (
         <div className="evidence-strip" aria-label="Source regions">
-          {c.evidence.map((ev) => (
+          {regions.map((ev) => (
             <figure key={ev.id} className={evidenceId === ev.id ? "selected" : ""}>
               <img src={api.evidenceCropUrl(ev.id)} alt={`Source region on page ${ev.page_number}`} loading="lazy" />
               <figcaption className="small">
@@ -275,7 +298,7 @@ function ComparisonPanel({
                 </>
               ) : (
                 <>
-                  {current && (
+                  {c.current.length > 0 && (
                     <label className="check">
                       <input type="radio" checked={action === "confirm"} onChange={() => setAction("confirm")} /> Confirm current
                     </label>
@@ -306,14 +329,32 @@ function ComparisonPanel({
               </label>
             )}
 
+            {(action === "correct" || action === "confirm") && c.current.length > 1 && (
+              <label>
+                Fact to review
+                <select value={current?.id ?? ""} onChange={(ev) => {
+                  setTargetId(ev.target.value);
+                  setCandidateId("");
+                  setEvidenceId("");
+                  setValue("");
+                }}>
+                  <option value="">Choose a period and entity</option>
+                  {c.current.map(row => (
+                    <option key={row.id} value={row.id}>
+                      {[row.period, row.entity, row.accounting_basis, row.raw_value, row.evidence_id].filter(Boolean).join(" · ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {action === "correct" && (
               <div className="toolbar">
-                {c.candidates.length > 0 && (
+                {candidates.length > 0 && (
                   <label>
                     Adopt a reading
-                    <select value={candidateId} onChange={(ev) => setCandidateId(ev.target.value)}>
+                    <select value={candidateId} onChange={(ev) => { setCandidateId(ev.target.value); setEvidenceId(""); }}>
                       <option value="">— type a value instead —</option>
-                      {c.candidates.map((row) => (
+                      {candidates.map((row) => (
                         <option key={row.id} value={row.id}>
                           {row.raw_value} ({row.period ?? "no period"}, p.{row.page_number ?? "?"})
                         </option>
@@ -333,7 +374,7 @@ function ComparisonPanel({
                     </label>
                   </>
                 )}
-                {spec && spec.periodic !== "none" && !current && (
+                {spec && spec.periodic !== "none" && !current && !candidateId && (
                   <label>
                     Period
                     <input value={period} onChange={(ev) => setPeriod(ev.target.value)} placeholder="FY2026" />
@@ -342,18 +383,36 @@ function ComparisonPanel({
               </div>
             )}
 
-            {(action === "correct" || action === "confirm") && (
+            {((action === "correct" && !candidateId) || action === "confirm") && (
+              <>
+              <div className="toolbar">
+                <label>
+                  Find a source in this run
+                  <input type="search" maxLength={160} value={query} onChange={ev => setQuery(ev.target.value)}
+                    onKeyDown={ev => {
+                      if (ev.key === "Enter") {
+                        ev.preventDefault();
+                        if (query.trim() && !searching) void search();
+                      }
+                    }} />
+                </label>
+                <button className="btn" type="button" disabled={searching || !query.trim()} onClick={search}>
+                  {searching ? "Searching…" : "Search evidence"}
+                </button>
+                {matches && <span role="status">{matches.length} matching regions{matches.length === 25 && " shown. Narrow your search for more."}</span>}
+              </div>
               <label>
                 Cite source region
                 <select value={evidenceId} onChange={(ev) => setEvidenceId(ev.target.value)}>
                   <option value="">{current?.evidence_id ? "keep the current citation" : "— choose evidence —"}</option>
-                  {c.evidence.map((ev) => (
+                  {regions.map((ev) => (
                     <option key={ev.id} value={ev.id}>
                       p.{ev.page_number}: {ev.text.slice(0, 60)}
                     </option>
                   ))}
                 </select>
               </label>
+              </>
             )}
 
             <Rationale value={rationale} onChange={setRationale} />
@@ -588,7 +647,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
         <button className="btn" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
           Submit as maker
         </button>
-        <button className="btn btn-primary" disabled={busy || !s.maker} onClick={() => act("approve")}>
+        <button className="btn btn-primary" disabled={busy || !s.maker || s.approval_valid} onClick={() => act("approve")}>
           Approve as checker
         </button>
         <button className="btn" disabled={busy || !s.maker} onClick={() => act("reject")}>

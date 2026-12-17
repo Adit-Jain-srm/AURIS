@@ -302,6 +302,7 @@ def sync_policy_exceptions(session: Session, run_id: uuid.UUID) -> None:
         elif existing is not None:
             existing.details = {**(existing.details or {}), "policy_test_id": str(test.id)}
             existing.detail = test.explanation
+            existing.evidence_ids = list(test.evidence_ids or [])
     session.flush()
 
 

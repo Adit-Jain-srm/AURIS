@@ -577,6 +577,205 @@ def test_without_configured_approvers_nothing_can_be_approved(
     assert status["authorized_approvers_configured"] is False
 
 
+@pytest.mark.parametrize("released", [False, True])
+def test_reject_revokes_approval_and_release(review_client: TestClient, released: bool) -> None:
+    ids = _seed_run(review_client)
+    _decide_all_policies(review_client, ids["run"])
+    root = f"/api/runs/{ids['run']}"
+    maker = {"actor": MAKER, "rationale": "verified the draft"}
+    checker = {"actor": CHECKER, "rationale": "checked the submission"}
+    review_client.post(root + "/signoff/submit", json=maker).raise_for_status()
+    review_client.post(root + "/signoff/approve", json=checker).raise_for_status()
+    assert review_client.post(root + "/signoff/approve", json=checker).status_code == 409
+    if released:
+        review_client.post(root + "/release", json=maker).raise_for_status()
+        assert review_client.get(root + "/exports/release.zip").status_code == 200
+    status = review_client.post(root + "/signoff/reject", json=checker).raise_for_status().json()
+    assert not status["approval_valid"] and not status["can_release"]
+    assert status["maker"] is status["checker"] is status["release"] is None
+    assert {row["status"] for row in status["history"]} == {"rejected", "invalidated"}
+    assert review_client.post(root + "/release", json=maker).status_code == 409
+    assert review_client.get(root + "/exports/release.zip").status_code == 409
+    review_client.post(root + "/signoff/submit", json=maker).raise_for_status()
+    assert review_client.post(root + "/release", json=maker).status_code == 409
+
+
+def test_missing_policy_evaluations_prevent_signoff(review_client: TestClient) -> None:
+    with review_client.app.state.services.session_factory() as session:
+        run = Run(status=RunStatus.COMPLETED, thread_id="legacy", document_ids=[])
+        session.add(run)
+        session.commit()
+        root = f"/api/runs/{run.id}"
+    status = review_client.get(root + "/signoff").json()
+    assert not status["can_submit"]
+    assert "R07" in " ".join(status["submit_blockers"])
+    assert (
+        review_client.post(
+            root + "/signoff/submit", json={"actor": MAKER, "rationale": "legacy run"}
+        ).status_code
+        == 409
+    )
+
+
+def test_only_a_related_fact_can_clear_a_gate(review_client: TestClient) -> None:
+    ids = _seed_run(review_client)
+    root = f"/api/runs/{ids['run']}"
+    with review_client.app.state.services.session_factory() as session:
+        item = ReviewException(
+            run_id=uuid.UUID(ids["run"]),
+            kind=ExceptionKind.MISSING_FIELD,
+            severity=Severity.BLOCKING,
+            field_key="issue.date_open",
+            title="Missing date",
+            detail="",
+            candidate_ids=[],
+            evidence_ids=[],
+        )
+        session.add(item)
+        session.commit()
+        exc = str(item.id)
+    queue = review_client.get(root + "/review/queue").json()["items"]
+    policy = next(i["exception"]["id"] for i in queue if i["gate"] == "uncertain_policy")
+    for unrelated in (exc, policy):
+        result = review_client.post(
+            root + "/review/facts",
+            json={
+                "actor": MAKER,
+                "rationale": "unrelated confirmation",
+                "action": "confirm",
+                "field_id": ids["issue.price_band_high"],
+                "exception_id": unrelated,
+            },
+        )
+        assert result.status_code == 422
+    assert review_client.get(root + "/review/events").json() == []
+    other = _seed_run(review_client)
+    hits = review_client.get(root + "/review/evidence", params={"q": "price band"}).json()
+    assert [r["id"] for r in hits] == [ids["evidence"]]
+    assert review_client.get(root + "/review/evidence", params={"q": "%"}).json() == []
+    body = {
+        "actor": MAKER,
+        "rationale": "checking a date",
+        "field_key": "issue.date_open",
+        "value": "2026-10-14",
+        "exception_id": exc,
+    }
+    assert (
+        review_client.post(
+            root + "/review/facts", json={**body, "evidence_id": other["evidence"]}
+        ).status_code
+        == 422
+    )
+    result = review_client.post(
+        root + "/review/facts", json={**body, "evidence_id": ids["evidence"]}
+    ).json()
+    assert result["exception"]["status"] == "open"
+    assert result["field"]["validation_status"] == "needs_review"
+
+
+@pytest.mark.parametrize(
+    "key,printed,value,valid",
+    [
+        ("issue.date_open", "Bids open October 14, 2026", "2026-10-14", True),
+        ("snapshot.retrieved_at", "Retrieved 10/14/26, 2:15 PM", "2026-10-14T14:15:00", True),
+        ("snapshot.retrieved_at", "2026-10-14T14:15:00", "2026-10-14T14:15:00", True),
+        ("snapshot.retrieved_at", "Retrieved 10/14/26, 2:15 PM", "2026-10-14T15:15:00", False),
+        (
+            "snapshot.retrieved_at",
+            "10/14/26, 2:15 PM and 10/15/26, 3:30 PM",
+            "2026-10-14T15:30:00",
+            False,
+        ),
+    ],
+)
+def test_review_verifies_dates_and_times(
+    review_client: TestClient, key: str, printed: str, value: str, valid: bool
+) -> None:
+    ids = _seed_run(review_client)
+    root = f"/api/runs/{ids['run']}"
+    _decide_all_policies(review_client, ids["run"])
+    with review_client.app.state.services.session_factory() as session:
+        evidence = session.get(Evidence, ids["evidence"])
+        evidence.text = printed
+        session.commit()
+    result = (
+        review_client.post(
+            root + "/review/facts",
+            json={
+                "actor": MAKER,
+                "rationale": "review printed date",
+                "field_key": key,
+                "value": value,
+                "evidence_id": ids["evidence"],
+            },
+        )
+        .raise_for_status()
+        .json()
+    )
+    assert (result["verification"]["status"] == "valid") == valid
+    assert review_client.get(root + "/signoff").json()["can_submit"] == valid
+
+
+def test_checker_removal_blocks_download_and_repeat_release(review_client: TestClient) -> None:
+    ids = _seed_run(review_client)
+    root = f"/api/runs/{ids['run']}"
+    _decide_all_policies(review_client, ids["run"])
+    maker = {"actor": MAKER, "rationale": "reviewed"}
+    review_client.post(root + "/signoff/submit", json=maker).raise_for_status()
+    review_client.post(
+        root + "/signoff/approve", json={**maker, "actor": CHECKER}
+    ).raise_for_status()
+    review_client.post(root + "/release", json=maker).raise_for_status()
+    review_client.app.state.services.settings.authorized_approvers = []
+    status = review_client.get(root + "/signoff").json()
+    assert not status["approval_valid"] and status["release"] is None
+    assert review_client.post(root + "/release", json=maker).status_code == 409
+    assert review_client.get(root + "/exports/release.zip").status_code == 409
+
+
+def test_candidate_scope_and_duplicate_current_facts_are_checked(review_client: TestClient) -> None:
+    ids = _seed_run(review_client)
+    root = f"/api/runs/{ids['run']}"
+    with review_client.app.state.services.session_factory() as session:
+        for role, year in ((FieldRole.CANONICAL, "FY2026"), (FieldRole.CANDIDATE, "FY2025")):
+            row = ExtractedField(
+                run_id=uuid.UUID(ids["run"]),
+                document_id=uuid.UUID(ids["document"]),
+                field_key="fin.pat",
+                role=role,
+                period=year,
+                raw_value="100",
+                method=ExtractionMethod.NATIVE_TEXT,
+                evidence_id=ids["evidence"],
+                validation_status=ValidationStatus.VALID,
+            )
+            session.add(row)
+            session.flush()
+            ids[year] = str(row.id)
+        session.commit()
+    base = {"actor": MAKER, "rationale": "Verify candidate scope"}
+    assert (
+        review_client.post(
+            root + "/review/facts",
+            json={**base, "field_id": ids["FY2026"], "candidate_id": ids["FY2025"]},
+        ).status_code
+        == 422
+    )
+    assert (
+        review_client.post(
+            root + "/review/facts",
+            json={
+                **base,
+                "field_key": "issue.price_band_low",
+                "value": "100",
+                "evidence_id": ids["evidence"],
+            },
+        ).status_code
+        == 409
+    )
+    assert review_client.get(root + "/review/events").json() == []
+
+
 # --------------------------------------------------------------------------- restart
 
 

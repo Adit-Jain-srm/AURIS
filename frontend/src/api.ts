@@ -447,6 +447,7 @@ export interface FactDecisionBody {
   candidate_id?: string | null;
   evidence_id?: string | null;
   period?: string | null;
+  entity?: string | null;
   exception_id?: string | null;
 }
 
@@ -524,6 +525,8 @@ function post<T>(path: string, body: unknown): Promise<T> {
 type Who = { actor: string; rationale: string };
 
 export const reviewApi = {
+  searchEvidence: (runId: string, query: string) =>
+    request<EvidenceRead[]>(`/runs/${runId}/review/evidence?q=${encodeURIComponent(query)}`),
   queue: (runId: string) => request<ReviewQueue>(`/runs/${runId}/review/queue`),
   compare: (runId: string, exceptionId: string) =>
     request<Comparison>(`/runs/${runId}/review/exceptions/${exceptionId}`),

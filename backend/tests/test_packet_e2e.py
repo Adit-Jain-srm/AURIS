@@ -130,6 +130,7 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     assert summary["spreadsheet_checks"] is None
     # Every rule is evaluated, conservatively: manual review, never a pass.
     assert summary["approved"] is False and summary["policy_evaluations"] == 7
+    assert summary["informational"] == ["placeholder", "redacted_value"]
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
         assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
         assert len(summary["metric_inputs"]) == 7

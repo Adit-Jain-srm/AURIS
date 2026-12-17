@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.calculations.anchor import ANCHOR_INPUTS
 from app.extraction.catalog import all_specs, get_spec
-from app.models import Document, Evidence, ExtractedField, Metric, PolicyTest
+from app.models import Document, Evidence, ExtractedField, Metric, MetricStatus, PolicyTest
 from app.review.facts import active_fields
 
 _SHARES = ("capital.pre_offer_shares", "issue.fresh_issue_shares", "capital.post_offer_shares")
@@ -90,7 +90,12 @@ RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     ),
     "R06": (
         "₹50 crore industry / group allotment concentration",
-        ("exposure.capital_market_total", "policy.mainboard.concentration_max"),
+        (
+            "exposure.capital_market_total",
+            "policy.mainboard.concentration_max",
+            "holding.bank_proposed_allotment_shares",
+            *_BANDS,
+        ),
         (),
     ),
     "R07": (
@@ -191,7 +196,7 @@ def current_metrics(session: Session, run_id: uuid.UUID) -> list[Metric]:
     )
     latest: dict[str, Metric] = {}
     for row in rows:
-        if row.freshness_status == "stale":
+        if row.freshness_status == "stale" or row.status == MetricStatus.STALE:
             continue
         latest[row.metric_key] = row
     return list(latest.values())

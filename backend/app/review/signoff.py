@@ -38,13 +38,19 @@ from app.models import (
     SignOff,
     SignOffStage,
     SignOffStatus,
+    ValidationStatus,
     utcnow,
 )
 from app.review.corrections import ReviewConflict, require_actor, require_rationale
-from app.review.facts import active_fields
+from app.review.facts import active_fields, is_reviewer_row
 from app.review.gates import open_gates
 from app.review.lineage import RULES, current_metrics, current_policy_tests
-from app.review.propagation import stale_metrics, stale_sections
+from app.review.propagation import (
+    invalidate_sign_offs,
+    stale_metrics,
+    stale_policies,
+    stale_sections,
+)
 
 
 class NotAuthorized(PermissionError):
@@ -135,6 +141,18 @@ def blockers(session: Session, run: Run) -> list[str]:
     sections = stale_sections(session, run.id)
     if sections:
         reasons.append("stale report sections: " + ", ".join(sections))
+    missing = (set(RULES) - current_policy_tests(session, run.id).keys()) | set(
+        stale_policies(session, run.id)
+    )
+    if missing:
+        reasons.append("missing or stale policy evaluations: " + ", ".join(sorted(missing)))
+    unverified = {
+        f.field_key
+        for f in active_fields(session, run.id)
+        if is_reviewer_row(f) and f.validation_status != ValidationStatus.VALID
+    }
+    if unverified:
+        reasons.append("unverified reviewer facts: " + ", ".join(sorted(unverified)))
     return reasons
 
 
@@ -154,6 +172,33 @@ def _active(session: Session, run_id: uuid.UUID, stage: SignOffStage) -> SignOff
 def _authorized(settings: Settings, actor: str) -> bool:
     allowed = {a.strip().casefold() for a in settings.authorized_approvers if a.strip()}
     return actor.casefold() in allowed
+
+
+def _approval(
+    session: Session, settings: Settings, run_id: uuid.UUID, maker: SignOff | None, digest: str
+) -> SignOff | None:
+    """Only the active submission and its currently authorised checker form an approval."""
+    checker = _active(session, run_id, SignOffStage.CHECKER)
+    if (
+        maker is None
+        or maker.content_hash != digest
+        or checker is None
+        or checker.content_hash != digest
+        or checker.parent_id != maker.id
+        or maker.actor.casefold() == checker.actor.casefold()
+        or not _authorized(settings, checker.actor)
+    ):
+        return None
+    return checker
+
+
+def _released(session: Session, run_id: uuid.UUID, checker: SignOff | None) -> SignOff | None:
+    if checker is None:
+        return None
+    row = _active(session, run_id, SignOffStage.RELEASE)
+    if row and row.parent_id == checker.id and row.content_hash == checker.content_hash:
+        return row
+    return None
 
 
 def _event(
@@ -250,6 +295,8 @@ def _checker_preconditions(
 def approve(session: Session, settings: Settings, run: Run, actor: str, rationale: str) -> SignOff:
     actor, rationale = require_actor(actor), require_rationale(rationale)
     maker, digest = _checker_preconditions(session, settings, run, actor)
+    if _active(session, run.id, SignOffStage.CHECKER) is not None:
+        raise ReviewConflict("this submission has already been approved")
     reasons = blockers(session, run)
     if reasons:
         raise ReviewConflict("cannot approve: " + "; ".join(reasons))
@@ -287,6 +334,7 @@ def reject(session: Session, settings: Settings, run: Run, actor: str, rationale
         rationale,
         {"sign_off_id": str(maker.id), "content_hash": maker.content_hash},
     )
+    invalidate_sign_offs(session, run.id, f"submission rejected by {actor}")
     maker.status = SignOffStatus.REJECTED
     maker.closed_at = utcnow()
     maker.closed_reason = f"rejected by {actor}: {rationale}"
@@ -294,23 +342,18 @@ def reject(session: Session, settings: Settings, run: Run, actor: str, rationale
     return maker
 
 
-def release(session: Session, run: Run, actor: str, rationale: str) -> SignOff:
+def release(session: Session, settings: Settings, run: Run, actor: str, rationale: str) -> SignOff:
     actor, rationale = require_actor(actor), require_rationale(rationale)
-    approval = _active(session, run.id, SignOffStage.CHECKER)
+    digest = content_hash(session, run.id)
+    maker = _active(session, run.id, SignOffStage.MAKER)
+    approval = _approval(session, settings, run.id, maker, digest)
     if approval is None:
         raise ReviewConflict("release is blocked until an authorised checker approves the run")
-    digest = content_hash(session, run.id)
-    if digest != approval.content_hash:
-        approval.status = SignOffStatus.INVALIDATED
-        approval.closed_at = utcnow()
-        approval.closed_reason = "content changed after approval"
-        session.flush()
-        raise ReviewConflict("the run changed after approval; it must be resubmitted and approved")
     reasons = blockers(session, run)
     if reasons:
         raise ReviewConflict("cannot release: " + "; ".join(reasons))
-    existing = _active(session, run.id, SignOffStage.RELEASE)
-    if existing is not None and existing.content_hash == digest:
+    existing = _released(session, run.id, approval)
+    if existing is not None:
         return existing
     summary = {
         **_summary(session, run, digest),
@@ -334,26 +377,27 @@ def release(session: Session, run: Run, actor: str, rationale: str) -> SignOff:
     return row
 
 
-def current_release(session: Session, run: Run) -> SignOff | None:
+def current_release(session: Session, settings: Settings, run: Run) -> SignOff | None:
     """The active release, if it still covers the run as it is now."""
-    row = _active(session, run.id, SignOffStage.RELEASE)
-    if row is None or row.content_hash != content_hash(session, run.id):
+    if blockers(session, run):
         return None
-    return row
+    maker = _active(session, run.id, SignOffStage.MAKER)
+    checker = _approval(session, settings, run.id, maker, content_hash(session, run.id))
+    return _released(session, run.id, checker)
 
 
 def status(session: Session, settings: Settings, run: Run) -> dict[str, Any]:
     digest = content_hash(session, run.id)
     maker = _active(session, run.id, SignOffStage.MAKER)
-    checker = _active(session, run.id, SignOffStage.CHECKER)
-    released = _active(session, run.id, SignOffStage.RELEASE)
+    checker = _approval(session, settings, run.id, maker, digest)
+    released = _released(session, run.id, checker)
     history = list(
         session.scalars(
             select(SignOff).where(SignOff.run_id == run.id).order_by(SignOff.created_at)
         )
     )
     reasons = blockers(session, run)
-    approval_valid = checker is not None and checker.content_hash == digest
+    approval_valid = checker is not None and not reasons
     release_blockers = list(reasons)
     if not approval_valid:
         release_blockers.append("release is blocked until an authorised checker approves")
@@ -363,7 +407,7 @@ def status(session: Session, settings: Settings, run: Run) -> dict[str, Any]:
         "content_hash": digest,
         "maker": maker,
         "checker": checker,
-        "release": released if released and released.content_hash == digest else None,
+        "release": released if approval_valid else None,
         "history": history,
         "submit_blockers": reasons,
         "release_blockers": release_blockers,

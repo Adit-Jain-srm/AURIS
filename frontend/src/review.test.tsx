@@ -65,7 +65,7 @@ const signoff: SignOffStatus = {
 
 const posted: { url: string; body: unknown }[] = [];
 
-function route() {
+function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
   posted.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -90,8 +90,9 @@ function route() {
         return Response.json({ detail: `unexpected POST ${url}` }, { status: 404 });
       }
       const table: Record<string, unknown> = {
-        [`${base}/review/queue`]: queue,
-        [`${base}/review/exceptions/x1`]: comparison,
+        [`${base}/review/queue`]: items,
+        [`${base}/review/exceptions/x1`]: readings,
+        [`${base}/review/evidence`]: comparison.evidence,
         [`${base}/signoff`]: signoff,
         [`${base}/lineage`]: { run_id: run.id, focus: null, nodes: [], edges: [] },
         [`${base}/checkpoint`]: { thread_id: run.thread_id, checkpoint_id: "c", next: ["await_review"], checkpoints: 12, review_rounds: 0, durable: true },
@@ -108,6 +109,38 @@ afterEach(() => {
 });
 
 describe("Review", () => {
+  it("confirms the queue's matching year even when another year is listed first", async () => {
+    const years = [{ ...current, id: "f2", period: "FY2025" }, { ...current, period: "FY2026" }];
+    route({ ...comparison, current: years, history: years });
+    const user = userEvent.setup();
+    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
+    await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
+    const panel = await screen.findByRole("region", { name: "Evidence comparison" });
+    expect(within(panel).getByLabelText("Fact to review")).toHaveValue("f1");
+    await user.type(within(panel).getByLabelText(/Rationale/), "checked the year");
+    await user.click(within(panel).getByRole("button", { name: "Record decision" }));
+    expect(posted[0]?.body).toMatchObject({ action: "confirm", field_id: "f1" });
+  });
+
+  it("can cite a region from the run when the missing fact has no suggestions", async () => {
+    route({ ...comparison, current: [], candidates: [], history: [], evidence: [] },
+      { ...queue, items: [{ ...queue.items[0]!, current_field_id: null }] });
+    const user = userEvent.setup();
+    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
+    await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
+    const panel = await screen.findByRole("region", { name: "Evidence comparison" });
+    await user.type(within(panel).getByLabelText(/Find a source/), "price band");
+    await user.click(within(panel).getByRole("button", { name: "Search evidence" }));
+    await within(panel).findByAltText("Source region on page 1");
+    await user.selectOptions(within(panel).getByLabelText(/Cite source region/), "ev_1");
+    await user.type(within(panel).getByLabelText("Value"), "105");
+    await user.type(within(panel).getByLabelText(/Rationale/), "found the price");
+    await user.click(within(panel).getByRole("button", { name: "Record decision" }));
+    expect(posted[0]?.body).toMatchObject({ action: "correct", field_id: null, evidence_id: "ev_1", value: "105" });
+  });
+
   it("shows the paused workflow, the queue and every policy outcome, pending and failed included", async () => {
     route();
     render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);

@@ -7,7 +7,7 @@ There is no login yet: the actor is self-declared (see the README's known limita
 from __future__ import annotations
 
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -37,7 +37,7 @@ from app.review.corrections import (
     determine_policy,
     waive_exception,
 )
-from app.review.facts import active_canonical, chain_of
+from app.review.facts import active_canonical, chain_of, matches_exception
 from app.review.gates import gate_category, open_gates, summarize
 from app.review.lineage import RULES, build_lineage, focus
 from app.schemas import (
@@ -68,8 +68,11 @@ _SEVERITY_ORDER = {s: i for i, s in enumerate(Severity)}
 _STATUS_ORDER = {ExceptionStatus.OPEN: 0, ExceptionStatus.RESOLVED: 1, ExceptionStatus.WAIVED: 2}
 
 
-def _run(db: Session, run_id: uuid.UUID) -> Run:
-    run = db.get(Run, run_id)
+def _run(db: Session, run_id: uuid.UUID, *, lock: bool = False) -> Run:
+    # Serialize decisions on the same submission before reading facts or sign-offs.
+    if lock and db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    run = db.get(Run, run_id, with_for_update=lock)
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")
     return run
@@ -124,10 +127,9 @@ def review_queue(
     for event in events:
         if event.exception_id:
             by_exception.setdefault(event.exception_id, []).append(event)
-    current = {
-        row.field_key: row.id
-        for row in db.scalars(select(ExtractedField).where(active_canonical(run_id)))
-    }
+    current: dict[str, list[ExtractedField]] = defaultdict(list)
+    for fact in db.scalars(select(ExtractedField).where(active_canonical(run_id))):
+        current[fact.field_key].append(fact)
     items = []
     for row in rows:
         category = gate_category(row)
@@ -137,11 +139,12 @@ def review_queue(
             continue
         if gate and category != gate:
             continue
+        matches = [f.id for f in current.get(row.field_key or "", []) if matches_exception(f, row)]
         items.append(
             QueueItem(
                 exception=ExceptionRead.model_validate(row),
                 gate=category,
-                current_field_id=current.get(row.field_key) if row.field_key else None,
+                current_field_id=matches[0] if len(matches) == 1 else None,
                 events=[ReviewEventRead.model_validate(e) for e in by_exception.get(row.id, [])],
             )
         )
@@ -170,10 +173,31 @@ def review_queue(
     )
 
 
+@router.get("/review/evidence", response_model=list[EvidenceRead])
+def search_evidence(
+    run_id: uuid.UUID, db: DbSession, q: str = Query(min_length=1, max_length=160)
+) -> list[Evidence]:
+    """Find regions for a missing fact without admitting sources outside the run."""
+    run = _run(db, run_id)
+    if not q.strip():
+        return []
+    return list(
+        db.scalars(
+            select(Evidence)
+            .where(
+                Evidence.document_id.in_([uuid.UUID(str(i)) for i in run.document_ids]),
+                Evidence.text.icontains(q.strip(), autoescape=True),
+            )
+            .order_by(Evidence.document_id, Evidence.page_number, Evidence.id)
+            .limit(25)
+        )
+    )
+
+
 @router.get("/review/exceptions/{exception_id}", response_model=ComparisonRead)
 def compare(run_id: uuid.UUID, exception_id: uuid.UUID, db: DbSession) -> ComparisonRead:
     """Evidence comparison for one exception: current fact, history, every reading, sources."""
-    _run(db, run_id)
+    run = _run(db, run_id)
     exception = db.get(ReviewException, exception_id)
     if exception is None or exception.run_id != run_id:
         raise HTTPException(status_code=404, detail="exception not found")
@@ -211,19 +235,21 @@ def compare(run_id: uuid.UUID, exception_id: uuid.UUID, db: DbSession) -> Compar
                 .order_by(ExtractedField.source_priority, ExtractedField.page_number)
             )
         )
-    named = [uuid.UUID(str(i)) for i in exception.candidate_ids or [] if _is_uuid(i)]
-    if named:
-        known = {row.id for row in candidates}
-        candidates.extend(
-            row
-            for row in db.scalars(select(ExtractedField).where(ExtractedField.id.in_(named)))
-            if row.id not in known and row.role == FieldRole.CANDIDATE
-        )
+    current = [row for row in current if matches_exception(row, exception)]
+    candidates = [row for row in candidates if matches_exception(row, exception)]
+    history = [row for row in history if matches_exception(row, exception)]
     evidence_ids = set(exception.evidence_ids or []) | {
         row.evidence_id for row in [*current, *history, *candidates] if row.evidence_id
     }
     evidence = (
-        list(db.scalars(select(Evidence).where(Evidence.id.in_(evidence_ids))))
+        list(
+            db.scalars(
+                select(Evidence).where(
+                    Evidence.id.in_(evidence_ids),
+                    Evidence.document_id.in_([uuid.UUID(str(i)) for i in run.document_ids]),
+                )
+            )
+        )
         if evidence_ids
         else []
     )
@@ -236,7 +262,11 @@ def compare(run_id: uuid.UUID, exception_id: uuid.UUID, db: DbSession) -> Compar
     policy_test = None
     policy_id = (exception.details or {}).get("policy_test_id")
     if policy_id and _is_uuid(policy_id):
-        policy_test = db.get(PolicyTest, uuid.UUID(str(policy_id)))
+        policy_test = db.scalar(
+            select(PolicyTest).where(
+                PolicyTest.id == uuid.UUID(str(policy_id)), PolicyTest.run_id == run_id
+            )
+        )
     return ComparisonRead(
         exception=ExceptionRead.model_validate(exception),
         current=[ExtractedFieldRead.model_validate(r) for r in current],
@@ -262,7 +292,7 @@ def _is_uuid(value: object) -> bool:
 @router.post("/review/facts", response_model=DecisionResult, status_code=201)
 def decide_fact(run_id: uuid.UUID, body: FactDecision, db: DbSession) -> DecisionResult:
     """Confirm or correct a fact. Re-verifies it and propagates the change downstream."""
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     outcome = _decide(
         db,
         lambda: apply_fact_decision(
@@ -297,7 +327,7 @@ def waive(
     run_id: uuid.UUID, exception_id: uuid.UUID, body: Decision, db: DbSession
 ) -> DecisionResult:
     """Close a non-blocking exception with a reason (defers an uncertain policy rule)."""
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     exception, event = _decide(
         db, lambda: waive_exception(db, run, exception_id, body.actor, body.rationale)
     )
@@ -311,7 +341,7 @@ def waive(
 def comment(
     run_id: uuid.UUID, exception_id: uuid.UUID, body: Decision, db: DbSession
 ) -> DecisionResult:
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     event = _decide(
         db, lambda: comment_exception(db, run, exception_id, body.actor, body.rationale)
     )
@@ -323,7 +353,7 @@ def determine(
     run_id: uuid.UUID, rule_id: str, body: PolicyDetermination, db: DbSession
 ) -> DecisionResult:
     """Record a person's outcome for a rule. The engine's evaluation is kept beside it."""
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     if rule_id not in RULES:
         raise HTTPException(status_code=404, detail=f"unknown rule {rule_id}")
     test, event, propagation = _decide(
@@ -439,7 +469,7 @@ def submit(
     run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
     """The maker submits the reviewed run for checking."""
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     _decide(db, lambda: signoff.submit(db, run, body.actor, body.rationale))
     return _status(db, services, run)
 
@@ -449,7 +479,7 @@ def approve(
     run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
     """An authorised checker, not the maker, approves the submission as it stands."""
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     _decide(db, lambda: signoff.approve(db, services.settings, run, body.actor, body.rationale))
     return _status(db, services, run)
 
@@ -458,15 +488,19 @@ def approve(
 def reject(
     run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
-    run = _run(db, run_id)
+    run = _run(db, run_id, lock=True)
     _decide(db, lambda: signoff.reject(db, services.settings, run, body.actor, body.rationale))
     return _status(db, services, run)
 
 
 @router.post("/release", response_model=SignOffRead)
-def release(run_id: uuid.UUID, body: Decision, db: DbSession, response: Response) -> Any:
+def release(
+    run_id: uuid.UUID, body: Decision, db: DbSession, response: Response, services: ServicesDep
+) -> Any:
     """Final release: blocked (409) until an authorised checker approved the current content."""
-    run = _run(db, run_id)
-    row = _decide(db, lambda: signoff.release(db, run, body.actor, body.rationale))
+    run = _run(db, run_id, lock=True)
+    row = _decide(
+        db, lambda: signoff.release(db, services.settings, run, body.actor, body.rationale)
+    )
     response.headers["Cache-Control"] = "no-store"
     return SignOffRead.model_validate(row)

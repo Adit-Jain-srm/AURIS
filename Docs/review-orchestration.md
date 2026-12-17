@@ -54,6 +54,11 @@ the current fact, every canonical row for the key (superseded ones included), ev
 (agreeing and competing), the source regions with their image crops, the policy evaluation for
 a policy item, and the audit trail.
 
+If several periods or entities match, select the fact to correct. A candidate must match
+that fact's field, period, entity and accounting basis. When a missing fact has no suggested
+citation, search the run's documents with `GET …/review/evidence?q=…` and choose a source
+that prints the value. A correction cannot close an unrelated exception.
+
 Every decision needs an `actor` and a `rationale` (at least three characters).
 
 | Decision | Route | Effect |
@@ -119,14 +124,17 @@ maker submits ─▶ authorised checker (≠ maker) approves ─▶ release
 
 - A sign-off covers a **content hash** of the active facts, fresh metrics, current policy
   outcomes, exception statuses and report-section revisions. Any change invalidates it.
-- **Submit** (`POST …/signoff/submit`) needs the workflow to have completed its review gate,
-  nothing interrupting, nothing stale.
+- **Submit** (`POST …/signoff/submit`) requires a completed workflow, no blocking or stale
+  items, verified reviewer facts and a current evaluation for each rule from R01 to R07.
 - **Approve / reject** (`POST …/signoff/approve`, `…/reject`) need an actor listed in
   `AURIS_AUTHORIZED_APPROVERS` who is not the maker, and approval needs the content unchanged
-  since submission. With no approvers configured nothing can be approved.
+  since submission. With no approvers configured nothing can be approved. Rejection revokes
+  the submission, its approval and access to any released package. Submit again to restart.
 - **Release** (`POST …/release`) is refused (409) until an authorised approval covers the current
   content. `GET …/exports/release.zip` then returns the audit package with `release.json`
   (maker, checker, releaser, content hash) and `"released": true` in its manifest.
+  Each download checks the current approver list and the full sign-off chain against
+  the same database snapshot used to build the files.
 - **Pending and failed policy outcomes stay visible**: `GET …/signoff`, the approval and release
   records and `release.json` list every rule's outcome, with `pending_policies` (manual review,
   including deferred rules) and `failed_policies`. Release does not turn them into passes.

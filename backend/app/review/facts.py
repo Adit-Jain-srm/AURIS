@@ -7,9 +7,10 @@ the end of the chain. Every earlier row stays in the database, unchanged.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -18,8 +19,9 @@ from sqlalchemy.orm import Session
 
 from app.extraction.catalog import FieldSpec, get_spec
 from app.extraction.numbers import find_numbers
+from app.extraction.periods import find_dates, parse_time
 from app.extraction.units import Unit, is_money, normalize
-from app.models import Evidence, ExtractedField, FieldRole, Run, ValidationStatus
+from app.models import Evidence, ExtractedField, FieldRole, ReviewException, Run, ValidationStatus
 
 
 def superseded_ids(run_id: uuid.UUID) -> Any:
@@ -43,8 +45,33 @@ def active_fields(session: Session, run_id: uuid.UUID) -> list[ExtractedField]:
         session.scalars(
             select(ExtractedField)
             .where(active_canonical(run_id))
-            .order_by(ExtractedField.field_key, ExtractedField.period_end, ExtractedField.entity)
+            .order_by(
+                ExtractedField.field_key,
+                ExtractedField.period_end,
+                ExtractedField.entity,
+                ExtractedField.id,
+            )
         )
+    )
+
+
+def matches_exception(row: ExtractedField, exception: ReviewException) -> bool:
+    """Match this finding's field and scope, including its original reading after a correction."""
+    if row.run_id != exception.run_id or row.field_key != exception.field_key:
+        return False
+    details = exception.details or {}
+    if details.get("period") and details["period"] != row.period:
+        return False
+    if details.get("entity") and details["entity"] != row.entity:
+        return False
+    refs = exception.candidate_ids or []
+    if not refs:
+        return True
+    return (
+        str(row.id) in refs
+        or str(row.selected_candidate_id) in refs
+        or str(row.supersedes_id) in refs
+        or (row.details or {}).get("review", {}).get("exception_id") == str(exception.id)
     )
 
 
@@ -185,6 +212,31 @@ def _number_in_text(value: Decimal, text: str) -> bool:
     return any(found.number.value == value for found in find_numbers(text))
 
 
+def _moment_in_text(value: str, text: str) -> bool:
+    try:
+        expected = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    # An ISO timestamp or one printed date and adjacent clock. Never pair two separate rows.
+    for match in re.finditer(
+        r"\b\d{4}-\d{2}-\d{2}[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?(?![\d:])", text
+    ):
+        try:
+            if datetime.fromisoformat(match[0]) == expected:
+                return True
+        except ValueError:
+            continue
+    for date_match in find_dates(text):
+        clock = re.match(r"[, \t]*(\d{1,2}:\d\d\s*[AP]M)\b", text[date_match.end :], re.I)
+        if (
+            clock
+            and (parts := parse_time(clock[1]))
+            and datetime.combine(date_match.value, time(*parts)) == expected
+        ):
+            return True
+    return False
+
+
 def verify_fact(session: Session, run: Run, row: ExtractedField) -> Verification:
     """Re-verify one reviewer-supplied fact. Nothing here trusts the reviewer's word alone.
 
@@ -249,8 +301,22 @@ def verify_fact(session: Session, run: Run, row: ExtractedField) -> Verification
                     if found
                     else f"{printed} is not printed in the cited region",
                 )
-            elif spec.kind == "text" and row.value_text:
-                found = row.value_text.casefold() in evidence.text.casefold()
+            elif spec.kind in {"date", "datetime"}:
+                found = (
+                    any(d.value == row.value_date for d in find_dates(evidence.text))
+                    if spec.kind == "date"
+                    else _moment_in_text(row.value_text or "", evidence.text)
+                )
+                check(
+                    "value_in_evidence",
+                    found,
+                    "the cited region prints this date or time"
+                    if found
+                    else "the cited region does not contain this date or timestamp",
+                )
+            elif spec.kind == "text":
+                text = (row.value_text or "").strip()
+                found = bool(text) and text.casefold() in evidence.text.casefold()
                 check(
                     "value_in_evidence",
                     found,

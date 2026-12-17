@@ -259,7 +259,8 @@ def verify_run(
     # The workflow evaluates every rule conservatively: no rule definition is confirmed, so
     # every recorded outcome must be manual review (never a pass), and nobody has reviewed yet.
     _require(
-        all(t["outcome"] == "manual_review" for t in lineage["policy_tests"])
+        sorted(t["rule_id"] for t in lineage["policy_tests"]) == [f"R0{i}" for i in range(1, 8)]
+        and all(t["outcome"] == "manual_review" for t in lineage["policy_tests"])
         and not json.loads(files["review-events.json"]),
         "Review demo assumptions about policy and review events",
     )
@@ -334,6 +335,9 @@ def verify_run(
                 if m["status"] == "blocked"
             },
             "exception_kinds": sorted(e["kind"] for e in lineage["exceptions"]),
+            "informational": sorted(
+                e["kind"] for e in lineage["exceptions"] if e["severity"] == "informational"
+            ),
             "policy_evaluations": len(lineage["policy_tests"]),
             "approved": False,
         }

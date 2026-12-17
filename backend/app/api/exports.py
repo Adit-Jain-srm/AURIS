@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Response
 
-from app.api.deps import DbSession
+from app.api.deps import DbSession, ServicesDep
 from app.exports.audit import build_audit
 from app.exports.data import ExportData, load_export
 from app.exports.ic_note import build_ic_note
@@ -22,7 +22,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _completed(db: DbSession, run_id: uuid.UUID) -> ExportData:
+def _begin_snapshot(db: DbSession) -> None:
     # A reviewer or a calculation job may write while the export reads its related tables.
     # Keep all selects in the same snapshot, then release it before building the files.
     dialect = db.get_bind().dialect.name
@@ -31,6 +31,11 @@ def _completed(db: DbSession, run_id: uuid.UUID) -> ExportData:
     elif dialect == "sqlite":
         # Python's legacy sqlite3 transaction mode doesn't begin a transaction on SELECT.
         db.connection().exec_driver_sql("BEGIN")
+
+
+def _completed(db: DbSession, run_id: uuid.UUID) -> ExportData:
+    if not db.in_transaction():
+        _begin_snapshot(db)
     data = load_export(db, run_id)
     if data is None:
         raise HTTPException(status_code=404, detail="run not found")
@@ -87,16 +92,17 @@ def audit(run_id: uuid.UUID, db: DbSession) -> Response:
 
 
 @router.get("/{run_id}/exports/release.zip")
-def released_package(run_id: uuid.UUID, db: DbSession) -> Response:
+def released_package(run_id: uuid.UUID, db: DbSession, services: ServicesDep) -> Response:
     """The released audit package: only after maker-checker approval and release (409 before).
 
     It carries the release record (maker, checker, content hash) and every policy outcome,
     pending and failed ones included.
     """
+    _begin_snapshot(db)
     run = db.get(Run, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="run not found")
-    record = current_release(db, run)
+    record = current_release(db, services.settings, run)
     if record is None:
         raise HTTPException(
             status_code=409,

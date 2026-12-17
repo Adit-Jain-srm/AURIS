@@ -70,8 +70,9 @@ stale data or an uncertain policy outcome is open (unless `AURIS_REVIEW_INTERRUP
 LangGraph thread is `run:<run id>` and survives a restart.
 
 Every workflow step is checkpointed under the run's thread ID. A resumed run does not repeat
-finished steps: if the workers finished, it continues at aggregation. Exports need `completed`
-(otherwise 409).
+finished steps. If the workers finished, it continues at aggregation. Draft exports accept
+`completed` and `interrupted` runs. A released package requires a completed run and a
+current maker submission, authorised approval and release for the same content.
 
 **Extracted field (`validation_status`)**
 
@@ -110,6 +111,7 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `POST /runs/{id}/resume` | Continue a failed or interrupted run from its checkpoint (202; 409 if running or nothing to resume). Optional body `{"actor", "note"}` records a `resume` event |
 | `GET /runs/{id}/checkpoint` | Thread ID, latest checkpoint, next step, pending interrupt, checkpoint count, durability |
 | `GET /runs/{id}/review/queue` | Exception queue with severity, status and the gate each item triggers |
+| `GET /runs/{id}/review/evidence?q=…` | Search source text in the run's documents for up to 25 matching regions |
 | `GET /runs/{id}/review/exceptions/{eid}` | Evidence comparison: current fact, its history, readings, evidence, events, policy evaluation |
 | `POST /runs/{id}/review/facts` | Confirm or correct a fact (actor and rationale required; 201; 409 if the fact was already replaced; 422 bad value) |
 | `POST /runs/{id}/review/exceptions/{eid}/waive`, `…/comment` | Waive (non-blocking only; defers a policy item) or comment |
@@ -124,8 +126,8 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `GET /runs/{id}/exceptions`, `GET /runs/{id}/coverage` | Exceptions; mandatory-field coverage |
 | `GET /fields/{id}` | One fact with the readings that agree and disagree |
 | `GET /catalog/fields`, `GET /catalog/schema` | The field catalogue; the worker-contract JSON Schemas |
-| `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook (409 unless the run completed) |
-| `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note (409 unless the run completed) |
+| `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook |
+| `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note |
 | `GET /runs/{id}/exports/exceptions-compliance.xlsx` | Filterable exceptions, calculations, policy checks and review history |
 | `GET /runs/{id}/exports/audit.zip` | Three draft reports, machine-readable lineage and review events, and a manifest with SHA-256 checksums |
 

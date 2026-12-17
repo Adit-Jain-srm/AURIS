@@ -14,12 +14,14 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.extraction.catalog import get_spec
 from app.models import (
     ChangePropagation,
     Evidence,
+    ExceptionKind,
     ExceptionStatus,
     ExtractedField,
     ExtractionMethod,
@@ -36,6 +38,8 @@ from app.models import (
 from app.review.facts import (
     ReviewValueError,
     Verification,
+    active_canonical,
+    matches_exception,
     parse_value,
     snapshot,
     superseded_ids,
@@ -130,6 +134,15 @@ def apply_fact_decision(
     key = original.field_key if original else (field_key or (exception and exception.field_key))
     if not key:
         raise ReviewInvalid("name the fact: field_id, or field_key for a missing fact")
+    if field_key and key != field_key:
+        raise ReviewInvalid("the requested field does not match the correction target")
+    if exception:
+        if exception.kind == ExceptionKind.POLICY_UNCERTAIN or exception.field_key != key:
+            raise ReviewInvalid("the decision must address this exception's field")
+        if original and not matches_exception(original, exception):
+            raise ReviewInvalid("the selected fact does not belong to this exception")
+        if not original and exception.candidate_ids and not candidate_id:
+            raise ReviewInvalid("select the current fact or a cited reading for this exception")
     try:
         spec = get_spec(key)
     except KeyError as exc:
@@ -158,6 +171,17 @@ def apply_fact_decision(
             or candidate.field_key != key
         ):
             raise ReviewInvalid("the chosen reading is not a candidate for this fact in this run")
+        if exception and not matches_exception(candidate, exception):
+            raise ReviewInvalid("the chosen reading is unrelated to this exception")
+        if original and (
+            candidate.period != original.period
+            or candidate.entity != original.entity
+            or candidate.accounting_basis != original.accounting_basis
+            or (spec.per_document and candidate.document_id != original.document_id)
+        ):
+            raise ReviewInvalid("the reading must match this fact's period, entity and basis")
+        if value is not None or (evidence_id and evidence_id != candidate.evidence_id):
+            raise ReviewInvalid("use the selected reading's own value and source")
         base = candidate
         row.selected_candidate_id = candidate.id
     elif value is None:
@@ -213,20 +237,46 @@ def apply_fact_decision(
         row.confidence = None
     if row.method is None:
         row.method = ExtractionMethod.MANUAL
+    if base and (
+        (period is not None and period != base.period)
+        or (entity is not None and entity != base.entity)
+    ):
+        raise ReviewInvalid("the period and entity cannot be changed on an existing reading")
     if period is not None:
         row.period = period or None
     if entity is not None:
         row.entity = entity or None
+    if exception and not original:
+        details = exception.details or {}
+        if details.get("period") and row.period != details["period"]:
+            raise ReviewInvalid("supply the period named in the exception")
+        if details.get("entity") and row.entity != details["entity"]:
+            raise ReviewInvalid("supply the entity named in the exception")
     if evidence_id is not None:
         evidence = session.get(Evidence, evidence_id)
         if evidence is None:
             raise ReviewInvalid(f"evidence {evidence_id} does not exist")
+        if str(evidence.document_id) not in {str(d) for d in run.document_ids}:
+            raise ReviewInvalid("the chosen evidence is outside this run")
+        if original and spec.per_document and evidence.document_id != original.document_id:
+            raise ReviewInvalid("this fact belongs to a different document")
         row.evidence_id = evidence.id
         row.document_id = evidence.document_id
         row.page_number = evidence.page_number
     if row.raw_value is None:
         row.raw_value = ""
 
+    if original is None and not spec.multi:
+        existing = select(ExtractedField.id).where(
+            active_canonical(run.id),
+            ExtractedField.field_key == key,
+            ExtractedField.period == row.period,
+            ExtractedField.entity == row.entity,
+        )
+        if spec.per_document:
+            existing = existing.where(ExtractedField.document_id == row.document_id)
+        if session.scalar(existing.limit(1)) is not None:
+            raise ReviewConflict("a current fact already exists for this scope; use its field_id")
     verification = verify_fact(session, run, row)
     row.validation_status = verification.status
 

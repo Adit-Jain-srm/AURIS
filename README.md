@@ -31,11 +31,11 @@ investment decision. The sprint plan lives in
 - Database schema (via migrations) for the full data model, including an append-only audit table.
 - Contracts: scope, records, API routes, evidence IDs, state transitions, fixture formats and the policy rules' open definitions, in [`Docs/contracts/`](Docs/contracts).
 
-Open a completed run and choose **Calculations → Calculate metrics** before downloading reports.
-This saves the results through `POST /api/runs/{id}/calculations`. Inspect blocked calculations
-in the same tab. If multiple periods, entities or accounting bases fit a metric, the engine
-leaves it blocked until a selection is available. Policy evaluation and review approvals are
-still pending. See the [open policy definitions](Docs/contracts/policy-rules.md) and
+The workflow calculates metrics before review. Open **Calculations** to inspect blocked results.
+If multiple periods, entities or accounting bases fit a metric, the engine leaves it blocked
+until a selection is available. Use **Review** to compare evidence, correct facts and record
+human policy determinations. Resume the run to recheck corrections before sign-off.
+See the [open policy definitions](Docs/contracts/policy-rules.md) and
 [field catalogue](backend/app/extraction/FIELD_CATALOGUE.md).
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
