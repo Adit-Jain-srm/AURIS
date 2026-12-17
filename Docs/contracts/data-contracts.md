@@ -15,11 +15,18 @@ in [`schemas/`](schemas).
 | **Run** (`runs`) | One pass of the workflow over chosen documents | LangGraph thread ID, document IDs, status, error, and a manifest: workflow / ingest / extraction versions, OCR engine, each document's SHA-256, issues. |
 | **ExtractedField** (`extracted_fields`) | A reading (`role = candidate`) or an agreed fact (`role = canonical`) | Value as printed (`raw_value`, `original_value`, `original_unit`) and normalised (`value_decimal` / `value_date` / `value_text`, `normalized_unit`); period, `period_start`, `period_end`, `period_months`; accounting basis; entity; document, page and evidence ID; method, confidence, extractor; validation status; source priority. A canonical row names the candidate it was taken from (`selected_candidate_id`). A correction is a **new** row pointing at the row it replaces (`supersedes_id`). |
 | **Metric** (`metrics`) | One versioned calculation result | Exact decimal string, unit, formula and engine versions, input lineage, validation issues, revision and snapshot hash. Status is `computed`, `blocked` or `stale`. |
-| **PolicyTest** (`policy_tests`) | One rule evaluated for one run (Sprint 1, not built) | Rule ID and version, clause, operator, threshold, actual value, outcome (`pass` / `fail` / `conditional` / `manual_review`), evidence and metric IDs, explanation. |
+| **PolicyTest** (`policy_tests`) | One rule evaluated for one run | Rule ID and version, clause, operator, threshold, actual value, outcome (`pass` / `fail` / `conditional` / `manual_review`), evidence and metric IDs, explanation, `inputs` and `input_hash`. `source` is `engine` (always `manual_review` while the rules are unconfirmed) or `reviewer` (a person's determination, with `actor`, superseding the engine row). `freshness_status` turns `stale` when the inputs change; rows are never deleted. |
 | **Exception** (`exceptions`) | Something a person must look at | Kind, severity (`blocking` > `critical` > `conditional` > `informational`), status, field key, title, detail, evidence IDs, competing candidate IDs. |
-| **ReviewEvent** (`review_events`) | One human decision | Actor, action (`correct`, `confirm`, `waive`, `comment`, `approve`, `reject`), target, before / after, rationale. **Append-only**: an update or delete through the application raises an error (an ORM guard; a database-level trigger is not added yet). |
+| **ReviewEvent** (`review_events`) | One human decision | Actor, action (`correct`, `confirm`, `waive`, `comment`, `approve`, `reject`, `submit`, `release`, `determine`, `resume`), target, before / after (with the re-verification result), rationale, time. **Append-only**: an update or delete through the application raises an error (an ORM guard; a database-level trigger is not added yet). |
 
-**Database schema.** Alembic migrations `0001` through `0005` create the schema. CI runs
+| **SignOff** (`sign_offs`) | One maker, checker or release decision | Stage, status (`active`, `rejected`, `invalidated`, `superseded`), actor, rationale, the content hash it covers, its parent sign-off, the review event, a summary with pending and failed policy outcomes. Invalidated (not deleted) when anything it covers changes. |
+| **ReportSection** (`report_sections`) | What one report section shows | Section key, revision, `fresh` / `stale`, inputs and their hash. The revision goes up when the content changes. |
+| **ChangePropagation** (`change_propagations`) | What one decision changed downstream | Trigger event, changed fields, and the metrics, policy rules, report sections and sign-offs affected and changed. Append-only. |
+
+See [review-orchestration.md](../review-orchestration.md) for how these are used.
+
+**Database schema.** Alembic migrations `0001` through `0007` create the schema. Revision
+`0006` adds policy evaluation batches and `0007` adds review orchestration. CI runs
 `alembic check` to detect model drift. New readings and results retain exact decimal strings
 (`value_decimal_exact`, `original_value_exact` and `exact_value`). Calculation inputs need both
 exact readings. Legacy `NUMERIC(38,10)` projections can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
@@ -54,13 +61,18 @@ registered ──▶ extracting ──▶ extracted
 
 ```
 created ──▶ running ──▶ completed
-                 └────▶ failed ──(POST /resume, if the checkpoint has steps left)──▶ running
-interrupted  (reserved for the Sprint 2 human-review interrupt; resumable the same way)
+            │    └────▶ failed ──(POST /resume, if the checkpoint has steps left)──▶ running
+            └──▶ interrupted ──(POST /resume: re-verify, recompute, gate again)──▶ running
 ```
 
+A run is `interrupted` at its review gate when blocking missing evidence, a material conflict,
+stale data or an uncertain policy outcome is open (unless `AURIS_REVIEW_INTERRUPTS=false`). The
+LangGraph thread is `run:<run id>` and survives a restart.
+
 Every workflow step is checkpointed under the run's thread ID. A resumed run does not repeat
-finished steps: if the workers finished, it continues at aggregation. Exports need `completed`
-(otherwise 409).
+finished steps. If the workers finished, it continues at aggregation. Draft exports accept
+`completed` and `interrupted` runs. A released package requires a completed run and a
+current maker submission, authorised approval and release for the same content.
 
 **Extracted field (`validation_status`)**
 
@@ -96,22 +108,33 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `GET /documents/{id}/pages/{n}/image?dpi=` | Page image (PNG, 36–220 dpi) |
 | `GET /evidence/{id}`, `GET /evidence/{id}/crop` | An evidence record and its image crop |
 | `POST /runs`, `GET /runs`, `GET /runs/{id}` | Start a run over `{"document_ids": [...]}` (202), list, read |
-| `POST /runs/{id}/resume` | Continue a failed or interrupted run from its checkpoint (202; 409 if running or nothing to resume) |
+| `POST /runs/{id}/resume` | Continue a failed or interrupted run from its checkpoint (202; 409 if running or nothing to resume). Optional body `{"actor", "note"}` records a `resume` event |
+| `GET /runs/{id}/checkpoint` | Thread ID, latest checkpoint, next step, pending interrupt, checkpoint count, durability |
+| `GET /runs/{id}/review/queue` | Exception queue with severity, status and the gate each item triggers |
+| `GET /runs/{id}/review/evidence?q=…` | Search source text in the run's documents for up to 25 matching regions |
+| `GET /runs/{id}/review/exceptions/{eid}` | Evidence comparison: current fact, its history, readings, evidence, events, policy evaluation |
+| `POST /runs/{id}/review/facts` | Confirm or correct a fact (actor and rationale required; 201; 409 if the fact was already replaced; 422 bad value) |
+| `POST /runs/{id}/review/exceptions/{eid}/waive`, `…/comment` | Waive (non-blocking only; defers a policy item) or comment |
+| `POST /runs/{id}/review/policies/{rule}` | Record a reviewer's pass / fail / conditional |
+| `GET /runs/{id}/review/facts/{fid}/history`, `…/review/events`, `…/review/propagations` | Correction chain; decisions; change propagations |
+| `GET /runs/{id}/policy-tests`, `…/report-sections`, `…/lineage?node=` | Current policy outcomes (`include_stale`); section revisions; source → section lineage |
+| `GET /runs/{id}/signoff`; `POST …/signoff/submit`, `…/approve`, `…/reject`; `POST …/release` | Maker-checker status and actions; release (409 until an authorised approval covers the current content; 403 for an unauthorised checker) |
+| `GET /runs/{id}/exports/release.zip` | The released audit package with `release.json` (409 until released) |
 | `POST /runs/{id}/calculations` | Calculate and store results for the run. Ambiguous inputs return blocked results with reasons. |
 | `GET /runs/{id}/metrics` | Read stored results, including prior revisions and their freshness status |
 | `GET /runs/{id}/fields` | Facts (filters: `role` = canonical or candidate, `key`, `group`, `status`, `document_id`, `limit`) |
 | `GET /runs/{id}/exceptions`, `GET /runs/{id}/coverage` | Exceptions; mandatory-field coverage |
 | `GET /fields/{id}` | One fact with the readings that agree and disagree |
 | `GET /catalog/fields`, `GET /catalog/schema` | The field catalogue; the worker-contract JSON Schemas |
-| `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook (409 unless the run completed) |
-| `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note (409 unless the run completed) |
+| `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook |
+| `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note |
 | `GET /runs/{id}/exports/exceptions-compliance.xlsx` | Filterable exceptions, calculations, policy checks and review history |
 | `GET /runs/{id}/exports/audit.zip` | Three draft reports, machine-readable lineage and review events, and a manifest with SHA-256 checksums |
 
 ### Draft report contract
 
-Every download needs a completed run. Unknown runs return 404 and unfinished, interrupted
-or failed runs return 409. A completed run can still have open exceptions. Even when a review
+Every download needs a completed run or one waiting at its review gate (`interrupted`).
+Unknown runs return 404 and unfinished or failed runs return 409. A completed run can still have open exceptions. Even when a review
 event records approval, these endpoints only generate drafts. Any synthetic input marks the
 whole package synthetic.
 

@@ -1,6 +1,7 @@
 """Deterministic resolution of explicitly scoped inputs from frozen policy snapshots."""
 
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from app.models import ValidationStatus
@@ -14,6 +15,7 @@ from app.policy.snapshot_contracts import (
     GenerationLocalInputBinding,
     Instant,
     MetricInput,
+    MetricRevisionBinding,
     PCEInputResolution,
     SealReference,
     UnresolvedMetricInput,
@@ -53,7 +55,8 @@ class ResolutionRequest(PolicyContract):
 
 def _resolve_fact(request: FactRequest, generation: ExtractionGenerationManifest) -> MetricInput:
     facts = tuple(fact for fact in generation.canonical_facts if request.matches(fact))
-    candidates = ()
+    candidates: tuple[CapturedFact, ...] = ()
+    state: Literal["missing", "ambiguous", "blocked", "unsupported"]
     if not facts:
         state, detail = "missing", "No canonical fact matches the requested scope"
         candidates = tuple(item for item in generation.candidates if request.matches(item))
@@ -137,8 +140,8 @@ def resolve_inputs(
 
     inputs = resolve_fact_inputs(generation, request.facts)
     requested = tuple(sorted(request.metric_keys))
-    bindings = ()
-    unbound = ()
+    bindings: tuple[MetricRevisionBinding, ...] = ()
+    unbound: tuple[str, ...] = ()
     reasons = {EligibilityReason.LIVE_NOT_ENABLED}
     if batch is not None:
         available = {binding.metric_key: binding for binding in batch.bindings}

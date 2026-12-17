@@ -37,6 +37,9 @@ def settings(tmp_path: Path) -> Settings:
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
         local_storage_dir=tmp_path / "storage",
         ocr_dpi=150,
+        # Extraction and export tests run straight through. The human-review gate (on by
+        # default) is exercised in tests/test_review.py with its own settings.
+        review_interrupts=False,
         _env_file=None,  # type: ignore[call-arg]
     )
 
@@ -46,21 +49,24 @@ def fake_ocr() -> FakeOcr:
     return FakeOcr()
 
 
-def _client(settings: Settings, ocr_engine: object) -> Iterator[TestClient]:
+def make_client(settings: Settings, ocr_engine: object) -> Iterator[TestClient]:
     app = create_app(settings, ocr_engine=ocr_engine)  # type: ignore[arg-type]
     with TestClient(app) as client:
         Base.metadata.create_all(app.state.services.engine)
         yield client
 
 
+_client = make_client  # the name other test modules import
+
+
 @pytest.fixture
 def client(settings: Settings, fake_ocr: FakeOcr) -> Iterator[TestClient]:
-    yield from _client(settings, fake_ocr)
+    yield from make_client(settings, fake_ocr)
 
 
 @pytest.fixture
 def client_without_ocr(settings: Settings) -> Iterator[TestClient]:
-    yield from _client(settings, None)
+    yield from make_client(settings, None)
 
 
 @pytest.fixture
@@ -68,7 +74,7 @@ def client_real_ocr(settings: Settings) -> Iterator[TestClient]:
     engine = load_ocr_engine("rapidocr")
     if engine is None:
         pytest.skip("RapidOCR is not installed (pip install -e '.[ocr-lite]')")
-    yield from _client(settings, engine)
+    yield from make_client(settings, engine)
 
 
 @pytest.fixture(scope="session")

@@ -45,6 +45,7 @@ def pg_client(tmp_path: Path) -> Iterator[TestClient]:
         env="test",
         database_url=POSTGRES_URL or "",
         local_storage_dir=tmp_path / "storage",
+        review_interrupts=False,  # the review gate is covered by its own test below
         _env_file=None,  # type: ignore[call-arg]
     )
     with TestClient(create_app(settings, ocr_engine=FakeOcr())) as client:
@@ -136,6 +137,7 @@ def test_a_failed_run_resumes_after_a_restart_from_its_postgres_checkpoint(
         env="test",
         database_url=POSTGRES_URL or "",
         local_storage_dir=tmp_path / "storage",
+        review_interrupts=False,  # the review gate is covered by its own test below
         _env_file=None,  # type: ignore[call-arg]
     )
     calls = {"workers": 0}
@@ -174,6 +176,49 @@ def test_a_failed_run_resumes_after_a_restart_from_its_postgres_checkpoint(
             assert second.post(f"/api/runs/{run_id}/resume").status_code == 409  # nothing left
             services = second.app.state.services  # type: ignore[attr-defined]
             services.workflow.checkpointer.delete_thread(thread_id)
+    finally:
+        with TestClient(create_app(settings, ocr_engine=FakeOcr())) as cleanup:
+            services = cleanup.app.state.services  # type: ignore[attr-defined]
+            with services.session_factory() as session:
+                session.execute(delete(Run).where(Run.id == uuid.UUID(run_id)))
+                session.execute(delete(Document).where(Document.id == document_id))
+                session.commit()
+
+
+def test_a_run_paused_for_review_resumes_after_a_restart_from_postgres(
+    tmp_path: Path, rhp_pdf: bytes
+) -> None:
+    """The review interrupt is saved in PostgreSQL: a new app finds it and resumes the same
+    thread, which re-verifies and stops at the gate again while items remain open."""
+    settings = Settings(
+        env="test",
+        database_url=POSTGRES_URL or "",
+        local_storage_dir=tmp_path / "storage",
+        review_interrupts=True,
+        _env_file=None,  # type: ignore[call-arg]
+    )
+    with TestClient(create_app(settings, ocr_engine=FakeOcr())) as first:
+        upload = first.post(
+            "/api/documents",
+            files={"file": ("pg-review.pdf", unique_pdf(rhp_pdf), "application/pdf")},
+            data={"doc_type": "rhp", "is_synthetic": "true"},
+        )
+        document_id = uuid.UUID(upload.json()["id"])
+        run_id = first.post("/api/runs", json={"document_ids": [str(document_id)]}).json()["id"]
+        paused = first.get(f"/api/runs/{run_id}").json()
+        thread_id = paused["thread_id"]
+    try:
+        assert paused["status"] == "interrupted", paused
+        assert thread_id == f"run:{run_id}"
+        with TestClient(create_app(settings, ocr_engine=FakeOcr())) as second:  # "restarted"
+            info = second.get(f"/api/runs/{run_id}/checkpoint").json()
+            assert info["durable"] and info["next"] == ["await_review"], info
+            assert second.post(f"/api/runs/{run_id}/resume").status_code == 202
+            again = second.get(f"/api/runs/{run_id}").json()
+            assert again["status"] == "interrupted", again  # nothing was resolved
+            info = second.get(f"/api/runs/{run_id}/checkpoint").json()
+            assert info["thread_id"] == thread_id and info["review_rounds"] == 1, info
+            second.app.state.services.workflow.checkpointer.delete_thread(thread_id)  # type: ignore[attr-defined]
     finally:
         with TestClient(create_app(settings, ocr_engine=FakeOcr())) as cleanup:
             services = cleanup.app.state.services  # type: ignore[attr-defined]

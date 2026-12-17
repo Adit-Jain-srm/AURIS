@@ -345,10 +345,10 @@ def _select_evaluation(
         if rule_id in by_rule:
             raise ValueError("duplicate rule ID in policy evaluation batch")
         by_rule[rule_id] = entry
-    entry = by_rule.get(target.rule_id)
-    if entry is None:
+    selected = by_rule.get(target.rule_id)
+    if selected is None:
         raise ValueError("target rule is absent from the policy evaluation batch")
-    return entry
+    return selected
 
 
 def build_review_anchor(

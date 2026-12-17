@@ -383,7 +383,7 @@ def evaluate_rule(registry: PolicyRegistry, request: EvaluationRequest) -> Polic
             rule, bundle = matches[0]
     settings = rule.settings if rule is not None else None
     reading = request.reading
-    applicability = "undetermined"
+    applicability: Literal["applicable", "not_applicable", "undetermined"] = "undetermined"
     decision = _review(
         EvaluationReason.RULE_NOT_ELIGIBLE, f"Registry selection is {selection.state.value}."
     )
@@ -398,7 +398,7 @@ def evaluate_rule(registry: PolicyRegistry, request: EvaluationRequest) -> Polic
             raise ValueError("eligible rule is missing its validated evaluator settings")
         decision = _dispatch(settings, reading, request.as_of)
 
-    actual = None
+    actual: str | Decimal | None = None
     if isinstance(reading, RatingReading):
         actual = reading.grade
     elif isinstance(reading, MarketCapReading | HoldingPercentageReading):

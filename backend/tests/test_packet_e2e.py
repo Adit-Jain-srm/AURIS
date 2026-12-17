@@ -95,10 +95,14 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     assert evidence["bbox"][2] > evidence["bbox"][0]
 
     exceptions = ocr_client.get(f"/api/runs/{run['id']}/exceptions?limit=1000").json()
-    # A consistent packet raises nothing a person must act on; the blank offer expenses and the
-    # redacted address in the advertisement are reported for information.
-    assert {e["severity"] for e in exceptions} == {"informational"}, exceptions
-    assert {e["kind"] for e in exceptions} == {"placeholder", "redacted_value"}
+    # The policy rules are not confirmed, so each one waits for a person's decision.
+    uncertain = [e for e in exceptions if e["kind"] == "policy_uncertain"]
+    assert len(uncertain) == 7 and {e["severity"] for e in uncertain} == {"critical"}
+    # Otherwise a consistent packet raises nothing a person must act on; the blank offer
+    # expenses and the redacted address in the advertisement are reported for information.
+    extracted = [e for e in exceptions if e["kind"] != "policy_uncertain"]
+    assert {e["severity"] for e in extracted} == {"informational"}, extracted
+    assert {e["kind"] for e in extracted} == {"placeholder", "redacted_value"}
 
     # Policy clauses are read as drafts, never as approved rules.
     policy = [f for f in fields if f["field_key"].startswith("policy.")]
@@ -124,7 +128,9 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     )
     assert len(summary["blocked"]) == 8
     assert summary["spreadsheet_checks"] is None
-    assert summary["approved"] is False and summary["policy_evaluations"] == 0
+    # Every rule is evaluated, conservatively: manual review, never a pass.
+    assert summary["approved"] is False and summary["policy_evaluations"] == 7
+    assert summary["informational"] == ["placeholder", "redacted_value"]
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
         assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
         assert len(summary["metric_inputs"]) == 7

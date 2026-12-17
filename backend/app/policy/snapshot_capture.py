@@ -298,7 +298,9 @@ def capture_generation(
         raise ValueError("duplicate page or page outside the captured documents")
     if any(row.document_id not in documents for row in records.evidence):
         raise ValueError("persisted evidence refers to an uncaptured document")
-    if any(row.run_id != context.run_id for row in (*records.fields, *records.findings)):
+    if any(row.run_id != context.run_id for row in records.fields) or any(
+        finding.run_id != context.run_id for finding in records.findings
+    ):
         raise ValueError("persisted field or finding belongs to another run")
     fields = tuple(_fact(row) for row in records.fields)
     return ExtractionGenerationManifest(

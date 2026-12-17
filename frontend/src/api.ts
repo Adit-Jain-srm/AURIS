@@ -331,3 +331,221 @@ export const factsApi = {
   fieldDetail: (fieldId: string) => request<FieldDetail>(`/fields/${fieldId}`),
   evidence: (evidenceId: string) => request<EvidenceRead>(`/evidence/${evidenceId}`),
 };
+
+// ------------------------------------------------------------------ human review (backend/app/api/review.py)
+
+export type ExceptionStatus = "open" | "resolved" | "waived";
+export type GateCategory =
+  | "missing_evidence"
+  | "material_conflict"
+  | "stale_data"
+  | "uncertain_policy"
+  | "blocking_exception";
+export type PolicyOutcome = "pass" | "fail" | "conditional" | "manual_review";
+
+export interface ReviewEventRow {
+  id: string;
+  run_id: string | null;
+  exception_id: string | null;
+  actor: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  rationale: string;
+  created_at: string;
+}
+
+export interface QueueException extends ExceptionRow {
+  details: Record<string, unknown> | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface GateItem {
+  category: GateCategory;
+  exception_id: string | null;
+  kind: string;
+  severity: Severity;
+  field_key: string | null;
+  rule_id: string | null;
+  title: string;
+}
+
+export interface QueueItem {
+  exception: QueueException;
+  gate: GateCategory | null;
+  current_field_id: string | null;
+  events: ReviewEventRow[];
+}
+
+export interface ReviewQueue {
+  run_id: string;
+  run_status: RunStatus;
+  gates: GateItem[];
+  counts: { status: Record<string, number>; severity: Record<string, number>; gate: Record<string, number> };
+  items: QueueItem[];
+}
+
+export interface PolicyTestRow {
+  id: string;
+  rule_id: string;
+  rule_version: string;
+  clause: string;
+  operator: string;
+  threshold: string;
+  actual_value: string | null;
+  outcome: PolicyOutcome;
+  explanation: string;
+  evaluated_at: string;
+  source: "engine" | "reviewer";
+  actor: string | null;
+  freshness_status: "fresh" | "stale";
+}
+
+export interface Comparison {
+  exception: QueueException;
+  current: FieldRow[];
+  history: FieldRow[];
+  candidates: FieldRow[];
+  evidence: EvidenceRead[];
+  events: ReviewEventRow[];
+  policy_test: PolicyTestRow | null;
+}
+
+export interface Propagation {
+  id: string;
+  trigger_event_id: string | null;
+  changed_fields: string[];
+  effects: {
+    reason?: string;
+    metrics?: { affected: string[]; changed: string[] };
+    policies?: { affected: string[]; changed: string[] };
+    sections?: { affected: string[]; changed: string[] };
+    sign_offs_invalidated?: string[];
+  };
+  created_at: string;
+}
+
+export interface DecisionResult {
+  event: ReviewEventRow;
+  field: FieldRow | null;
+  verification: { status: string; issues: string[] } | null;
+  exception: QueueException | null;
+  propagation: Propagation | null;
+}
+
+export interface FactDecisionBody {
+  actor: string;
+  rationale: string;
+  action: "correct" | "confirm";
+  field_id?: string | null;
+  field_key?: string | null;
+  value?: string | null;
+  unit?: string | null;
+  candidate_id?: string | null;
+  evidence_id?: string | null;
+  period?: string | null;
+  entity?: string | null;
+  exception_id?: string | null;
+}
+
+export interface SignOffRow {
+  id: string;
+  stage: "maker" | "checker" | "release";
+  status: "active" | "rejected" | "invalidated" | "superseded";
+  actor: string;
+  rationale: string;
+  content_hash: string;
+  created_at: string;
+  closed_at: string | null;
+  closed_reason: string | null;
+}
+
+export interface PolicySummary {
+  rule_id: string;
+  criterion: string;
+  outcome: PolicyOutcome | "not_evaluated";
+  source: string | null;
+  actor: string | null;
+  pending: boolean;
+  failed: boolean;
+}
+
+export interface SignOffStatus {
+  run_id: string;
+  content_hash: string;
+  maker: SignOffRow | null;
+  checker: SignOffRow | null;
+  release: SignOffRow | null;
+  history: SignOffRow[];
+  submit_blockers: string[];
+  release_blockers: string[];
+  can_submit: boolean;
+  can_release: boolean;
+  approval_valid: boolean;
+  authorized_approvers_configured: boolean;
+  policies: PolicySummary[];
+  pending_policies: string[];
+  failed_policies: string[];
+}
+
+export interface LineageNode {
+  id: string;
+  type: "source" | "field" | "formula" | "metric" | "policy" | "section";
+  label: string;
+  [key: string]: unknown;
+}
+
+export interface Lineage {
+  run_id: string;
+  focus: string | null;
+  nodes: LineageNode[];
+  edges: { from: string; to: string; relation: string }[];
+}
+
+export interface Checkpoint {
+  thread_id: string;
+  checkpoint_id: string | null;
+  next: string[];
+  checkpoints: number;
+  review_rounds: number;
+  durable: boolean;
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+type Who = { actor: string; rationale: string };
+
+export const reviewApi = {
+  searchEvidence: (runId: string, query: string) =>
+    request<EvidenceRead[]>(`/runs/${runId}/review/evidence?q=${encodeURIComponent(query)}`),
+  queue: (runId: string) => request<ReviewQueue>(`/runs/${runId}/review/queue`),
+  compare: (runId: string, exceptionId: string) =>
+    request<Comparison>(`/runs/${runId}/review/exceptions/${exceptionId}`),
+  decideFact: (runId: string, body: FactDecisionBody) => post<DecisionResult>(`/runs/${runId}/review/facts`, body),
+  waive: (runId: string, exceptionId: string, who: Who) =>
+    post<DecisionResult>(`/runs/${runId}/review/exceptions/${exceptionId}/waive`, who),
+  comment: (runId: string, exceptionId: string, who: Who) =>
+    post<DecisionResult>(`/runs/${runId}/review/exceptions/${exceptionId}/comment`, who),
+  determine: (runId: string, ruleId: string, body: Who & { outcome: PolicyOutcome }) =>
+    post<DecisionResult>(`/runs/${runId}/review/policies/${ruleId}`, body),
+  propagations: (runId: string) => request<Propagation[]>(`/runs/${runId}/review/propagations`),
+  resume: (runId: string, actor: string, note: string) => post<RunRead>(`/runs/${runId}/resume`, { actor, note }),
+  checkpoint: (runId: string) => request<Checkpoint>(`/runs/${runId}/checkpoint`),
+  signoff: (runId: string) => request<SignOffStatus>(`/runs/${runId}/signoff`),
+  submit: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/submit`, who),
+  approve: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/approve`, who),
+  reject: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/reject`, who),
+  release: (runId: string, who: Who) => post<SignOffRow>(`/runs/${runId}/release`, who),
+  lineage: (runId: string, node?: string) =>
+    request<Lineage>(`/runs/${runId}/lineage${node ? `?node=${encodeURIComponent(node)}` : ""}`),
+  releaseUrl: (runId: string) => `/api/runs/${runId}/exports/release.zip`,
+};

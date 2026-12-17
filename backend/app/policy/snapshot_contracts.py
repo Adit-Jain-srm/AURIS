@@ -395,9 +395,9 @@ class ExtractionGenerationManifest(SealedContract):
             raise ValueError("document metadata must reference a pinned source")
         evidence_by_id = {item.evidence_id: item for item in evidence}
         candidates_by_id = {item.fact_id: item for item in candidates}
-        for item in evidence:
-            pin = pins.get(item.document_id)
-            if pin is None or pin.sha256 != item.document_sha256:
+        for citation in evidence:
+            pin = pins.get(citation.document_id)
+            if pin is None or pin.sha256 != citation.document_sha256:
                 raise ValueError("evidence must reference a pinned source and hash")
         for item in (*candidates, *facts):
             if item.document_id is not None and item.document_id not in pins:
@@ -421,9 +421,9 @@ class ExtractionGenerationManifest(SealedContract):
                 other = candidates_by_id.get(candidate_id)
                 if other is None or other.field_key != item.field_key:
                     raise ValueError("candidate lineage must resolve within the same field")
-        for item in findings:
-            if set(item.candidate_ids) - candidates_by_id.keys() or (
-                set(item.evidence_ids) - evidence_by_id.keys()
+        for finding in findings:
+            if set(finding.candidate_ids) - candidates_by_id.keys() or (
+                set(finding.evidence_ids) - evidence_by_id.keys()
             ):
                 raise ValueError("finding refers to uncaptured candidate or evidence")
         # Normalize semantic sets once at validation; ordered argument lists are untouched.

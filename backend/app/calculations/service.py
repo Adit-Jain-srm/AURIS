@@ -35,7 +35,8 @@ from app.calculations.valuation import (
     calculate_pe_floor_diluted,
 )
 from app.extraction.units import Unit
-from app.models import ExtractedField, FieldRole, Metric, Run, ValidationStatus
+from app.models import ExtractedField, Metric, Run, ValidationStatus
+from app.review.facts import active_canonical
 
 _OUTPUT_UNITS = {
     "financial.revenue_growth": Unit.PERCENT,
@@ -59,7 +60,8 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
     rows = list(
         session.scalars(
             select(ExtractedField)
-            .where(ExtractedField.run_id == run_id, ExtractedField.role == FieldRole.CANONICAL)
+            # Only the end of each correction chain: a superseded fact is kept, never used.
+            .where(active_canonical(run_id))
             .order_by(
                 ExtractedField.field_key,
                 ExtractedField.period_end,

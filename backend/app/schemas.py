@@ -24,6 +24,8 @@ from app.models import (
     ReviewAction,
     RunStatus,
     Severity,
+    SignOffStage,
+    SignOffStatus,
     ValidationStatus,
 )
 
@@ -209,6 +211,12 @@ class PolicyTestRead(ORMModel):
     metric_ids: list[str]
     explanation: str
     evaluated_at: UtcDatetime
+    source: str = "engine"
+    actor: str | None = None
+    supersedes_id: uuid.UUID | None = None
+    freshness_status: str = "fresh"
+    input_hash: str | None = None
+    inputs: list[dict[str, Any]] | None = None
 
 
 class ExceptionRead(ORMModel):
@@ -317,3 +325,165 @@ class CoverageRead(BaseModel):
     canonical: int
     needing_review: int
     open_exceptions: dict[str, int]
+
+
+# --------------------------------------------------------------------------- review
+
+
+class Decision(BaseModel):
+    """Who decided, and why. Every review decision needs both."""
+
+    actor: str = Field(min_length=1, max_length=128)
+    rationale: str = Field(min_length=3, max_length=4000)
+
+
+class FactDecision(Decision):
+    """Confirm a fact as it stands, or correct it (a typed value or a competing reading).
+
+    The stored fact is never edited: the decision adds a new canonical row that supersedes it.
+    """
+
+    action: ReviewAction = ReviewAction.CORRECT
+    field_id: uuid.UUID | None = None  # the current fact; omit for a fact that is missing
+    field_key: str | None = Field(default=None, max_length=128)
+    value: str | None = Field(default=None, max_length=2000)
+    unit: str | None = Field(default=None, max_length=32)  # default: the catalogue unit
+    candidate_id: uuid.UUID | None = None  # adopt this competing reading instead of typing
+    evidence_id: str | None = Field(default=None, max_length=40)  # the region that shows it
+    period: str | None = Field(default=None, max_length=64)
+    entity: str | None = Field(default=None, max_length=256)
+    exception_id: uuid.UUID | None = None  # the queue item this decision resolves
+
+
+class PolicyDetermination(Decision):
+    outcome: PolicyOutcome
+
+
+class ResumeRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=128)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class CheckpointRead(BaseModel):
+    thread_id: str
+    checkpoint_id: str | None
+    next: list[str]
+    interrupts: list[Any]
+    checkpoints: int
+    review_rounds: int
+    review: dict[str, Any]
+    durable: bool
+
+
+class GateItem(BaseModel):
+    category: str
+    exception_id: str | None
+    kind: str
+    severity: str
+    field_key: str | None
+    rule_id: str | None
+    title: str
+
+
+class QueueItem(BaseModel):
+    exception: ExceptionRead
+    gate: str | None  # the interrupt this item triggers; None if it can wait for sign-off
+    current_field_id: uuid.UUID | None
+    events: list[ReviewEventRead]
+
+
+class ReviewQueueRead(BaseModel):
+    run_id: uuid.UUID
+    run_status: RunStatus
+    gates: list[GateItem]
+    counts: dict[str, dict[str, int]]  # by status, by severity (open only), by gate
+    items: list[QueueItem]
+
+
+class FactHistory(BaseModel):
+    """A fact's correction chain, oldest first: the original extraction is always kept."""
+
+    chain: list[ExtractedFieldRead]
+    events: list[ReviewEventRead]
+
+
+class ComparisonRead(BaseModel):
+    """Everything a reviewer needs to compare for one exception."""
+
+    exception: ExceptionRead
+    current: list[ExtractedFieldRead]  # the facts the run relies on now for this key
+    history: list[ExtractedFieldRead]  # every canonical row for the key, superseded included
+    candidates: list[ExtractedFieldRead]  # every reading of the key, agreeing and competing
+    evidence: list[EvidenceRead]
+    events: list[ReviewEventRead]
+    policy_test: PolicyTestRead | None = None
+
+
+class ChangePropagationRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    trigger_event_id: uuid.UUID | None
+    changed_fields: list[str]
+    effects: dict[str, Any]
+    created_at: UtcDatetime
+
+
+class DecisionResult(BaseModel):
+    event: ReviewEventRead
+    field: ExtractedFieldRead | None = None
+    original: ExtractedFieldRead | None = None
+    verification: dict[str, Any] | None = None
+    exception: ExceptionRead | None = None
+    policy_test: PolicyTestRead | None = None
+    propagation: ChangePropagationRead | None = None
+
+
+class ReportSectionRead(ORMModel):
+    section_key: str
+    revision: int
+    status: str
+    inputs_hash: str
+    inputs: list[dict[str, Any]]
+    invalidated_reason: str | None
+    updated_at: UtcDatetime
+
+
+class SignOffRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    stage: SignOffStage
+    status: SignOffStatus
+    actor: str
+    rationale: str
+    content_hash: str
+    parent_id: uuid.UUID | None
+    event_id: uuid.UUID | None
+    summary: dict[str, Any] | None
+    created_at: UtcDatetime
+    closed_at: UtcDatetime | None
+    closed_reason: str | None
+
+
+class SignOffStatusRead(BaseModel):
+    run_id: uuid.UUID
+    content_hash: str
+    maker: SignOffRead | None
+    checker: SignOffRead | None
+    release: SignOffRead | None
+    history: list[SignOffRead]
+    submit_blockers: list[str]
+    release_blockers: list[str]
+    can_submit: bool
+    can_release: bool
+    approval_valid: bool
+    authorized_approvers_configured: bool
+    policies: list[dict[str, Any]]
+    pending_policies: list[str]
+    failed_policies: list[str]
+
+
+class LineageRead(BaseModel):
+    run_id: uuid.UUID
+    focus: str | None
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]]

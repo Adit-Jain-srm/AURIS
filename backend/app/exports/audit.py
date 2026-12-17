@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from collections.abc import Mapping
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from app.exports.data import TEMPLATE_VERSION, ExportData
 from app.exports.ic_note import build_ic_note
 from app.exports.workbook import build_review_report, build_workbook
-from app.models import ExtractionMethod
+from app.models import ExtractedField, ExtractionMethod
 from app.schemas import (
     DocumentRead,
     ExceptionRead,
@@ -26,7 +28,18 @@ def _json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False).encode()
 
 
-def build_audit(data: ExportData) -> bytes:
+def _audit_field(row: ExtractedField) -> dict[str, Any]:
+    field = ExtractedFieldRead.model_validate(row).model_dump(mode="json", exclude={"details"})
+    # The compatibility columns can be rounded or empty. Audit the same strings that fed
+    # calculations and the correction log, retaining older records when exact text is absent.
+    if row.value_decimal_exact is not None:
+        field["value_decimal"] = row.value_decimal_exact
+    if row.original_value_exact is not None:
+        field["original_value"] = row.original_value_exact
+    return field
+
+
+def build_audit(data: ExportData, release: Mapping[str, Any] | None = None) -> bytes:
     # Public read schemas keep internal keys and source files out of the package.
     run = RunRead.model_validate(data.run).model_dump(mode="json")
     workflow = run["manifest"] or {}
@@ -36,10 +49,7 @@ def build_audit(data: ExportData) -> bytes:
         versions.setdefault(test.rule_id, set()).add(test.rule_version)
     lineage = {
         "run_id": run["id"],
-        "fields": [
-            ExtractedFieldRead.model_validate(f).model_dump(mode="json", exclude={"details"})
-            for f in data.fields
-        ],
+        "fields": [_audit_field(f) for f in data.fields],
         "exceptions": [
             ExceptionRead.model_validate(e).model_dump(mode="json") for e in data.exceptions
         ],
@@ -56,6 +66,8 @@ def build_audit(data: ExportData) -> bytes:
         "lineage.json": _json(lineage),
         "review-events.json": _json(events),
     }
+    if release is not None:
+        outputs["release.json"] = _json(dict(release))
     manifest = {
         "format": "auris.audit/1",
         "run_id": run["id"],
@@ -63,7 +75,10 @@ def build_audit(data: ExportData) -> bytes:
         "created_at": run["created_at"],
         "finished_at": run["finished_at"],
         "generated_at": data.generated_at.isoformat(),
-        "draft": True,
+        # A released package records its maker-checker sign-off in release.json. The report
+        # layouts themselves remain drafts until compared with the approved templates.
+        "draft": release is None,
+        "released": release is not None,
         "synthetic": data.synthetic,
         "labels": data.labels,
         "versions": {

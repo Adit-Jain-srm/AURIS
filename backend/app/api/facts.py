@@ -23,6 +23,7 @@ from app.models import (
     Severity,
     ValidationStatus,
 )
+from app.review.facts import active_canonical, superseded_ids
 from app.schemas import (
     CoverageRead,
     EvidenceRead,
@@ -88,12 +89,16 @@ def run_fields(
     group: str | None = None,
     status: ValidationStatus | None = None,
     document_id: uuid.UUID | None = None,
+    include_superseded: bool = False,
     limit: int = Query(default=2000, ge=1, le=10000),
 ) -> list[ExtractedField]:
     _require_run(db, run_id)
     query = select(ExtractedField).where(
         ExtractedField.run_id == run_id, ExtractedField.role == role
     )
+    if role == FieldRole.CANONICAL and not include_superseded:
+        # A reviewer correction supersedes a fact; by default list only the current ones.
+        query = query.where(ExtractedField.id.not_in(superseded_ids(run_id)))
     if key:
         query = query.where(ExtractedField.field_key == key)
     if group:
@@ -132,11 +137,7 @@ def run_exceptions(
 def run_coverage(run_id: uuid.UUID, db: DbSession) -> CoverageRead:
     _require_run(db, run_id)
     found_keys = set(
-        db.scalars(
-            select(ExtractedField.field_key)
-            .where(ExtractedField.run_id == run_id, ExtractedField.role == FieldRole.CANONICAL)
-            .distinct()
-        )
+        db.scalars(select(ExtractedField.field_key).where(active_canonical(run_id)).distinct())
     )
     mandatory = [s for s in all_specs() if s.mandatory]
     groups: dict[str, list[int]] = defaultdict(lambda: [0, 0])
@@ -156,8 +157,7 @@ def run_coverage(run_id: uuid.UUID, db: DbSession) -> CoverageRead:
             select(func.count())
             .select_from(ExtractedField)
             .where(
-                ExtractedField.run_id == run_id,
-                ExtractedField.role == FieldRole.CANONICAL,
+                active_canonical(run_id),
                 ExtractedField.validation_status == ValidationStatus.NEEDS_REVIEW,
             )
         )

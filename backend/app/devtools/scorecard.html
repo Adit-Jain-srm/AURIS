@@ -117,7 +117,7 @@ for (const [key, value] of Object.entries(data.computed)) {
 if (data.spreadsheet_checks) {
   add(byId('sheet'),'a','Open recalculated copy').href = 'recalculated/ipo-working.xlsx'
 } else byId('sheet').textContent = 'Spreadsheet recalculation was skipped.'
-byId('limits').textContent = 'Policy evaluations: ' + data.policy_evaluations + '. No approval. Informational exceptions: ' + data.exception_kinds.join(', ').replaceAll('_',' ') + '.'
+byId('limits').textContent = 'All ' + data.policy_evaluations + ' rules require manual review. No approval. Informational exceptions include ' + data.informational.join(', ').replaceAll('_',' ') + '.'
 for (const [key, reason] of Object.entries(data.blocked)) {
   const row = add(byId('blocked'),'details')
   const title = add(row,'summary')
