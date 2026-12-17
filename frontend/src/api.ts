@@ -305,7 +305,24 @@ export interface FieldDetail {
   evidence: EvidenceRead[];
 }
 
+export interface MetricRead {
+  id: string;
+  metric_key: string;
+  status: "computed" | "blocked" | "stale";
+  freshness_status: "fresh" | "stale" | null;
+  exact_value: string | null;
+  value: string | null;
+  unit: string | null;
+  blocked_reason: string | null;
+  validation_issues: { detail?: string | null }[];
+  warnings: string[];
+  formula: string;
+  revision: number | null;
+}
+
 export const factsApi = {
+  metrics: (id: string) => request<MetricRead[]>(`/runs/${id}/metrics`),
+  calculate: (id: string) => request<MetricRead[]>(`/runs/${id}/calculations`, { method: "POST" }),
   catalog: () => request<FieldSpecInfo[]>("/catalog/fields"),
   run: (id: string) => request<RunRead>(`/runs/${id}`),
   fields: (runId: string) => request<FieldRow[]>(`/runs/${runId}/fields?role=canonical&limit=5000`),
