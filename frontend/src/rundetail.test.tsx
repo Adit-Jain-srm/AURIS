@@ -112,7 +112,7 @@ function route(table: Record<string, unknown>) {
   );
 }
 
-function show() {
+function show(overrides: Record<string, unknown> = {}) {
   route({
     [`/api/runs/${run.id}`]: run,
     [`/api/runs/${run.id}/fields`]: fields,
@@ -121,6 +121,7 @@ function show() {
     "/api/catalog/fields": specs,
     "/api/documents": [],
     "/api/fields/f1": detail,
+    ...overrides,
   });
   return render(
     <MemoryRouter initialEntries={[`/runs/${run.id}`]}>
@@ -134,6 +135,55 @@ function show() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("RunDetail", () => {
+  it("runs calculations on request, keeps exact decimals and explains blocked results", async () => {
+    const base = `/api/runs/${run.id}`;
+    const metric = {
+      id: "m1", metric_key: "financial.pat_growth", formula: "financial.pat_growth.v1",
+      status: "computed", value: "1", exact_value: "1.0000000000000001", unit: "percent",
+      warnings: [], validation_issues: [], revision: 1,
+    };
+    show({
+      [`${base}/metrics`]: [],
+      [`${base}/calculations`]: [
+        metric,
+        { ...metric, id: "m2", metric_key: "financial.revenue_growth", status: "blocked",
+          exact_value: "989", validation_issues: [{ detail: "Choose comparison periods." }] },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Calculations" }));
+    const button = await screen.findByRole("button", { name: "Calculate metrics" });
+    expect(fetch).not.toHaveBeenCalledWith(`${base}/calculations`, expect.anything());
+    await user.click(button);
+    expect(fetch).toHaveBeenCalledWith(`${base}/calculations`, { method: "POST" });
+    expect(await screen.findByText("1.0000000000000001%")).toBeInTheDocument();
+    expect(screen.getByText("Choose comparison periods.")).toBeInTheDocument();
+    expect(screen.queryByText(/989/)).not.toBeInTheDocument();
+  });
+
+  it("withholds stale values and keeps saved results if recalculation fails", async () => {
+    const metric = {
+      id: "m1", metric_key: "financial.pat_growth", formula: "financial.pat_growth.v1",
+      status: "computed", exact_value: "0", unit: "percent", warnings: [], validation_issues: [],
+    };
+    show({ [`/api/runs/${run.id}/metrics`]: [
+      { ...metric, id: "old", status: "stale", exact_value: "777" }, metric,
+    ] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Calculations" }));
+    expect(await screen.findByText("0%")).toBeInTheDocument();
+    expect(screen.queryByText(/777/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Recalculate metrics" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByText("0%")).toBeInTheDocument();
+  });
+
+  it("hides the calculations tab on failed runs", async () => {
+    show({ [`/api/runs/${run.id}`]: { ...run, status: "failed" } });
+    await screen.findByRole("tab", { name: "Facts" });
+    expect(screen.queryByRole("tab", { name: "Calculations" })).not.toBeInTheDocument();
+  });
+
   it("summarises the run and says that nothing here is an approval", async () => {
     show();
     expect(await screen.findByText("472")).toBeInTheDocument(); // facts
@@ -144,6 +194,12 @@ describe("RunDetail", () => {
   it("lists facts with readable values, periods and status", async () => {
     show();
     expect(await screen.findByText("₹ 12.34 crore")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Exceptions and compliance/ })).toHaveAttribute(
+      "href", "/api/runs/11111111-2222-3333-4444-555555555555/exports/exceptions-compliance.xlsx",
+    );
+    expect(screen.getByRole("link", { name: /Audit package/ })).toHaveAttribute(
+      "href", "/api/runs/11111111-2222-3333-4444-555555555555/exports/audit.zip",
+    );
     expect(screen.getByText("FY2026")).toBeInTheDocument();
     expect(screen.getByText("BBB+")).toBeInTheDocument();
     expect(screen.getAllByText("Agreed")).toHaveLength(2);

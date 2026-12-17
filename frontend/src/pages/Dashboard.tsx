@@ -95,7 +95,8 @@ export default function Dashboard() {
           <li className="done">Detect scanned pages and read them with OCR, with image crops as proof</li>
           <li className="done">Extract structured fields with their source page, and flag conflicts, gaps and stale values</li>
           <li className="done">Draft IPO Working and IC Note exports (layout not yet checked against the approved templates)</li>
-          <li className="todo">Calculate metrics in exact decimals (Sprint 1 analytics)</li>
+          <li className="done">Calculate metrics and inspect blocked results on a completed run</li>
+          <li className="done">Export exceptions, compliance checks and a draft audit package</li>
           <li className="todo">Check the seven policy rules (Sprint 1 analytics)</li>
           <li className="todo">Review exceptions and approve (Sprint 2)</li>
         </ul>

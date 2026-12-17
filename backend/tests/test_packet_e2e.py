@@ -8,14 +8,19 @@ whole path works; it is NOT a measure of accuracy on documents the extractors ha
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterator
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from app.config import Settings
 from app.devtools import packet
+from app.devtools.mvp import verify_excel, verify_run
 from app.extraction.evaluate import format_report, score
 from app.ingestion.ocr import load_ocr_engine
 from tests.conftest import _client
@@ -55,14 +60,14 @@ def test_committed_packet_matches_its_generator() -> None:
     """The fixtures in the repository are exactly what the generator makes (no hand edits)."""
     for item in packet.DOCUMENTS:
         assert (FIXTURES / "documents" / item.filename).read_bytes() == item.build(), item.filename
-    import json
-
     committed = json.loads((FIXTURES / "labels" / "gold_packet.json").read_text())
     assert committed == packet.gold_key()
     assert len(committed["facts"]) >= 30  # the development answer key covers 30+ facts
 
 
-def test_the_whole_packet_extracts_with_every_fact_cited(ocr_client: TestClient) -> None:
+def test_the_whole_packet_extracts_with_every_fact_cited(
+    ocr_client: TestClient, tmp_path: Path
+) -> None:
     ids = [
         _upload(ocr_client, d.filename, d.build(), d.content_type, d.doc_type)
         for d in packet.DOCUMENTS
@@ -98,6 +103,44 @@ def test_the_whole_packet_extracts_with_every_fact_cited(ocr_client: TestClient)
     # Policy clauses are read as drafts, never as approved rules.
     policy = [f for f in fields if f["field_key"].startswith("policy.")]
     assert policy and all(f["validation_status"] == "needs_review" for f in policy)
+
+    names = {key: doc.filename for key, doc in zip(ids, packet.DOCUMENTS, strict=True)}
+    hashes = {doc.filename: hashlib.sha256(doc.build()).hexdigest() for doc in packet.DOCUMENTS}
+    target = verify_run(ocr_client, tmp_path, run["id"], names, hashes)
+    summary = json.loads((target / "scorecard.json").read_bytes())
+    assert summary["exact_selected_sources"] == 75
+    assert {r["field"] for r in summary["citations"] if r["source"] == "supporting"} == {
+        "issue.price_band_low",
+        "issue.price_band_high",
+        "issue.lot_size",
+    }
+    assert summary["pdf_crops"] == 74
+    assert summary["market_retrieval_times"] == {"nse_parameters.pdf": None}
+    assert all("unit" in r and "confidence" in r for r in summary["citations"])
+    assert all(
+        r["validation_status"] == "needs_review"
+        for r in summary["citations"]
+        if r["field"].startswith("policy.")
+    )
+    assert len(summary["blocked"]) == 8
+    assert summary["spreadsheet_checks"] is None
+    assert summary["approved"] is False and summary["policy_evaluations"] == 0
+    with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
+        assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
+        assert len(summary["metric_inputs"]) == 7
+        for inputs in summary["metric_inputs"].values():
+            for fid in inputs:
+                assert summary["input_sources"][fid]["crop"] in bundle.namelist()
+        assert b"<!--DATA-->" not in bundle.read("index.html")
+        assert bundle.read("audit.zip") == (target / "audit.zip").read_bytes()
+    path = target / "ipo-working.xlsx"
+    workbook = load_workbook(path)
+    checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
+    assert len(checks) == len(summary["computed"]) == 7
+    for row in checks:
+        assert "Facts!N" in row[2].value and row[3].data_type == "f"
+    with pytest.raises(ValueError, match="spreadsheet check"):
+        verify_excel(path)  # An uncalculated workbook cannot count as reconciled.
 
 
 def test_conflicts_and_superseded_versions_are_raised_not_resolved(ocr_client: TestClient) -> None:

@@ -70,6 +70,7 @@ class Result:
     page_expected: int | None
     page_actual: int | None
     mandatory: bool
+    field_id: str | None = None
 
     @property
     def page_ok(self) -> bool | None:
@@ -151,6 +152,7 @@ def score(gold: dict[str, Any], canonical_fields: list[dict[str, Any]]) -> Repor
                 item["field"], item.get("period"), item.get("entity"), expected,
                 _shown(chosen) if chosen else None, outcome, item.get("page"),
                 chosen.get("page_number") if chosen else None, bool(item.get("mandatory", False)),
+                chosen.get("id") if chosen else None,
             )
         )  # fmt: skip
     return report

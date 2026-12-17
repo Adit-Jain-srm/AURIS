@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.calculations.anchor import ANCHOR_INPUTS, calculate_anchor
 from app.calculations.contracts import (
     ENGINE_VERSION,
     BlockingReason,
@@ -281,6 +282,10 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
             "valuation.pe_cap_diluted.v1",
         )
     )
+    anchor_rows = [row for key in ANCHOR_INPUTS for row in by_key.get(key, [])]
+    for result in calculate_anchor([adapted[row.id][0] for row in anchor_rows]):
+        issues = [issue for source in result.inputs if (issue := adapted[source.field_id][1])]
+        results.append(_with_adapter_issues(result, issues))
     return tuple(results)
 
 

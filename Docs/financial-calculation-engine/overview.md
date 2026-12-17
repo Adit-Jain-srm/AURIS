@@ -21,6 +21,7 @@ The engine converts eligible canonical extracted facts into deterministic financ
 | `app/calculations/validation.py` | Shared validation and structured issues |
 | `growth.py`, `margins.py`, `ratios.py`, `share_capital.py` | Existing deterministic formulas |
 | `valuation.py` | Diluted FY2026 EPS P/E at band floor/cap |
+| `anchor.py` | Reconcile investor-level shares and the letter total before recording allocation and concentration |
 | `service.py` | Run-scoped deterministic selection and orchestration |
 | `persistence.py` | Exact serialization, fingerprints, idempotency, revisions |
 | `api/metrics.py` | Run-scoped execute/retrieve endpoints |
@@ -28,7 +29,7 @@ The engine converts eligible canonical extracted facts into deterministic financ
 
 ## Supported calculations
 
-Revenue growth, PAT growth, EBITDA margin, PAT margin, ROE, debt-to-equity, post-issue shares, [free float and proposed bank holding](formula-catalogue.md#holding-inputs), post-issue market-cap floor/cap, and diluted-EPS P/E floor/cap. Basic and diluted reported EPS remain extracted facts; basic EPS is not substituted into valuation.
+Revenue growth, PAT growth, EBITDA margin, PAT margin, ROE, debt-to-equity, post-issue shares, [free float and proposed bank holding](formula-catalogue.md#holding-inputs), post-issue market-cap floor/cap, diluted-EPS P/E floor/cap and [anchor allocation and concentration](formula-catalogue.md#anchor-inputs). Basic and diluted reported EPS remain extracted facts. Valuation uses diluted EPS only.
 
 ## Setup and execution
 

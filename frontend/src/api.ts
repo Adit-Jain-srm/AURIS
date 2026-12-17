@@ -207,11 +207,12 @@ export const api = {
   exportUrl: (runId: string, kind: ExportKind) => `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
 };
 
-/** Exports a completed run can produce today (Sprint 0 draft templates). */
-export type ExportKind = "ipo-working" | "ic-note";
+export type ExportKind = "ipo-working" | "ic-note" | "exceptions-compliance" | "audit";
 const EXPORT_FILES: Record<ExportKind, string> = {
   "ipo-working": "ipo-working.xlsx",
   "ic-note": "ic-note.docx",
+  "exceptions-compliance": "exceptions-compliance.xlsx",
+  audit: "audit.zip",
 };
 
 // ------------------------------------------------------------------ extracted facts (Decimal values arrive as strings)
@@ -304,7 +305,24 @@ export interface FieldDetail {
   evidence: EvidenceRead[];
 }
 
+export interface MetricRead {
+  id: string;
+  metric_key: string;
+  status: "computed" | "blocked" | "stale";
+  freshness_status: "fresh" | "stale" | null;
+  exact_value: string | null;
+  value: string | null;
+  unit: string | null;
+  blocked_reason: string | null;
+  validation_issues: { detail?: string | null }[];
+  warnings: string[];
+  formula: string;
+  revision: number | null;
+}
+
 export const factsApi = {
+  metrics: (id: string) => request<MetricRead[]>(`/runs/${id}/metrics`),
+  calculate: (id: string) => request<MetricRead[]>(`/runs/${id}/calculations`, { method: "POST" }),
   catalog: () => request<FieldSpecInfo[]>("/catalog/fields"),
   run: (id: string) => request<RunRead>(`/runs/${id}`),
   fields: (runId: string) => request<FieldRow[]>(`/runs/${runId}/fields?role=canonical&limit=5000`),

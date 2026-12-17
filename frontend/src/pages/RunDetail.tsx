@@ -4,8 +4,10 @@ import { api, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } f
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
 import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
 import { useLoad } from "../hooks";
+import Calculations from "./Calculations";
 
-type Tab = "facts" | "exceptions" | "coverage";
+const tabs = { facts: "Facts", exceptions: "Exceptions", coverage: "Coverage", calculations: "Calculations" };
+type Tab = keyof typeof tabs;
 
 function sourceLink(f: Pick<FieldRow, "document_id" | "page_number" | "evidence_id">): string | null {
   if (!f.document_id || !f.page_number) return null;
@@ -298,8 +300,9 @@ export default function RunDetail() {
   const specs = useMemo(() => new Map((catalog.data ?? []).map((s) => [s.key, s])), [catalog.data]);
 
   if (run.error) return <ErrorNote message={run.error} onRetry={run.reload} />;
-  if (!run.data) return <Loading what="run" />;
+  if (!run.data || run.data.id !== runId) return <Loading what="run" />;
   const r = run.data;
+  const activeTab = tab === "calculations" && r.status !== "completed" ? "facts" : tab;
   const open = coverage.data?.open_exceptions ?? {};
   const blocking = (open["blocking"] ?? 0) + (open["critical"] ?? 0);
 
@@ -320,6 +323,12 @@ export default function RunDetail() {
                 </a>
                 <a className="btn btn-small" href={api.exportUrl(r.id, "ic-note")} download>
                   Draft IC Note (DOCX)
+                </a>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "exceptions-compliance")} download>
+                  Exceptions and compliance (XLSX)
+                </a>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "audit")} download>
+                  Audit package (ZIP)
                 </a>
               </>
             )}
@@ -344,15 +353,19 @@ export default function RunDetail() {
             </div>
           )}
           <div className="tabs" role="tablist">
-            {(["facts", "exceptions", "coverage"] as const).map((t) => (
-              <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-                {t === "facts" ? "Facts" : t === "exceptions" ? "Exceptions" : "Coverage"}
-              </button>
-            ))}
+            {(Object.keys(tabs) as Tab[]).map((t) => {
+              if (t === "calculations" && r.status !== "completed") return null;
+              return (
+                <button key={t} role="tab" aria-selected={activeTab === t} className={activeTab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
+                  {tabs[t]}
+                </button>
+              );
+            })}
           </div>
-          {tab === "facts" && <Facts runId={r.id} specs={specs} />}
-          {tab === "exceptions" && <Exceptions runId={r.id} />}
-          {tab === "coverage" && <CoverageTab runId={r.id} />}
+          {activeTab === "facts" && <Facts runId={r.id} specs={specs} />}
+          {activeTab === "exceptions" && <Exceptions runId={r.id} />}
+          {activeTab === "coverage" && <CoverageTab runId={r.id} />}
+          {activeTab === "calculations" && <Calculations key={r.id} runId={r.id} />}
         </>
       )}
     </>

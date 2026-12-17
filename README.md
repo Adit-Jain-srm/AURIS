@@ -19,20 +19,43 @@ investment decision. The sprint plan lives in
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
-- The run API returns 13 financial metrics with exact result snapshots, including diluted P/E, free float and the bank’s proposed post-issue holding. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
+- The run API returns 15 financial metrics with exact result snapshots, including diluted P/E, free float, the bank’s proposed post-issue holding, total anchor allocation and largest investor share. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
 - **Vision-LLM fallback** for hard tables and low-confidence readings, **off by default** and gated (see below). Its readings are always *needs review*.
-- **Draft exports**: an IPO Working workbook (XLSX) and an IC Note (DOCX) from a completed run, every value with its page and evidence ID, labelled DRAFT (and SYNTHETIC when any input was). Policy rules are listed as NOT EVALUATED.
-- Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with the two downloads.
+- **Draft exports** include the IPO Working, IC Note, exceptions and compliance workbook, and an audit ZIP with source references, recorded review events and output checksums.
+- Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with four downloads.
 - Object storage on local disk or any S3-compatible store (tested against SeaweedFS in CI and Docker Compose).
 - Database schema (via migrations) for the full data model, including an append-only audit table.
 - Contracts: scope, records, API routes, evidence IDs, state transitions, fixture formats and the policy rules' open definitions, in [`Docs/contracts/`](Docs/contracts).
 
-**Not built yet**: policy evaluation, review/approval workflow, and exception/audit exports. Draft IPO Working and IC Note exports are available; calculated metrics are available through the run-scoped calculation API. Policy rules remain unresolved. See the field catalogue and policy-rules documentation.
+Open a completed run and choose **Calculations → Calculate metrics** before downloading reports.
+This saves the results through `POST /api/runs/{id}/calculations`. Inspect blocked calculations
+in the same tab. If multiple periods, entities or accounting bases fit a metric, the engine
+leaves it blocked until a selection is available. Policy evaluation and review approvals are
+still pending. See the [open policy definitions](Docs/contracts/policy-rules.md) and
+[field catalogue](backend/app/extraction/FIELD_CATALOGUE.md).
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
+
+## Synthetic UC2 rehearsal
+
+From `backend/` with a Python 3.11+ virtual environment active and Docker running, run
+
+```sh
+python -m pip install -e ".[dev,ocr-lite]"
+docker build -t auris-calc-check:local -f LibreOffice.Dockerfile app/devtools
+python -m app.devtools.mvp --recalculate
+```
+
+Open the printed `index.html` locally or unpack the generated `AURIS-UC2-SYNTHETIC-*.zip`
+before opening it. Expand a computed figure to see its inputs. Filter the scored facts to
+inspect scanned crops or supporting sources. All reports stay in `backend/var/demo/`.
+The command uses a disposable SQLite database and the seven committed synthetic files.
+Omit the Docker build and `--recalculate` to skip the independent spreadsheet check.
+See the [MVP audit and rehearsal guide](Docs/mvp-readiness.md) for measured coverage and
+remaining release blockers.
 
 ## Quick start (Docker)
 
@@ -108,7 +131,7 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
                                     ├─ ingestion/   fingerprint, classify, PyMuPDF, OpenCV, OCR, evidence
                                     ├─ extraction/  workers, contract, verification, reconciliation, vision fallback, catalogue
                                     ├─ workflow/    LangGraph graph (fan-out per document) + PostgreSQL checkpointer
-                                    ├─ exports/     draft IPO Working (XLSX) and IC Note (DOCX)
+                                    ├─ exports/     draft workbooks, IC Note and audit ZIP
                                     ├─ models.py    canonical records (documents, evidence, runs, fields, …)
                                     └─ storage.py   originals, page images, evidence crops
                                   PostgreSQL (data + checkpoints)    local disk or S3-compatible store (SeaweedFS in Compose)
@@ -120,7 +143,7 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
 - **Money is `Decimal`**, never float. Newly extracted calculation values are retained as exact Decimal strings; `NUMERIC(38,10)` is a compatibility projection and is not treated as exact when precision exceeds its capacity.
 - **Audit events are append-only**: updating or deleting a `review_events` row raises an error.
 
-Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx and /api/runs/{id}/exports/ic-note.docx), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
+Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx, /api/runs/{id}/exports/ic-note.docx, /api/runs/{id}/exports/exceptions-compliance.xlsx and /api/runs/{id}/exports/audit.zip), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
 
 ## Extraction layer (`backend/app/extraction/`)
 
@@ -161,7 +184,16 @@ The Anthropic provider is tested with a fake client only. It has not been run ag
 
 ## Draft exports (`backend/app/exports/`)
 
-`GET /api/runs/{id}/exports/ipo-working.xlsx` and `…/ic-note.docx` (also on the run page and *Reports*). Code fills every cell from the run's canonical facts, with the source file, page and evidence ID; there is no AI-written narrative. Both files are labelled **DRAFT**, and **SYNTHETIC** when any input was. Calculated metrics are not yet included in these exports; the seven policy rules are listed as **NOT EVALUATED**, and the recommendation fields are left blank for a person. The sheet and section layout is a proposed mapping that has not been checked against an approved sample template.
+Choose a completed run on *Reports* or open its run page. Download the IPO Working (XLSX),
+IC Note (DOCX), exceptions and compliance workbook (XLSX), or all three together in the
+[audit package](Docs/contracts/data-contracts.md#draft-report-contract). The ZIP includes
+source hashes, field lineage, recorded reviewer changes and a checksum for each bundled file.
+Handle it at the confidentiality level of its inputs.
+
+All reports are **DRAFT** and carry **SYNTHETIC** when any input was synthetic.
+Stored calculations and policy outcomes appear when available. Missing checks read
+**NOT EVALUATED**. Recommendation and sign-off fields stay blank for human review.
+The layout still needs comparison with approved sample templates.
 
 ## OCR
 

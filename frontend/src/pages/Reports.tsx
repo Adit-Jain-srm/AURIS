@@ -8,32 +8,36 @@ import { useLoad } from "../hooks";
 interface Deliverable {
   name: string;
   contents: string;
-  kind?: ExportKind;
-  when?: string;
+  kind: ExportKind;
+  format: string;
 }
 
 const DELIVERABLES: Deliverable[] = [
   {
     name: "IPO Working (XLSX)",
     kind: "ipo-working",
+    format: "XLSX",
     contents:
-      "Summary, every extracted fact with its page and evidence ID, the financials by period, the policy rules (not yet evaluated) and the open exceptions. Ratios and valuation come with the financial engine (Sprint 1, not built yet).",
+      "Review the issue summary, cited facts, financials by period, policy checks and exceptions across five sheets.",
   },
   {
     name: "Draft IC Note (DOCX)",
     kind: "ic-note",
+    format: "DOCX",
     contents:
-      "Issuer, issue, financials, anchor, rating and market sections built only from extracted facts with their sources, plus the policy table and blank recommendation fields. No AI-written narrative.",
+      "Read the cited appraisal and recorded policy outcomes. The recommendation and sign-off fields are left for the reviewer.",
   },
   {
-    name: "Exception and compliance reports",
-    contents: "Missing, conflicting, stale or low-confidence fields, and the outcome of every policy rule.",
-    when: "Sprint 2",
+    name: "Exceptions and compliance",
+    kind: "exceptions-compliance",
+    format: "XLSX",
+    contents: "Filter exceptions by severity and status. Inspect blocked calculations, policy checks and the reasons reviewers recorded.",
   },
   {
     name: "Audit package",
-    contents: "Source hashes, page lineage, reviewer changes, approvals and the run manifest.",
-    when: "Sprint 2",
+    kind: "audit",
+    format: "ZIP",
+    contents: "Download all three drafts together with source hashes, field and page references, review history and a manifest of file checksums.",
   },
 ];
 
@@ -51,13 +55,11 @@ export default function Reports() {
     <>
       <PageHeader
         title="Reports"
-        subtitle="Draft exports built from a completed run's extracted facts. Code fills every cell; nothing is written by a model."
+        subtitle="Select a completed run to download its drafts or inspect the evidence behind them."
       />
       <div className="note note-neutral" role="status">
-        Every export is labelled <strong>DRAFT</strong> and stays so until an authorised approver signs off. Runs on
-        synthetic documents are labelled <strong>SYNTHETIC</strong>, and are not Tonbo results. The layout is a proposed
-        mapping that has not yet been checked against an approved sample template. Policy rules
-        are listed but <strong>not evaluated</strong> yet.
+        All exports are <strong>DRAFT</strong> and require human review. A <strong>SYNTHETIC</strong> label means
+        the run includes test data. Policy checks without a recorded result show <strong>not evaluated</strong>.
       </div>
 
       {runs.error && <ErrorNote message={runs.error} onRetry={runs.reload} />}
@@ -80,20 +82,20 @@ export default function Reports() {
         </label>
       )}
 
-      <div className="cards">
+      <div className="cards report-cards">
         {DELIVERABLES.map((item) => (
           <article className="card" key={item.name}>
             <div className="row-between">
               <h3>{item.name}</h3>
-              {item.kind ? <Badge tone="info">Draft template</Badge> : <Badge tone="neutral">Planned · {item.when}</Badge>}
+              <Badge tone="info">{item.format}</Badge>
             </div>
             <p className="muted">{item.contents}</p>
-            {item.kind && run ? (
-              <a className="btn btn-primary" href={api.exportUrl(run.id, item.kind)} download>
+            {run ? (
+              <a className="btn btn-primary" href={api.exportUrl(run.id, item.kind)} download aria-label={`Download ${item.name}`}>
                 Download
               </a>
             ) : (
-              <button className="btn" disabled title={item.kind ? "Needs a completed run" : "Not built yet"}>
+              <button className="btn" disabled title="Needs a completed run">
                 Download
               </button>
             )}
