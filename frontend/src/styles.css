@@ -677,3 +677,9 @@ textarea { font: inherit; padding: 0.5rem; border: 1px solid var(--line); border
 .lineage-col h4 { margin: 0 0 0.4rem; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
 .lineage-node { border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem 0.5rem; margin-bottom: 0.4rem; background: var(--panel); font-size: 0.85rem; overflow-wrap: anywhere; }
 .lineage-node.active { border-color: var(--brand); box-shadow: inset 3px 0 0 var(--brand); }
+
+/* review layout: never let a panel run past its container */
+.review-layout > * { min-width: 0; }
+.review-compare, .review-form { min-width: 0; max-width: 100%; }
+.review-form input, .review-form select, .review-form textarea { max-width: 100%; box-sizing: border-box; }
+@media (max-width: 1200px) { .review-layout { grid-template-columns: 1fr; } .queue { max-height: 22rem; } }
