@@ -126,13 +126,15 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
         for r in summary["citations"]
         if r["field"].startswith("policy.")
     )
-    assert len(summary["blocked"]) == 8
+    assert (
+        len(summary["blocked"]) == 4
+    )  # EBITDA margin, ROE (needs an explicit year start) and the two holding metrics
     assert summary["spreadsheet_checks"] is None
     # Every rule is evaluated, conservatively: manual review, never a pass.
     assert summary["approved"] is False and summary["policy_evaluations"] == 7
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
         assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
-        assert len(summary["metric_inputs"]) == 7
+        assert len(summary["metric_inputs"]) == 11  # one per computed metric
         for inputs in summary["metric_inputs"].values():
             for fid in inputs:
                 assert summary["input_sources"][fid]["crop"] in bundle.namelist()
@@ -141,7 +143,9 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     path = target / "ipo-working.xlsx"
     workbook = load_workbook(path)
     checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
-    assert len(checks) == len(summary["computed"]) == 7
+    # Seven metrics have an independent Excel check. The period-dependent metrics (growth,
+    # PAT margin, debt/equity) are computed and listed, but show "No Excel check" for now.
+    assert len(checks) == 7 and len(summary["computed"]) == 11
     for row in checks:
         assert "Facts!N" in row[2].value and row[3].data_type == "f"
     with pytest.raises(ValueError, match="spreadsheet check"):

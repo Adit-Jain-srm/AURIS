@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import DbSession
-from app.calculations.service import refresh_run_metrics
+from app.calculations.service import PeriodChoice, refresh_run_metrics
 from app.models import Metric, Run
 from app.schemas import MetricRead
 
@@ -17,11 +17,16 @@ router = APIRouter(prefix="/api/runs/{run_id}", tags=["metrics"])
 
 
 @router.post("/calculations", response_model=list[MetricRead])
-def calculate_run_metrics(run_id: uuid.UUID, db: DbSession) -> list[Metric]:
+def calculate_run_metrics(
+    run_id: uuid.UUID,
+    db: DbSession,
+    current_period: str | None = None,
+    prior_period: str | None = None,
+) -> list[Metric]:
     if db.get(Run, run_id) is None:
         raise HTTPException(status_code=404, detail="run not found")
     try:
-        rows = refresh_run_metrics(db, run_id)
+        rows = refresh_run_metrics(db, run_id, PeriodChoice(current_period, prior_period))
         db.commit()
         return list(rows)
     except (SQLAlchemyError, RuntimeError) as exc:
