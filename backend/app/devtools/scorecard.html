@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<title>AURIS · Synthetic UC2 evidence review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6f3;color:#172f36;font:16px/1.5 system-ui,sans-serif}
+header{background:#10323c;color:#fff;padding:28px 0 36px}
+main,.wrap{width:min(1100px,92%);margin:auto}
+h1,h2,p{margin:0}h1{font-size:clamp(1.8rem,4vw,2.6rem);margin:19px 0 4px}
+h2{font-size:1.25rem;margin-bottom:10px}
+header p{color:#d2e2e4}.brand{letter-spacing:.14em;font-weight:800}
+.tag{float:right;color:#ffd99f;font-weight:650}
+nav,.filters{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+a{font-weight:600;color:#145d5c;text-underline-offset:4px}
+nav a{padding:8px 13px;border-radius:6px;background:white;color:#144f51;text-decoration:none}
+nav a:hover,summary:hover{background:#e1f0ef}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+section,.stats div{background:white;padding:20px;border:1px solid #d4dedf;border-radius:10px}
+.stats b{display:block;font-size:1.85rem;letter-spacing:-.03em;color:#11645e}
+section,.stats{margin-top:20px}section p,small,footer{color:#45626a}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid section{min-width:0} .pending{border-top:4px solid #c18439}
+.line,summary{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
+.line{padding:8px 0;border-top:1px solid #e2ebec;font-size:.93rem}
+.line b,summary b{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}
+input,select{font:inherit;padding:10px 12px;border-radius:6px;border:1px solid #839899;min-width:0}
+input{flex:auto}summary{cursor:pointer;padding:13px 6px}summary span:before{content:'+  ';color:#11645e}
+details[open] summary span:before{content:'−  '}details{border-top:1px solid #d4dedf;overflow-wrap:anywhere}
+details div{padding:8px 18px 22px;background:#f5f8f8}summary b{max-width:48%}
+details p{margin:7px 0}img{display:block;max-width:100%;margin:14px 0}
+#metrics summary{font-size:.93rem;padding:8px 0}
+#metrics a{display:block;font-weight:500;margin:10px 0}
+footer{margin:24px 0 48px;overflow-wrap:anywhere}
+@media(max-width:760px){.grid{display:block}.stats{grid-template-columns:1fr 1fr}.stats div,section{padding:12px}
+summary{display:block}summary b{display:block;text-align:left;max-width:none}.line b{max-width:46%}}
+</style>
+<header><div class="wrap"><span class="brand">AURIS</span><span class="tag">SYNTHETIC · DRAFT</span>
+<h1>Example Optics Limited</h1>
+<p>UC2 rehearsal with seven synthetic documents. The answer key covers a subset of extracted facts. No investment decision has been made.</p>
+<nav aria-label="Draft downloads"><a href="ipo-working.xlsx">IPO Working</a><a href="ic-note.docx">IC Note</a><a href="exceptions-compliance.xlsx">Exceptions &amp; compliance</a><a href="audit.zip">Audit ZIP</a></nav>
+</div></header>
+<main>
+<noscript>Enable JavaScript to inspect this local scorecard or open scorecard.json.</noscript>
+<div class="stats" id="stats"></div>
+<div class="grid">
+<section><h2>Computed values</h2><div id="metrics"></div><p id="sheet"></p></section>
+<section class="pending"><h2>Pending review</h2><p id="limits"></p><div id="blocked"></div></section>
+</div>
+<section><h2>Source evidence</h2><p id="coverage"></p>
+<div class="filters"><input type="search" id="query" aria-label="Search evidence" placeholder="Find a field, investor or source file">
+<select id="filter" aria-label="Limit visible facts"><option value="">All scored facts</option>
+<option value="mandatory">Mandatory subset</option><option value="ocr">Scanned pages</option>
+<option value="supporting">Supporting sources</option></select></div>
+<p id="count" role="status"></p><div id="evidence"></div></section>
+<footer><a href="scorecard.json">View raw scorecard</a> · <span id="run"></span></footer>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+const byId = id => document.getElementById(id)
+const data = JSON.parse(byId('data').textContent)
+function add(parent, tag, text) {
+  const el = document.createElement(tag)
+  if (text != null) el.textContent = text
+  parent.append(el)
+  return el
+}
+function stat(number, label) {
+  const box = add(byId('stats'), 'div')
+  add(box, 'b', number)
+  add(box, 'span', label)
+}
+const total = data.facts.total
+stat(data.facts.correct + ' / ' + total, 'Answer key matches')
+stat(data.mandatory_subset.correct + ' / ' + data.mandatory_subset.total, 'Mandatory subset')
+stat(data.exact_selected_sources + ' / ' + total, 'Direct file & page matches')
+stat(data.spreadsheet_checks ? Object.keys(data.spreadsheet_checks).length + ' / ' + Object.keys(data.computed).length : 'Skipped', 'LibreOffice checks')
+const labels = {
+  'anchor.allocation_crore':['Anchor allocation','₹ crore'],
+  'anchor.largest_allocation_pct':['Largest anchor investor','%'],
+  'capital.post_issue_shares':['Post-issue shares','shares'],
+  'valuation.post_issue_market_cap_floor':['Market cap at floor','₹ crore'],
+  'valuation.post_issue_market_cap_cap':['Market cap at cap','₹ crore'],
+  'valuation.pe_floor_diluted':['Diluted P/E at floor','×'],
+  'valuation.pe_cap_diluted':['Diluted P/E at cap','×']
+}
+function line(group, name, value) {
+  const row = add(byId(group),'div')
+  row.className = 'line'
+  add(row,'span',name)
+  add(row,'b',value)
+}
+for (const [key, value] of Object.entries(data.computed)) {
+  const [name, unit] = labels[key]
+  const details = add(byId('metrics'),'details')
+  const title = add(details,'summary')
+  add(title,'span',name)
+  add(title,'b',unit === '₹ crore' ? '₹' + value + ' crore' : value + ' ' + unit)
+  const body = add(details,'div')
+  add(body,'small','Open a calculation input or reconciliation check')
+  for (const id of data.metric_inputs[key]) {
+    const r = data.input_sources[id]
+    const label = [r.entity || r.field, r.period, r.value + ' ' + r.unit.replaceAll('_',' '), r.document + ' p. ' + r.page].filter(Boolean).join(' · ')
+    if (r.crop) {
+      const link = add(body,'a',label)
+      link.href = r.crop
+      link.target = '_blank'
+      link.rel = 'noopener'
+    } else add(body,'p',label + ' · ' + r.excerpt)
+  }
+}
+if (data.spreadsheet_checks) {
+  add(byId('sheet'),'a','Open recalculated copy').href = 'recalculated/ipo-working.xlsx'
+} else byId('sheet').textContent = 'Spreadsheet recalculation was skipped.'
+byId('limits').textContent = 'Policy evaluations: ' + data.policy_evaluations + '. No approval. Informational exceptions: ' + data.exception_kinds.join(', ').replaceAll('_',' ') + '.'
+for (const [key, reason] of Object.entries(data.blocked)) {
+  const why = {invalid_fact:'Choose period',period_incompatible:'Choose periods',missing_input:'Missing input'}
+  line('blocked',key.split('.')[1].replaceAll('_',' '),why[reason] || reason.replaceAll('_',' '))
+}
+byId('coverage').textContent = data.canonical + ' canonical facts. ' + data.pdf_crops + ' PDF crops and ' + (total-data.pdf_crops) + ' slide excerpts checked. ' + data.supporting_sources + ' answers use corroborating evidence from a different document than the selected source.'
+byId('run').textContent = 'Run ' + data.run_id
+function show() {
+  const term = byId('query').value.trim().toLowerCase()
+  const filter = byId('filter').value
+  const rows = data.citations.filter(r =>
+    (!filter || (filter === 'mandatory' ? r.mandatory : [r.method,r.source].includes(filter))) &&
+    [r.field,r.entity,r.document,r.selected_document,r.actual,r.period,r.excerpt].join(' ').toLowerCase().includes(term))
+  byId('count').textContent = rows.length + ' of ' + total + ' facts'
+  byId('evidence').replaceChildren()
+  for (const r of rows) {
+    const details = add(byId('evidence'),'details')
+    const title = add(details,'summary')
+    add(title,'span',[r.field,r.entity,r.period].filter(Boolean).join(' · '))
+    add(title,'b',r.actual)
+    const body = add(details,'div')
+    add(body,'p','Answer key: ' + r.expected + ' · ' + r.document + ' · ' + (r.crop ? 'page ' : 'slide ') + r.page + ' · ' + r.method)
+    if (r.source === 'supporting') add(body,'p','Supporting source shown. Selected source: ' + r.selected_document + ' p. ' + r.selected_page)
+    if (r.crop) {
+      const crop = add(body,'img')
+      crop.alt = 'Source crop for ' + r.field
+      crop.loading = 'lazy'
+      crop.src = r.crop
+    }
+    add(body,'p',r.excerpt)
+    add(body,'small',r.evidence_id)
+  }
+}
+byId('query').oninput = byId('filter').onchange = show
+show()
+</script>
+</html>

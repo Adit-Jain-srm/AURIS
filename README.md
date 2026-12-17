@@ -19,7 +19,7 @@ investment decision. The sprint plan lives in
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
-- The run API returns 13 financial metrics with exact result snapshots, including diluted P/E, free float and the bank’s proposed post-issue holding. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
+- The run API returns 15 financial metrics with exact result snapshots, including diluted P/E, free float, the bank’s proposed post-issue holding, total anchor allocation and largest investor share. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
@@ -38,6 +38,24 @@ still pending. See the [open policy definitions](Docs/contracts/policy-rules.md)
 [field catalogue](backend/app/extraction/FIELD_CATALOGUE.md).
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
+
+## Synthetic UC2 rehearsal
+
+From `backend/` with a Python 3.11+ virtual environment active and Docker running, run
+
+```sh
+python -m pip install -e ".[dev,ocr-lite]"
+docker build -t auris-calc-check:local -f LibreOffice.Dockerfile app/devtools
+python -m app.devtools.mvp --recalculate
+```
+
+Open the printed `index.html` locally or unpack the generated `AURIS-UC2-SYNTHETIC-*.zip`
+before opening it. Expand a computed figure to see its inputs. Filter the scored facts to
+inspect scanned crops or supporting sources. All reports stay in `backend/var/demo/`.
+The command uses a disposable SQLite database and the seven committed synthetic files.
+Omit the Docker build and `--recalculate` to skip the independent spreadsheet check.
+See the [MVP audit and rehearsal guide](Docs/mvp-readiness.md) for measured coverage and
+remaining release blockers.
 
 ## Quick start (Docker)
 
