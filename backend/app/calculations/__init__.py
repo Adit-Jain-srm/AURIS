@@ -1,5 +1,6 @@
 """Contracts and validation primitives for deterministic calculations."""
 
+from app.calculations.anchor import calculate_anchor
 from app.calculations.contracts import (
     BlockingReason,
     CalculationInput,
@@ -38,6 +39,7 @@ __all__ = [
     "ValidationIssue",
     "ValidationReport",
     "build_result",
+    "calculate_anchor",
     "calculate_bank_holding",
     "calculate_debt_to_equity",
     "calculate_ebitda_margin",

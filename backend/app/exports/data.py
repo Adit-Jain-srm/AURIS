@@ -10,6 +10,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.calculations.anchor import FORMULAS
 from app.extraction.catalog import FieldSpec, get_spec
 from app.models import (
     Document,
@@ -24,7 +25,7 @@ from app.models import (
     Severity,
 )
 
-TEMPLATE_VERSION = "templates-0.2.0 (draft; mapping not verified against an approved sample)"
+TEMPLATE_VERSION = "templates-0.3.0 (draft, mapping pending approved samples)"
 
 # The seven policy rules from the sprint plan. Definitions still to be confirmed against the
 # approved Investment Policy are flagged. Only stored evaluations supply outcomes.
@@ -76,6 +77,10 @@ class PolicyRow:
         return (
             self.result.outcome.value.upper().replace("_", " ") if self.result else "NOT EVALUATED"
         )
+
+
+def metric_formula(metric: Metric) -> str:
+    return FORMULAS.get(metric.metric_key, metric.formula)
 
 
 def metric_display(metric: Metric) -> str:

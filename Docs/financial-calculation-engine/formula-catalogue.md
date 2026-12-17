@@ -17,6 +17,18 @@ All formula versions are currently `1`. Arithmetic uses `Decimal`; percentage an
 | `valuation.post_issue_market_cap_cap.v1` / `valuation.post_issue_market_cap_cap` | reconciled shares × high price / 10,000,000 | share inputs above, `issue.price_band_low`, `issue.price_band_high` | INR crore | Same requirements. |
 | `valuation.pe_floor_diluted.v1` / `valuation.pe_floor_diluted` | floor price / diluted EPS | `issue.price_band_low`, `fin.eps_diluted` | times | Current catalogue states reported P/E uses FY2026 diluted EPS. |
 | `valuation.pe_cap_diluted.v1` / `valuation.pe_cap_diluted` | cap price / diluted EPS | `issue.price_band_high`, `fin.eps_diluted` | times | Same selection. |
+| `anchor.largest_allocation_pct.v1` / `anchor.largest_allocation_pct` | 100 × largest investor share count / total anchor shares | `anchor.investor_shares`, `anchor.total_shares` | percent | One reconciled letter. |
+| `anchor.allocation_crore.v1` / `anchor.allocation_crore` | total anchor shares × price per share / 10,000,000 | same share counts, `anchor.allocation_price`, `anchor.letter_total_amount` | INR crore | Require exact agreement with the printed amount before rounding. |
+
+## Anchor inputs
+
+Use valid, cited canonical facts from a single letter. Each named investor occurs once after
+case and whitespace normalisation. Positive whole share counts must sum to the positive
+letter total. Category and scheme subtotals would double count those shares and are excluded.
+An absent or inconsistent price or amount blocks the money result independently of the share
+distribution. Both outputs use half-up rounding to two places. Concentration describes the
+largest named investor in that allocation. R06 requires separate approved group mappings and
+exposure limits.
 
 ## Holding inputs
 

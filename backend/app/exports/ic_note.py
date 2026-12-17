@@ -11,7 +11,15 @@ import io
 from docx import Document as DocxDocument
 from docx.shared import Pt, RGBColor
 
-from app.exports.data import TEMPLATE_VERSION, ExportData, ExportFact, metric_display
+from app.calculations.anchor import ALLOCATION, CONCENTRATION
+from app.exports.data import (
+    TEMPLATE_VERSION,
+    ExportData,
+    ExportFact,
+    metric_display,
+    metric_formula,
+)
+from app.models import MetricStatus
 
 # (heading, catalogue groups) in the order an IC Note reads.
 SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -47,13 +55,25 @@ def build_ic_note(data: ExportData) -> bytes:
         f"Run {data.run.id} · generated {data.generated_at:%Y-%m-%d %H:%M} UTC · {TEMPLATE_VERSION}"
     ).font.size = Pt(8)
     doc.add_paragraph(
-        "This draft contains no AI-written narrative: each statement below is an extracted fact "
-        "with its source page and evidence ID, or a note of what is missing."
+        "This draft lists cited facts, recorded calculations and remaining gaps. "
+        "Use the audit package to inspect each calculation's inputs."
     )
 
     for heading, groups in SECTIONS:
         doc.add_heading(heading, level=1)
         facts = data.group(*groups)
+        if groups == ("anchor",):
+            for metric in data.metrics:
+                if (
+                    metric.metric_key not in {ALLOCATION, CONCENTRATION}
+                    or metric.status == MetricStatus.STALE
+                    or metric.freshness_status != "fresh"
+                ):
+                    continue
+                reason = f" ({metric.blocked_reason})" if metric.blocked_reason else ""
+                doc.add_paragraph(
+                    f"System calculation · {metric_formula(metric)} = {metric_display(metric)}{reason}"
+                )
         if not facts:
             doc.add_paragraph("No facts extracted for this section.")
             continue
@@ -63,7 +83,7 @@ def build_ic_note(data: ExportData) -> bytes:
             doc.add_paragraph("No calculations recorded for this run.")
 
     if data.metrics:
-        doc.add_heading("System calculations", level=2)
+        doc.add_heading("System calculations", level=1)
         for metric in data.metrics:
             doc.add_paragraph(
                 f"{metric.metric_key}  {metric_display(metric)}  ·  {metric.formula} "

@@ -4,6 +4,10 @@ import { Badge, ErrorNote, Loading } from "../components";
 import { useLoad } from "../hooks";
 
 const labels: Record<string, string> = {
+  "anchor.largest_allocation_pct": "Largest investor’s share of anchor allocation",
+  "anchor.allocation_crore": "Total anchor allocation",
+  "holding.free_float_pct": "Post-issue free float",
+  "holding.bank_post_issue_pct": "Proposed bank holding",
   "capital.post_issue_shares": "Post-issue shares",
   "financial.debt_to_equity": "Debt to equity",
   "financial.ebitda_margin": "EBITDA margin",

@@ -120,6 +120,12 @@ keeps blocked and stale results visible without displaying an old value as usabl
 policy evaluation retains its version and clause. A missing R01–R07 evaluation reads
 **NOT EVALUATED**. Separate rows preserve multiple versions.
 
+The Financials sheet also offers spreadsheet comparisons for fresh post-issue shares, market
+capitalisation, diluted P/E and anchor results. Generated formulas refer only to numeric Facts
+cells with matching units, values and evidence IDs. Unsupported or ambiguous inputs produce
+no comparison. The recorded Decimal result remains authoritative. Recalculate a separate copy
+to preserve the checksums of the original files.
+
 The `auris.audit/1` ZIP contains six files.
 
 | File | Contents |

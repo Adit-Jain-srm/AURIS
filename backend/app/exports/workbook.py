@@ -7,12 +7,21 @@ import json
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.exports.data import TEMPLATE_VERSION, ExportData, ExportFact, metric_display
+from app.calculations.anchor import ALLOCATION, CONCENTRATION, INVESTOR, PRICE, TOTAL
+from app.exports.data import (
+    TEMPLATE_VERSION,
+    ExportData,
+    ExportFact,
+    metric_display,
+    metric_formula,
+)
+from app.models import MetricStatus
 
 SHEETS = ("Summary", "Facts", "Financials", "Policy & Limits", "Exceptions & Sources")
 _BOLD = Font(bold=True)
@@ -21,7 +30,7 @@ _HEADER_FILL = PatternFill("solid", fgColor="E5E7EB")
 _FACT_COLUMNS = (
     ("Group", 12), ("Field", 34), ("Label", 40), ("Value", 30), ("Unit", 14), ("Period", 22),
     ("Basis", 22), ("Entity", 26), ("Status", 14), ("Source document", 26), ("Page", 6),
-    ("Evidence ID", 22), ("Source tier", 10),
+    ("Evidence ID", 22), ("Source tier", 10), ("Numeric input", 22),
 )  # fmt: skip
 
 
@@ -42,11 +51,19 @@ def _header(ws: Worksheet, row: int, columns: tuple[tuple[str, int], ...]) -> No
     ws.freeze_panes = f"A{row + 1}"
 
 
+def _excel_number(value: Decimal | None) -> Decimal | None:
+    # Excel stores only 15 significant digits. Keep exact strings in the source
+    # column and do not compare values that would be rounded on import.
+    if value is None or not value.is_finite() or not -307 <= value.adjusted() <= 307:
+        return None
+    return value if len(value.as_tuple().digits) <= 15 else None
+
+
 def _fact_row(fact: ExportFact) -> list[object]:
     return [
         fact.spec.group, fact.spec.key, fact.spec.label, fact.value, fact.unit, fact.period,
         fact.basis, fact.entity, fact.status, fact.document, fact.page, fact.evidence_id,
-        fact.tier,
+        fact.tier, _excel_number(fact.number) if fact.status == "valid" else None,
     ]  # fmt: skip
 
 
@@ -126,7 +143,7 @@ def _financials(ws: Worksheet, data: ExportData) -> None:
             [
                 metric.metric_key,
                 metric_display(metric),
-                metric.formula,
+                metric_formula(metric),
                 metric.blocked_reason,
                 str(metric.id),
             ]
@@ -194,13 +211,94 @@ def _exceptions(ws: Worksheet, data: ExportData) -> None:
             ws.cell(row=row, column=col, value=value)
 
 
-def _save(wb: Workbook) -> bytes:
+def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
+    """Only interpolate cell addresses generated here, never source text or formula IDs."""
+
+    def one(name: str) -> str:
+        cells = refs.get(name, [])
+        if len(cells) != 1:
+            raise KeyError(name)
+        return cells[0]
+
+    try:
+        if key == CONCENTRATION and 0 < len(refs.get(INVESTOR, [])) <= 255:
+            return f"=ROUND(MAX({','.join(refs[INVESTOR])})*100/{one(TOTAL)},2)"
+        if key == ALLOCATION:
+            return f"=ROUND({one(TOTAL)}*{one(PRICE)}/10000000,2)"
+        if key == "capital.post_issue_shares":
+            return f"={one('capital.pre_offer_shares')}+{one('issue.fresh_issue_shares')}"
+        for suffix, price in (("floor", "issue.price_band_low"), ("cap", "issue.price_band_high")):
+            if key == f"valuation.post_issue_market_cap_{suffix}":
+                return f"=ROUND({one('capital.post_offer_shares')}*{one(price)}/10000000,2)"
+            if key == f"valuation.pe_{suffix}_diluted":
+                return f"=ROUND({one(price)}/{one('fin.eps_diluted')},2)"
+    except KeyError:
+        return None
+    return None
+
+
+def _checks(wb: Workbook, data: ExportData) -> dict[str, str]:
+    """Independent spreadsheet checks of recorded Decimal results in the draft."""
+    ws = wb["Financials"]
+    if not data.metrics:
+        return {}
+    ws.append([])
+    ws.append(["Independent checks · fresh results only"])
+    ws.append(["Metric", "Recorded", "Excel check", "Difference", "Unit"])
+    for cell in ws[ws.max_row]:
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    for col in "BCDE":
+        ws.column_dimensions[col].width = max(ws.column_dimensions[col].width, 19)
+    sources: dict[tuple[str, str, str, Decimal], list[str]] = defaultdict(list)
+    for row in wb["Facts"].iter_rows(min_row=2):
+        if isinstance(row[13].value, Decimal) and row[11].value:
+            identity = (str(row[1].value), str(row[11].value), str(row[4].value), row[13].value)
+            sources[identity].append(f"Facts!N{row[13].row}")
+    formulas: dict[str, str] = {}
+    for m in data.metrics:
+        if (
+            m.status != MetricStatus.COMPUTED
+            or m.freshness_status != "fresh"
+            or m.exact_value is None
+        ):
+            continue
+        recorded = _excel_number(Decimal(m.exact_value))
+        refs: dict[str, list[str]] = defaultdict(list)
+        for source in m.inputs:
+            key = source.get("field_key", "")
+            if not source.get("normalized_value"):
+                break
+            identity = (
+                key,
+                source.get("evidence_id", ""),
+                source.get("normalized_unit", ""),
+                Decimal(source["normalized_value"]),
+            )
+            match = sources.get(identity, [])
+            if len(match) != 1:
+                break
+            refs[key].append(match[0])
+        else:
+            formula = _comparison(m.metric_key, refs)
+            if formula and recorded is not None:
+                ws.append([m.metric_key, recorded, None, None, m.unit])
+                r = ws.max_row
+                formulas[f"C{r}"] = formula
+                formulas[f"D{r}"] = f"=ROUND(C{r}-B{r},10)"
+                continue
+        ws.append([m.metric_key, metric_display(m), "No Excel check"])
+    return formulas
+
+
+def _save(wb: Workbook, checks: dict[str, str] | None = None) -> bytes:
     # Source text, file names and reviewer input are data, even when they begin with "=".
     for sheet in wb:
         for row in sheet:
             for cell in row:
                 if cell.data_type in {"f", "e"}:
                     cell.data_type = "s"
+    for cell_name, formula in (checks or {}).items():
+        wb["Financials"][cell_name] = formula
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -216,7 +314,7 @@ def build_workbook(data: ExportData) -> bytes:
         build(ws, data)
     wb.properties.title = f"IPO Working (DRAFT): {data.issuer}"
     wb.properties.keywords = "DRAFT" + (" SYNTHETIC" if data.synthetic else "")
-    return _save(wb)
+    return _save(wb, _checks(wb, data))
 
 
 def _timestamp(value: datetime | None) -> str | None:
@@ -370,7 +468,7 @@ def build_review_report(data: ExportData) -> bytes:
                 m.status.value,
                 metric_display(m),
                 m.blocked_reason,
-                m.formula,
+                metric_formula(m),
                 m.engine_version,
                 json.dumps(m.inputs, ensure_ascii=False),
                 str(m.id),

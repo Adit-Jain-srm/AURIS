@@ -38,7 +38,7 @@ def test_run_service_returns_all_calculations_as_structured_blocks_when_facts_mi
         session.add(run)
         session.flush()
         results = run_calculations(session, run.id)
-        assert len(results) == 13
+        assert len(results) == 15
         assert all(result.status == CalculationStatus.BLOCKED for result in results)
         assert all(result.blocking_reasons for result in results)
         assert {result.metric_key for result in results} >= {
@@ -47,6 +47,8 @@ def test_run_service_returns_all_calculations_as_structured_blocks_when_facts_mi
             "financial.roe_average_equity",
             "financial.debt_to_equity",
             "capital.post_issue_shares",
+            "anchor.allocation_crore",
+            "anchor.largest_allocation_pct",
             "holding.free_float_pct",
             "holding.bank_post_issue_pct",
             "valuation.post_issue_market_cap_floor",
