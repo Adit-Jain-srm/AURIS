@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import io
+import json
 from collections import defaultdict
+from collections.abc import Iterable
+from datetime import UTC, datetime
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.exports.data import POLICY_RULES, TEMPLATE_VERSION, ExportData, ExportFact
+from app.exports.data import TEMPLATE_VERSION, ExportData, ExportFact, metric_display
 
 SHEETS = ("Summary", "Facts", "Financials", "Policy & Limits", "Exceptions & Sources")
 _BOLD = Font(bold=True)
@@ -36,7 +39,7 @@ def _header(ws: Worksheet, row: int, columns: tuple[tuple[str, int], ...]) -> No
         cell = ws.cell(row=row, column=col, value=name)
         cell.font, cell.fill = _BOLD, _HEADER_FILL
         ws.column_dimensions[cell.column_letter].width = width
-    ws.freeze_panes = ws.cell(row=row + 1, column=1)
+    ws.freeze_panes = f"A{row + 1}"
 
 
 def _fact_row(fact: ExportFact) -> list[object]:
@@ -57,8 +60,8 @@ def _summary(ws: Worksheet, data: ExportData) -> None:
         ("Facts", f"{len(data.facts)} canonical facts, each cited to a page and evidence ID"),
         ("Needs review", str(sum(f.status == "needs_review" for f in data.facts))),
         ("Open exceptions", str(sum(e.status.value == "open" for e in data.exceptions))),
-        ("Metrics", "Not computed: the financial engine is not built yet."),
-        ("Policy outcomes", "Not evaluated: the policy engine is not built yet."),
+        ("Calculation records", len(data.metrics) or "No calculations recorded"),
+        ("Policy evaluations", len(data.policy_tests) or "NOT EVALUATED"),
         ("Recommendation", "Not part of this workbook: it is owned by the authorised reviewer."),
     ]
     for label, value in items:
@@ -115,21 +118,24 @@ def _financials(ws: Worksheet, data: ExportData) -> None:
         statuses = {f.status for f in cells.values()}
         ws.cell(row=row, column=len(periods) + 3, value=", ".join(sorted(statuses)))
     row += 2
-    ws.cell(
-        row=row, column=1, value="Ratios and growth: not computed (financial engine not built)."
-    )
+    ws.cell(row=row, column=1, value="System calculations").font = _BOLD
+    if not data.metrics:
+        ws.cell(row=row + 1, column=1, value="No calculations recorded")
+    for metric in data.metrics:
+        ws.append(
+            [
+                metric.metric_key,
+                metric_display(metric),
+                metric.formula,
+                metric.blocked_reason,
+                str(metric.id),
+            ]
+        )
 
 
 def _policy(ws: Worksheet, data: ExportData) -> None:
-    row = _banner(ws, data, "Policy tests and exposure limits")
-    _header(ws, row, (("Rule", 8), ("Criterion", 52), ("Outcome", 20), ("Open definition", 60)))
-    for rule_id, criterion, open_point in POLICY_RULES:
-        row += 1
-        ws.cell(row=row, column=1, value=rule_id)
-        ws.cell(row=row, column=2, value=criterion)
-        ws.cell(row=row, column=3, value="NOT EVALUATED")
-        ws.cell(row=row, column=4, value=open_point)
-    row += 2
+    _policy_checks(ws, data)
+    row = ws.max_row + 2
     ws.cell(
         row=row, column=1, value="Thresholds read from the uploaded policy (drafts until validated)"
     ).font = _BOLD
@@ -188,6 +194,18 @@ def _exceptions(ws: Worksheet, data: ExportData) -> None:
             ws.cell(row=row, column=col, value=value)
 
 
+def _save(wb: Workbook) -> bytes:
+    # Source text, file names and reviewer input are data, even when they begin with "=".
+    for sheet in wb:
+        for row in sheet:
+            for cell in row:
+                if cell.data_type in {"f", "e"}:
+                    cell.data_type = "s"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def build_workbook(data: ExportData) -> bytes:
     wb = Workbook()
     builders = (_summary, _facts, _financials, _policy, _exceptions)
@@ -198,6 +216,204 @@ def build_workbook(data: ExportData) -> bytes:
         build(ws, data)
     wb.properties.title = f"IPO Working (DRAFT): {data.issuer}"
     wb.properties.keywords = "DRAFT" + (" SYNTHETIC" if data.synthetic else "")
-    out = io.BytesIO()
-    wb.save(out)
-    return out.getvalue()
+    return _save(wb)
+
+
+def _timestamp(value: datetime | None) -> str | None:
+    # SQLite returns naive UTC, PostgreSQL returns aware timestamps.
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+
+
+def _table(
+    ws: Worksheet,
+    data: ExportData,
+    title: str,
+    columns: tuple[tuple[str, int], ...],
+    rows: Iterable[list[object]],
+    empty: str,
+) -> None:
+    header = _banner(ws, data, title)
+    ws.cell(header - 1, 1, f"Run {data.run.id}  ·  {data.generated_at:%Y-%m-%d %H:%M} UTC")
+    _header(ws, header, columns)
+    for values in rows:
+        ws.append(values)
+    if ws.max_row == header:
+        ws.append([empty])
+    end = ws.cell(header, len(columns)).column_letter
+    ws.auto_filter.ref = f"A{header}:{end}{ws.max_row}"
+    for row in ws.iter_rows(min_row=header + 1, max_col=len(columns)):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    ws.sheet_view.showGridLines = False
+
+
+def _policy_checks(ws: Worksheet, data: ExportData) -> None:
+    def rows() -> Iterable[list[object]]:
+        for row in data.policy_rows:
+            test = row.result
+            values = [row.rule_id, row.criterion, row.outcome]
+            if test:
+                yield [
+                    *values,
+                    test.operator,
+                    test.threshold,
+                    test.actual_value or "Unavailable",
+                    test.explanation,
+                    test.rule_version,
+                    ", ".join(test.evidence_ids),
+                    ", ".join(test.metric_ids),
+                    _timestamp(test.evaluated_at),
+                    str(test.id),
+                ]
+            else:
+                yield [*values, None, None, "Unavailable", "No evaluation recorded for this run"]
+
+    _table(
+        ws,
+        data,
+        "Policy checks and exposure limits",
+        (
+            ("Rule", 14),
+            ("Clause or pending criterion", 54),
+            ("Outcome", 21),
+            ("Operator", 12),
+            ("Threshold", 18),
+            ("Actual", 18),
+            ("Explanation", 54),
+            ("Version", 18),
+            ("Evidence IDs", 38),
+            ("Metric IDs", 38),
+            ("Evaluated (UTC)", 30),
+            ("Test ID", 38),
+        ),
+        rows(),
+        "No policy checks recorded",
+    )
+
+
+def build_review_report(data: ExportData) -> bytes:
+    """A filterable record of exceptions, calculation health and all policy evaluations."""
+    documents = {d.id: d for d in data.documents}
+    source_by_field: dict[str, str] = {}
+    for field in data.fields:
+        doc = documents.get(field.document_id) if field.document_id else None
+        if doc:
+            page = f" p.{field.page_number}" if field.page_number else ""
+            version = f" ({doc.version_label})" if doc.version_label else ""
+            source_by_field[str(field.id)] = f"{doc.filename}{version}{page}"
+
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Exceptions"
+    _table(
+        ws,
+        data,
+        "Exceptions and resolutions",
+        (
+            ("Severity", 17),
+            ("Kind", 24),
+            ("Status", 14),
+            ("Field", 35),
+            ("Title", 45),
+            ("Detail", 66),
+            ("Source pages", 45),
+            ("Evidence IDs", 38),
+            ("Candidate IDs", 38),
+            ("Exception ID", 38),
+            ("Raised (UTC)", 30),
+            ("Resolved (UTC)", 30),
+        ),
+        (
+            [
+                e.severity.value,
+                e.kind.value,
+                e.status.value,
+                e.field_key,
+                e.title,
+                e.detail,
+                "\n".join(
+                    dict.fromkeys(
+                        source_by_field[i] for i in e.candidate_ids if i in source_by_field
+                    )
+                ),
+                ", ".join(e.evidence_ids),
+                ", ".join(e.candidate_ids),
+                str(e.id),
+                _timestamp(e.created_at),
+                _timestamp(e.resolved_at),
+            ]
+            for e in data.exceptions
+        ),
+        "No exceptions recorded",
+    )
+    _table(
+        wb.create_sheet("Calculations"),
+        data,
+        "Recorded calculations and blocked inputs",
+        (
+            ("Metric", 40),
+            ("Status", 20),
+            ("Result", 28),
+            ("Reason", 43),
+            ("Formula", 42),
+            ("Engine", 20),
+            ("Inputs", 68),
+            ("Metric ID", 38),
+            ("Computed (UTC)", 30),
+        ),
+        (
+            [
+                m.metric_key,
+                m.status.value,
+                metric_display(m),
+                m.blocked_reason,
+                m.formula,
+                m.engine_version,
+                json.dumps(m.inputs, ensure_ascii=False),
+                str(m.id),
+                _timestamp(m.computed_at),
+            ]
+            for m in data.metrics
+        ),
+        "No calculations recorded",
+    )
+    _policy_checks(wb.create_sheet("Policy checks"), data)
+    _table(
+        wb.create_sheet("Review history"),
+        data,
+        "Recorded review actions",
+        (
+            ("Time (UTC)", 30),
+            ("Reviewer", 24),
+            ("Action", 16),
+            ("Target", 18),
+            ("Target ID", 38),
+            ("Source page", 45),
+            ("Before", 42),
+            ("After", 42),
+            ("Rationale", 54),
+            ("Exception ID", 38),
+            ("Event ID", 38),
+        ),
+        (
+            [
+                _timestamp(e.created_at),
+                e.actor,
+                e.action.value,
+                e.target_type,
+                e.target_id,
+                source_by_field.get(e.target_id),
+                json.dumps(e.before, ensure_ascii=False) if e.before is not None else None,
+                json.dumps(e.after, ensure_ascii=False) if e.after is not None else None,
+                e.rationale,
+                str(e.exception_id) if e.exception_id else None,
+                str(e.id),
+            ]
+            for e in data.events
+        ),
+        "No review actions recorded",
+    )
+    return _save(wb)

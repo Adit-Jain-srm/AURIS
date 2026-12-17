@@ -11,7 +11,7 @@ import io
 from docx import Document as DocxDocument
 from docx.shared import Pt, RGBColor
 
-from app.exports.data import POLICY_RULES, TEMPLATE_VERSION, ExportData, ExportFact
+from app.exports.data import TEMPLATE_VERSION, ExportData, ExportFact, metric_display
 
 # (heading, catalogue groups) in the order an IC Note reads.
 SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -59,13 +59,16 @@ def build_ic_note(data: ExportData) -> bytes:
             continue
         for fact in facts:
             doc.add_paragraph(_line(fact), style="List Bullet")
-        if heading.startswith("4."):
+        if heading.startswith("5.") and not data.metrics:
+            doc.add_paragraph("No calculations recorded for this run.")
+
+    if data.metrics:
+        doc.add_heading("System calculations", level=2)
+        for metric in data.metrics:
             doc.add_paragraph(
-                "Growth, margins and ratios: not computed (financial engine not built)."
-            )
-        if heading.startswith("5."):
-            doc.add_paragraph(
-                "P/E and market capitalisation: not computed (financial engine not built)."
+                f"{metric.metric_key}  {metric_display(metric)}  ·  {metric.formula} "
+                f"({metric.engine_version})  ·  {metric.id}  {metric.blocked_reason or ''}",
+                style="List Bullet",
             )
 
     doc.add_heading("9. Policy compliance", level=1)
@@ -73,11 +76,18 @@ def build_ic_note(data: ExportData) -> bytes:
     table.style = "Table Grid"
     for cell, text in zip(table.rows[0].cells, ("Rule", "Criterion", "Outcome"), strict=True):
         cell.text = text
-    for rule_id, criterion, open_point in POLICY_RULES:
+    for row in data.policy_rows:
         cells = table.add_row().cells
-        cells[0].text = rule_id
-        cells[1].text = f"{criterion} (open: {open_point})"
-        cells[2].text = "NOT EVALUATED"
+        cells[0].text = row.rule_id
+        cells[1].text = row.criterion
+        if row.result:
+            test = row.result
+            cells[1].add_paragraph(
+                f"{test.rule_version} · {test.actual_value or 'Unavailable'} "
+                f"{test.operator} {test.threshold}\n{test.explanation}\n"
+                + ", ".join(test.evidence_ids)
+            )
+        cells[2].text = row.outcome
 
     doc.add_heading("10. Open exceptions", level=1)
     open_items = [

@@ -144,6 +144,12 @@ describe("RunDetail", () => {
   it("lists facts with readable values, periods and status", async () => {
     show();
     expect(await screen.findByText("₹ 12.34 crore")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Exceptions and compliance/ })).toHaveAttribute(
+      "href", "/api/runs/11111111-2222-3333-4444-555555555555/exports/exceptions-compliance.xlsx",
+    );
+    expect(screen.getByRole("link", { name: /Audit package/ })).toHaveAttribute(
+      "href", "/api/runs/11111111-2222-3333-4444-555555555555/exports/audit.zip",
+    );
     expect(screen.getByText("FY2026")).toBeInTheDocument();
     expect(screen.getByText("BBB+")).toBeInTheDocument();
     expect(screen.getAllByText("Agreed")).toHaveLength(2);
