@@ -207,11 +207,12 @@ export const api = {
   exportUrl: (runId: string, kind: ExportKind) => `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
 };
 
-/** Exports a completed run can produce today (Sprint 0 draft templates). */
-export type ExportKind = "ipo-working" | "ic-note";
+export type ExportKind = "ipo-working" | "ic-note" | "exceptions-compliance" | "audit";
 const EXPORT_FILES: Record<ExportKind, string> = {
   "ipo-working": "ipo-working.xlsx",
   "ic-note": "ic-note.docx",
+  "exceptions-compliance": "exceptions-compliance.xlsx",
+  audit: "audit.zip",
 };
 
 // ------------------------------------------------------------------ extracted facts (Decimal values arrive as strings)

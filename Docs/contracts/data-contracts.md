@@ -102,6 +102,35 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `GET /catalog/fields`, `GET /catalog/schema` | The field catalogue; the worker-contract JSON Schemas |
 | `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook (409 unless the run completed) |
 | `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note (409 unless the run completed) |
+| `GET /runs/{id}/exports/exceptions-compliance.xlsx` | Filterable exceptions, calculations, policy checks and review history |
+| `GET /runs/{id}/exports/audit.zip` | Three draft reports, machine-readable lineage and review events, and a manifest with SHA-256 checksums |
+
+### Draft report contract
+
+Every download needs a completed run. Unknown runs return 404 and unfinished, interrupted
+or failed runs return 409. A completed run can still have open exceptions. Even when a review
+event records approval, these endpoints only generate drafts. Any synthetic input marks the
+whole package synthetic.
+
+Reports consume stored records. They never run calculations or evaluate a rule. The workbook
+keeps blocked and stale results visible without displaying an old value as usable. Each recorded
+policy evaluation retains its version and clause. A missing R01–R07 evaluation reads
+**NOT EVALUATED**. Separate rows preserve multiple versions.
+
+The `auris.audit/1` ZIP contains six files.
+
+| File | Contents |
+|---|---|
+| `manifest.json` | Run ID, timestamps, draft and synthetic flags, document IDs and hashes, recorded versions, review event IDs and an `outputs` map keyed by file name |
+| `lineage.json` | Candidate and canonical field records with document, page, evidence and supersession references, exceptions, metrics and policy tests |
+| `review-events.json` | Recorded events in timestamp order with actor, action, target, reason and before/after values. Empty when no review has occurred |
+| `ipo-working.xlsx`, `ic-note.docx`, `exceptions-compliance.xlsx` | Reports generated together from the same loaded records |
+
+Verify each member listed in `outputs` against its `size_bytes` and hex `sha256` after
+decompression. Independently downloaded drafts can have different timestamps. The manifest
+does not hash itself or authenticate who created the package. Treat the archive as sensitive.
+It includes extracted values and human review notes, while original documents, page images,
+storage paths and credentials are outside the package.
 
 ## Extraction worker contract (`auris.worker-output/1`)
 

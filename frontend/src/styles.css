@@ -165,6 +165,21 @@ main {
 .page-header p {
   margin: 0;
 }
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+@media (max-width: 800px) {
+  .page-header {
+    flex-direction: column;
+  }
+  .page-actions {
+    justify-content: flex-start;
+  }
+}
 .row-between {
   display: flex;
   justify-content: space-between;
@@ -616,6 +631,22 @@ select {
 }
 
 /* reports */
+.cards.report-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.report-cards .card {
+  display: flex;
+  flex-direction: column;
+}
+.report-cards .btn {
+  margin-top: auto;
+  align-self: flex-start;
+}
+@media (max-width: 800px) {
+  .cards.report-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .run-picker {
   max-width: 36rem;
   margin: 0 0 1rem;

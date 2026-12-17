@@ -2,14 +2,29 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import uuid
+from decimal import Decimal
+from zipfile import ZipFile
 
+import pytest
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.exports.workbook import SHEETS
+from app.models import (
+    Metric,
+    MetricStatus,
+    PolicyOutcome,
+    PolicyTest,
+    ReviewAction,
+    ReviewEvent,
+    Run,
+    RunStatus,
+)
 
 
 def _completed_run(client: TestClient, rhp_pdf: bytes) -> str:
@@ -97,3 +112,170 @@ def rows_after_header(table):  # type: ignore[no-untyped-def]
 def test_only_a_completed_run_exports(client: TestClient) -> None:
     missing = client.get(f"/api/runs/{uuid.uuid4()}/exports/ipo-working.xlsx")
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize("filename", ["exceptions-compliance.xlsx", "audit.zip"])
+def test_review_downloads_require_an_existing_completed_run(
+    client: TestClient, filename: str
+) -> None:
+    with client.app.state.services.session_factory() as db:
+        run = Run(status=RunStatus.INTERRUPTED, thread_id=str(uuid.uuid4()), document_ids=[])
+        db.add(run)
+        db.commit()
+        assert client.get(f"/api/runs/{run.id}/exports/{filename}").status_code == 409
+    assert client.get(f"/api/runs/{uuid.uuid4()}/exports/{filename}").status_code == 404
+
+
+def test_review_report_preserves_unknowns_and_citations(client: TestClient, rhp_pdf: bytes) -> None:
+    rid = _completed_run(client, rhp_pdf)
+    response = client.get(f"/api/runs/{rid}/exports/exceptions-compliance.xlsx")
+    assert response.status_code == 200
+    assert "SYNTHETIC_DRAFT" in response.headers["content-disposition"]
+    wb = load_workbook(io.BytesIO(response.content))
+    for sheet in wb:
+        assert "DRAFT" in sheet["A2"].value and "SYNTHETIC" in sheet["A3"].value
+        assert sheet.freeze_panes and sheet.auto_filter.ref
+    rules = [r for r in wb["Policy checks"].values if str(r[0]).startswith("R0")]
+    assert [r[0] for r in rules] == [f"R0{i}" for i in range(1, 8)]
+    assert {r[2] for r in rules} == {"NOT EVALUATED"}
+    assert "No calculations recorded" in str(list(wb["Calculations"].values))
+    exceptions = client.get(f"/api/runs/{rid}/exceptions").json()
+    assert exceptions
+    rows = list(wb["Exceptions"].values)
+    for item in exceptions:
+        assert any(
+            item["id"] in row and item["kind"] in row and item["status"] in row for row in rows
+        )
+
+
+def test_audit_contains_one_runs_exact_outputs_and_review_history(
+    client: TestClient, rhp_pdf: bytes
+) -> None:
+    rid = _completed_run(client, rhp_pdf)
+    run_id = uuid.UUID(rid)
+    source = client.get(f"/api/runs/{rid}").json()["manifest"]["documents"][0]
+    fact = client.get(f"/api/runs/{rid}/fields?role=canonical").json()[0]
+    with client.app.state.services.session_factory() as db:
+        other = Run(status=RunStatus.COMPLETED, thread_id=str(uuid.uuid4()), document_ids=[])
+        db.add(other)
+        db.flush()
+        for target, actor in [(other.id, "unrelated"), (run_id, "analyst")]:
+            db.add(
+                ReviewEvent(
+                    run_id=target,
+                    actor=actor,
+                    action=ReviewAction.CORRECT,
+                    target_type="field",
+                    target_id=fact["id"],
+                    before={"value": "1.00"},
+                    after={"value": "2.00"},
+                    rationale="=1+2",
+                )
+            )
+        db.add(
+            Metric(
+                run_id=run_id,
+                metric_key="fin.test",
+                formula="a / b",
+                inputs=[],
+                status=MetricStatus.BLOCKED,
+                blocked_reason="missing_input",
+                engine_version="engine-v1",
+            )
+        )
+        db.add(
+            PolicyTest(
+                run_id=run_id,
+                rule_id="R02",
+                rule_version="v3",
+                clause="Section 4",
+                operator=">",
+                threshold="2000",
+                actual_value="1500",
+                outcome=PolicyOutcome.FAIL,
+                explanation="Below threshold",
+                evidence_ids=[fact["evidence_id"]],
+            )
+        )
+        db.commit()
+
+    response = client.get(f"/api/runs/{rid}/exports/audit.zip")
+    assert response.status_code == 200 and response.headers["content-type"] == "application/zip"
+    assert "SYNTHETIC_DRAFT" in response.headers["content-disposition"]
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["run_id"] == rid and manifest["synthetic"] and manifest["draft"]
+        assert manifest["documents"][0]["sha256"] == source["sha256"]
+        assert "storage_key" not in manifest["documents"][0]
+        assert manifest["versions"]["math"] == ["engine-v1"]
+        assert manifest["versions"]["policy"] == {"R02": ["v3"]}
+        assert set(archive.namelist()) == {
+            "manifest.json",
+            "review-events.json",
+            "lineage.json",
+            "ipo-working.xlsx",
+            "ic-note.docx",
+            "exceptions-compliance.xlsx",
+        }
+        assert set(manifest["outputs"]) == set(archive.namelist()) - {"manifest.json"}
+        for filename, entry in manifest["outputs"].items():
+            content = archive.read(filename)
+            assert entry["sha256"] == hashlib.sha256(content).hexdigest()
+            assert entry["size_bytes"] == len(content)
+        events = json.loads(archive.read("review-events.json"))
+        assert [e["actor"] for e in events] == ["analyst"]
+        assert events[0]["after"] == {"value": "2.00"} and events[0]["before"] == {"value": "1.00"}
+        lineage = json.loads(archive.read("lineage.json"))
+        stored = next(f for f in lineage["fields"] if f["id"] == fact["id"])
+        assert (
+            stored["evidence_id"] == fact["evidence_id"]
+            and stored["page_number"] == fact["page_number"]
+        )
+        assert lineage["metrics"][0]["blocked_reason"] == "missing_input"
+        assert lineage["policy_tests"][0]["outcome"] == "fail"
+        wb = load_workbook(io.BytesIO(archive.read("exceptions-compliance.xlsx")))
+        assert "missing_input" in str(list(wb["Calculations"].values))
+        assert f"synthetic_rhp.pdf p.{fact['page_number']}" in str(
+            list(wb["Review history"].values)
+        )
+        assert any(
+            c.value == "=1+2" and c.data_type == "s" for row in wb["Review history"] for c in row
+        )
+        for sheet in (
+            wb["Policy checks"],
+            load_workbook(io.BytesIO(archive.read("ipo-working.xlsx")))["Policy & Limits"],
+        ):
+            assert any(
+                row[0] == "R02" and row[2] == "FAIL" and "Section 4" in row for row in sheet.values
+            )
+        note = DocxDocument(io.BytesIO(archive.read("ic-note.docx")))
+        assert note.tables[0].rows[2].cells[2].text == "FAIL"
+
+
+def test_review_report_distinguishes_stale_revisions_from_computed_zero(client: TestClient) -> None:
+    with client.app.state.services.session_factory() as db:
+        run = Run(status=RunStatus.COMPLETED, thread_id=str(uuid.uuid4()), document_ids=[])
+        db.add(run)
+        db.flush()
+        for status, value in [(MetricStatus.STALE, "123"), (MetricStatus.COMPUTED, "0")]:
+            db.add(
+                Metric(
+                    run_id=run.id,
+                    metric_key="fin.test",
+                    status=status,
+                    value=Decimal(value),
+                    unit="percent",
+                    formula="a / b",
+                    inputs=[],
+                    engine_version="v1",
+                )
+            )
+        db.commit()
+        rid = run.id
+    response = client.get(f"/api/runs/{rid}/exports/exceptions-compliance.xlsx")
+    assert response.headers["cache-control"] == "no-store"
+    assert "SYNTHETIC" not in response.headers["content-disposition"]
+    wb = load_workbook(io.BytesIO(response.content))
+    results = {r[1]: r[2] for r in wb["Calculations"].values if r[0] == "fin.test"}
+    assert results["stale"] == "STALE"
+    assert Decimal(results["computed"].removesuffix(" percent")) == 0

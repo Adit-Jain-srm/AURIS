@@ -27,7 +27,7 @@ upload → cited extraction → verification → Decimal metrics → policy → 
 | Financial engine (Sprint 1) | one Decimal engine, ratios, valuation, share ledger, with formula lineage | not built (the `metrics` table exists) |
 | Policy engine (Sprint 1) | R01–R07 returning Pass / Fail / Conditional / Manual Review | not built (the `policy_tests` table exists; rules listed as NOT EVALUATED in exports) |
 | Review and approval (Sprint 2) | exception workbench, corrections as new rows, maker-checker, append-only audit | not built (the `review_events` table exists and is append-only) |
-| Reports (Sprint 2) | IPO Working XLSX, IC Note DOCX, exception and audit reports | draft XLSX and DOCX built; exception and audit reports not built |
+| Reports (Sprint 2) | IPO Working XLSX, IC Note DOCX, exception and audit reports | downloadable drafts, exception and compliance workbook, and audit ZIP. Policy, metric and review records appear when persisted |
 
 **Out of the MVP (P2, start only after P0 is stable):** evidence graph, policy history and
 replay, version diffs, dual-extractor arbitration, confidence calibration, drift monitoring,

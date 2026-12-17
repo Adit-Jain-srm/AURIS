@@ -1,4 +1,4 @@
-"""What an export needs from a run, read once: documents, canonical facts, open exceptions."""
+"""Run-scoped inputs shared by all draft exports. Never recalculate or approve a result."""
 
 from __future__ import annotations
 
@@ -15,16 +15,19 @@ from app.models import (
     Document,
     ExtractedField,
     FieldRole,
+    Metric,
+    MetricStatus,
+    PolicyTest,
+    ReviewEvent,
     ReviewException,
     Run,
     Severity,
 )
 
-TEMPLATE_VERSION = "templates-0.1.0 (draft; mapping not verified against an approved sample)"
+TEMPLATE_VERSION = "templates-0.2.0 (draft; mapping not verified against an approved sample)"
 
 # The seven policy rules from the sprint plan. Definitions still to be confirmed against the
-# approved Investment Policy are flagged; see Docs/contracts/policy-rules.md. Nothing here is
-# evaluated: the policy engine is not built, and an unresolved rule must never pass.
+# approved Investment Policy are flagged. Only stored evaluations supply outcomes.
 POLICY_RULES: tuple[tuple[str, str, str], ...] = (
     ("R01", "Credit rating at least BBB- with a stable outlook", "confirm the rating scale mapping across agencies"),
     ("R02", "Post-issue market capitalisation of ₹2,000 crore", "operator (> or >=) to confirm from the approved policy"),
@@ -62,6 +65,27 @@ class ExportFact:
         return f"{self.document}{page}{evidence}"
 
 
+@dataclass(frozen=True)
+class PolicyRow:
+    rule_id: str
+    criterion: str
+    result: PolicyTest | None
+
+    @property
+    def outcome(self) -> str:
+        return (
+            self.result.outcome.value.upper().replace("_", " ") if self.result else "NOT EVALUATED"
+        )
+
+
+def metric_display(metric: Metric) -> str:
+    """Never present a stale or blocked calculation as a usable value."""
+    if metric.status != MetricStatus.COMPUTED:
+        return metric.status.value.upper()
+    value = getattr(metric, "exact_value", None) or metric.value
+    return f"{value} {metric.unit or ''}".rstrip() if value is not None else "UNAVAILABLE"
+
+
 @dataclass
 class ExportData:
     run: Run
@@ -69,6 +93,28 @@ class ExportData:
     facts: list[ExportFact]
     exceptions: list[ReviewException]
     generated_at: datetime
+    fields: list[ExtractedField]
+    metrics: list[Metric]
+    policy_tests: list[PolicyTest]
+    events: list[ReviewEvent]
+
+    @property
+    def policy_rows(self) -> list[PolicyRow]:
+        # Keep every recorded version, including any additional exposure checks.
+        rows: list[PolicyRow] = []
+        for rule, criterion, unresolved in POLICY_RULES:
+            results = [test for test in self.policy_tests if test.rule_id == rule]
+            if results:
+                rows.extend(PolicyRow(rule, test.clause, test) for test in results)
+            else:
+                rows.append(PolicyRow(rule, f"{criterion} ({unresolved})", None))
+        mandatory = {rule for rule, _, _ in POLICY_RULES}
+        rows.extend(
+            PolicyRow(t.rule_id, t.clause, t)
+            for t in self.policy_tests
+            if t.rule_id not in mandatory
+        )
+        return rows
 
     @property
     def synthetic(self) -> bool:
@@ -106,8 +152,9 @@ def _plain(number: Decimal) -> str:
 
 def _display(row: ExtractedField) -> tuple[str, Decimal | None]:
     unit = row.normalized_unit or ""
-    if row.value_decimal is not None:
-        number = Decimal(row.value_decimal)
+    exact = getattr(row, "value_decimal_exact", None)
+    number = Decimal(exact) if exact is not None else row.value_decimal
+    if number is not None:
         text = _plain(number)
         if unit == "INR_crore":
             return f"₹ {text} crore", number
@@ -131,13 +178,17 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
     documents = list(session.scalars(select(Document).where(Document.id.in_(ids)))) if ids else []
     documents.sort(key=lambda d: (d.doc_type.value, d.filename))
     names = {d.id: d.filename for d in documents}
-    rows = session.scalars(
-        select(ExtractedField).where(
-            ExtractedField.run_id == run_id, ExtractedField.role == FieldRole.CANONICAL
+    rows = list(
+        session.scalars(
+            select(ExtractedField)
+            .where(ExtractedField.run_id == run_id)
+            .order_by(ExtractedField.field_key, ExtractedField.created_at, ExtractedField.id)
         )
     )
     facts: list[ExportFact] = []
     for row in rows:
+        if row.role != FieldRole.CANONICAL:
+            continue
         try:
             spec = get_spec(row.field_key)
         except KeyError:
@@ -164,8 +215,35 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
     exceptions = list(
         session.scalars(select(ReviewException).where(ReviewException.run_id == run_id))
     )
-    exceptions.sort(key=lambda e: (_SEVERITY_ORDER[e.severity], e.kind.value, e.title))
-    return ExportData(run, documents, facts, exceptions, datetime.now(UTC))
+    exceptions.sort(key=lambda e: (_SEVERITY_ORDER[e.severity], e.kind.value, e.title, e.id))
+    metrics = list(
+        session.scalars(
+            select(Metric)
+            .where(Metric.run_id == run_id)
+            .order_by(Metric.metric_key, Metric.computed_at, Metric.id)
+        )
+    )
+    policy_tests = list(
+        session.scalars(
+            select(PolicyTest)
+            .where(PolicyTest.run_id == run_id)
+            .order_by(PolicyTest.rule_id, PolicyTest.evaluated_at, PolicyTest.id)
+        )
+    )
+    exception_ids = select(ReviewException.id).where(ReviewException.run_id == run_id)
+    events = list(
+        session.scalars(
+            select(ReviewEvent)
+            .where(
+                (ReviewEvent.run_id == run_id)
+                | (ReviewEvent.run_id.is_(None) & ReviewEvent.exception_id.in_(exception_ids))
+            )
+            .order_by(ReviewEvent.created_at, ReviewEvent.id)
+        )
+    )
+    return ExportData(
+        run, documents, facts, exceptions, datetime.now(UTC), rows, metrics, policy_tests, events
+    )
 
 
 def _catalogue_order() -> list[str]:

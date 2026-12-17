@@ -321,6 +321,12 @@ export default function RunDetail() {
                 <a className="btn btn-small" href={api.exportUrl(r.id, "ic-note")} download>
                   Draft IC Note (DOCX)
                 </a>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "exceptions-compliance")} download>
+                  Exceptions and compliance (XLSX)
+                </a>
+                <a className="btn btn-small" href={api.exportUrl(r.id, "audit")} download>
+                  Audit package (ZIP)
+                </a>
               </>
             )}
             <RunBadge status={r.status} />
