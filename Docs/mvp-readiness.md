@@ -62,6 +62,22 @@ only part of the 195 canonical facts. These measurements do not establish real-w
 | Productivity · 10% | ≥60% first-draft time saved | Unmeasured | Time the same appraisal manually and with AURIS, including verification and correction. |
 | Usability and audit · 10% | Correct, approve, regenerate and inspect history | Four downloads, evidence links and output hashes available. No approval attempted. | Record a material correction, restart, recalculation, policy recheck and independent sign-off. Verify unauthorised actions are denied. |
 
+## Verification record
+
+The local rehearsal used `f3c7882`, which includes the merged financial engine. The
+following checks apply to that code. Hosted CI above covers the earlier main commit.
+
+- Backend checks passed with Ruff, mypy, Alembic upgrade and schema comparison. All
+  600 pytest cases passed locally with PostgreSQL 17 and the SeaweedFS S3 endpoint enabled.
+- Frontend lint, type checking, 39 tests and the production build passed.
+- A fresh local clone and Python 3.12 environment passed the [documented rehearsal](../README.md#synthetic-uc2-rehearsal)
+  with LibreOffice. All 93 files in the rehearsal ZIP matched their extracted bytes.
+  The original audit manifest verified separately. The seven computed figures linked to
+  twelve distinct source inputs.
+- Offline Chromium checks at 390 and 1240 pixels covered evidence filters, crop loading,
+  figure input links, missing retrieval time warnings, local downloads and page width.
+  The demo is a read-only inspection of one run. It cannot approve or modify a field.
+
 ## Release order
 
 1. **Policy and workflow first.** Resolve [open rule definitions](contracts/policy-rules.md)
