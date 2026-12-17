@@ -61,6 +61,7 @@ def calculate_post_issue_shares(
     report = validate_inputs(
         supplied,
         [InputRequirement(key, _SHARES) for _, key in expected],
+        require_same_entity=True,
     )
     issues = [issue for issue in report.issues if issue.reason != BlockingReason.MISSING_INPUT]
     for item, key in expected:
@@ -163,6 +164,128 @@ def calculate_post_issue_shares(
     )
 
 
+def calculate_free_float(
+    pre: CalculationInput | None,
+    fresh: CalculationInput | None,
+    post: CalculationInput | None,
+    public: CalculationInput | None,
+) -> CalculationResult:
+    """Use only explicitly reported eligible post-issue shares, after exclusions."""
+    return _holding_percentage(
+        "holding.free_float_pct",
+        pre,
+        fresh,
+        post,
+        (("holding.free_float_shares", public),),
+    )
+
+
+def calculate_bank_holding(
+    pre: CalculationInput | None,
+    fresh: CalculationInput | None,
+    post: CalculationInput | None,
+    existing: CalculationInput | None,
+    proposed: CalculationInput | None,
+) -> CalculationResult:
+    """Proposed bank position on a post-issue share basis, without a policy verdict."""
+    return _holding_percentage(
+        "holding.bank_post_issue_pct",
+        pre,
+        fresh,
+        post,
+        (
+            ("holding.bank_existing_shares", existing),
+            ("holding.bank_proposed_allotment_shares", proposed),
+        ),
+    )
+
+
+def _holding_percentage(
+    key: str,
+    pre: CalculationInput | None,
+    fresh: CalculationInput | None,
+    post: CalculationInput | None,
+    components: tuple[tuple[str, CalculationInput | None], ...],
+) -> CalculationResult:
+    ledger = calculate_post_issue_shares(pre, fresh, post)
+    parts = tuple(item for _, item in components if item is not None)
+    supplied = tuple(item for item in (pre, fresh, post, *parts) if item is not None)
+    checks = validate_inputs(
+        supplied,
+        [InputRequirement(name, _SHARES) for name, _ in components],
+        require_same_entity=True,
+        denominator_keys=(_POST_KEY,),
+    )
+    issues = list(ledger.validation_issues)
+    for issue in checks.issues:
+        _append_unique(issues, issue)
+    for name, item in components:
+        if item is not None and item.field_key != name:
+            issues.append(
+                _issue(
+                    BlockingReason.INVALID_FACT,
+                    item,
+                    field_key=name,
+                    expected_value=name,
+                    detail=f"expected {name}",
+                )
+            )
+    for item in supplied:
+        if _is_finite(item.value) and (
+            item.value < 0 or item.value != item.value.to_integral_value()
+        ):
+            issues.append(
+                _issue(
+                    BlockingReason.INVALID_FACT,
+                    item,
+                    field_key=item.field_key,
+                    detail="holding calculations require non-negative whole shares",
+                )
+            )
+
+    value = None
+    if not issues:
+        assert ledger.value is not None and ledger.value > 0
+        try:
+            held = Decimal(0)
+            for part in parts:
+                assert part.value is not None
+                held = _exact_add(held, part.value)
+            if held > ledger.value:
+                issues.append(
+                    ValidationIssue(
+                        BlockingReason.INVALID_FACT,
+                        field_key=key,
+                        actual_value=held,
+                        expected_value=ledger.value,
+                        detail="holding exceeds post-issue shares",
+                    )
+                )
+            else:
+                with localcontext() as ctx:
+                    ctx.prec = max(
+                        28, len(held.as_tuple().digits) + len(ledger.value.as_tuple().digits) + 16
+                    )
+                    value = (held * 100 / ledger.value).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+        except DecimalException as exc:
+            issues.append(
+                ValidationIssue(
+                    BlockingReason.INVALID_FACT,
+                    field_key=key,
+                    detail=f"holding arithmetic failed: {type(exc).__name__}",
+                )
+            )
+    return build_result(
+        metric_key=key,
+        formula_id=f"{key}.v1",
+        formula_version="1",
+        unit=Unit.PERCENT,
+        inputs=supplied,
+        value=value,
+        report=ValidationReport(tuple(sorted(issues, key=_issue_sort_key))),
+    )
+
+
 def calculate_post_issue_market_cap_floor(
     pre_offer_shares: CalculationInput | None,
     fresh_issue_shares: CalculationInput | None,
@@ -203,26 +326,17 @@ def calculate_post_issue_market_cap_cap(
     )
 
 
-def _calculate_market_cap(
-    pre_offer_shares: CalculationInput | None,
-    fresh_issue_shares: CalculationInput | None,
-    post_offer_shares: CalculationInput | None,
-    price_floor: CalculationInput | None,
-    price_cap: CalculationInput | None,
-    *,
-    price_key: str,
-    metric_key: str,
-    formula_id: str,
-) -> CalculationResult:
-    share_result = calculate_post_issue_shares(
-        pre_offer_shares, fresh_issue_shares, post_offer_shares
-    )
+def price_band_issues(
+    price_floor: CalculationInput | None, price_cap: CalculationInput | None
+) -> list[ValidationIssue]:
+    """Check the full quoted band for market cap and diluted P/E."""
     supplied_prices = tuple(item for item in (price_floor, price_cap) if item is not None)
     price_report = validate_inputs(
         supplied_prices,
         [InputRequirement(_LOW_KEY, _PRICE), InputRequirement(_HIGH_KEY, _PRICE)],
+        require_same_entity=True,
     )
-    issues = list(share_result.validation_issues)
+    issues: list[ValidationIssue] = []
     issues.extend(
         issue for issue in price_report.issues if issue.reason != BlockingReason.MISSING_INPUT
     )
@@ -280,6 +394,39 @@ def _calculate_market_cap(
             ),
         )
 
+    return issues
+
+
+def _calculate_market_cap(
+    pre_offer_shares: CalculationInput | None,
+    fresh_issue_shares: CalculationInput | None,
+    post_offer_shares: CalculationInput | None,
+    price_floor: CalculationInput | None,
+    price_cap: CalculationInput | None,
+    *,
+    price_key: str,
+    metric_key: str,
+    formula_id: str,
+) -> CalculationResult:
+    share_result = calculate_post_issue_shares(
+        pre_offer_shares, fresh_issue_shares, post_offer_shares
+    )
+    issues = list(share_result.validation_issues)
+    issues.extend(price_band_issues(price_floor, price_cap))
+    all_inputs = tuple(
+        item
+        for item in (
+            pre_offer_shares,
+            fresh_issue_shares,
+            post_offer_shares,
+            price_floor,
+            price_cap,
+        )
+        if item is not None
+    )
+    for issue in validate_inputs(all_inputs, require_same_entity=True).issues:
+        _append_unique(issues, issue)
+
     if share_result.status == CalculationStatus.COMPUTED and (
         share_result.value is None or share_result.value <= Decimal(0)
     ):
@@ -295,8 +442,6 @@ def _calculate_market_cap(
             ),
         )
 
-    share_inputs = (pre_offer_shares, fresh_issue_shares, post_offer_shares)
-    all_inputs = tuple(item for item in (*share_inputs, price_floor, price_cap) if item is not None)
     final_report = ValidationReport(tuple(sorted(issues, key=_issue_sort_key)))
     value: Decimal | None = None
     if final_report.valid:

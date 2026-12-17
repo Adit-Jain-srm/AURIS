@@ -28,7 +28,7 @@ The engine converts eligible canonical extracted facts into deterministic financ
 
 ## Supported calculations
 
-Revenue growth, PAT growth, EBITDA margin, PAT margin, ROE, debt-to-equity, post-issue shares, post-issue market-cap floor/cap, and diluted-EPS P/E floor/cap. Basic and diluted reported EPS remain extracted facts; basic EPS is not substituted into valuation.
+Revenue growth, PAT growth, EBITDA margin, PAT margin, ROE, debt-to-equity, post-issue shares, [free float and proposed bank holding](formula-catalogue.md#holding-inputs), post-issue market-cap floor/cap, and diluted-EPS P/E floor/cap. Basic and diluted reported EPS remain extracted facts; basic EPS is not substituted into valuation.
 
 ## Setup and execution
 

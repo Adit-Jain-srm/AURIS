@@ -19,7 +19,7 @@ investment decision. The sprint plan lives in
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
-- Nine existing deterministic financial calculations plus diluted-EPS P/E metrics, exact result snapshots, and a run-scoped calculation API. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
+- The run API returns 13 financial metrics with exact result snapshots, including diluted P/E, free float and the bank’s proposed post-issue holding. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
@@ -150,7 +150,9 @@ Run it by creating a run (UI, or `POST /api/runs`), then read `GET /api/runs/{id
 
 **Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It is AI-assisted, awaiting human verification, and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage. The synthetic packet's key (`fixtures/synthetic/packet/labels/`, 78 facts, true by construction) is scored in `tests/test_packet_e2e.py`. That shows the path works end to end, not accuracy on real documents, because the packet was written to match the extractors.
 
-**Known gaps.** Not extracted: the business description, management beyond the board table (designation and DIN), post-offer holdings (so free float cannot be computed yet), GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slides are read as text; slide images are not rendered, so the vision fallback cannot read a slide. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
+Free float and bank holding require [explicitly labelled share counts](Docs/financial-calculation-engine/formula-catalogue.md#holding-inputs). The bundled synthetic packet lacks these counts, so the two metrics stay blocked on that packet.
+
+**Known gaps.** Not extracted: the business description, management beyond the board table (designation and DIN), a full post-offer shareholding breakdown, GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slides are read as text; slide images are not rendered, so the vision fallback cannot read a slide. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
 
 ## Vision-LLM fallback (`backend/app/extraction/fallback.py`)
 

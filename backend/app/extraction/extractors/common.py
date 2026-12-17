@@ -68,6 +68,15 @@ class Finder:
         return [Hit(t, m) for t in self.texts() for m in regex.finditer(t.text)]
 
 
+def share_counts(finder: Finder, label: str) -> list[Hit]:
+    """Read explicitly labelled whole shares. Keep every match for reconciliation."""
+    count = r"(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})"
+    return finder.all(
+        rf"^[ \t]*{re.escape(label)}[ \t]*:[ \t]*(?P<n>{count})[ \t]*$",
+        flags=re.I | re.M,
+    )
+
+
 def number_of(raw: str) -> ParsedNumber:
     """Parse a printed number the regex already isolated. Fails loudly if it is not one."""
     parsed = parse_cell(raw)

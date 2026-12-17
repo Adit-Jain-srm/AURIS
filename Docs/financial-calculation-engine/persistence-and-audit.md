@@ -10,7 +10,11 @@ Migration `0005` follows the intentional `0004_period_start` migration and is ad
 
 ## Payload and lineage
 
-`result_payload.schema_version` is 1. It stores metric/formula/engine identity, exact result, unit, calculation status, warnings, all blocking reasons, structured validation issues, and ordered inputs. Each input contains source row ID, canonical field key, exact normalized/original values, units, period kind/start/end/months and label, entity, accounting basis, evidence/document IDs, source role, and validation status. The legacy `inputs` column mirrors the ordered lineage for compatibility.
+`result_payload.schema_version` is 1. It stores metric/formula/engine identity, exact result, unit, calculation status, warnings, all blocking reasons, structured validation issues, and ordered inputs. Each input contains source row ID, canonical field key, exact normalized/original values, units, period kind/start/end/months and label, entity, accounting basis, evidence/document IDs, source role, and validation status. The immutable `result_payload.inputs` preserves field IDs at calculation time.
+The API's top-level `inputs` and `lineage` link to the current fields on fresh results.
+Re-extraction marks the run's versioned results stale before replacing the source fields.
+Recalculating an identical snapshot reconnects these live links without changing the original payload or revision.
+Use the stored evidence IDs to trace historical snapshots whose field rows have been replaced.
 
 ## Identity, idempotency, and revisions
 

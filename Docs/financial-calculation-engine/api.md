@@ -6,7 +6,9 @@ Both endpoints are scoped to an existing run. They are synchronous and do not tr
 
 `POST /api/runs/{run_id}/calculations`
 
-No request body. Returns result records produced for all supported metrics. The call is idempotent for identical formula/engine/input snapshots. Changed snapshots create revisions. A missing run returns 404; database persistence failures return 500.
+No request body. Returns one result per supported metric (13 total), including blocked results. The call is idempotent for identical formula/engine/input snapshots. Changed snapshots create revisions. A missing run returns 404; database persistence failures return 500.
+
+When re-extraction replaces fields, refresh calculations before following links. Use the top-level `lineage` on fresh results for current field IDs. The immutable `result_payload` records the original IDs.
 
 ## Retrieve results and history
 

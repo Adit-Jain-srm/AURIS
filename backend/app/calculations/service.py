@@ -22,6 +22,8 @@ from app.calculations.growth import calculate_pat_growth, calculate_revenue_grow
 from app.calculations.margins import calculate_ebitda_margin, calculate_pat_margin
 from app.calculations.ratios import calculate_debt_to_equity, calculate_roe
 from app.calculations.share_capital import (
+    calculate_bank_holding,
+    calculate_free_float,
     calculate_post_issue_market_cap_cap,
     calculate_post_issue_market_cap_floor,
     calculate_post_issue_shares,
@@ -42,6 +44,8 @@ _OUTPUT_UNITS = {
     "financial.roe_average_equity": Unit.PERCENT,
     "financial.debt_to_equity": Unit.TIMES,
     "capital.post_issue_shares": Unit.SHARES,
+    "holding.free_float_pct": Unit.PERCENT,
+    "holding.bank_post_issue_pct": Unit.PERCENT,
     "valuation.post_issue_market_cap_floor": Unit.INR_CRORE,
     "valuation.post_issue_market_cap_cap": Unit.INR_CRORE,
     "valuation.pe_floor_diluted": Unit.TIMES,
@@ -181,6 +185,19 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
             "capital.post_issue_shares.v1",
         )
     )
+    for holding_key, component_keys, calculate in (
+        ("holding.free_float_pct", ("holding.free_float_shares",), calculate_free_float),
+        (
+            "holding.bank_post_issue_pct",
+            ("holding.bank_existing_shares", "holding.bank_proposed_allotment_shares"),
+            calculate_bank_holding,
+        ),
+    ):
+        formula = f"{holding_key}.v1"
+        components = tuple(
+            _one(key, by_key, adapted, holding_key, formula) for key in component_keys
+        )
+        results.append(_selected_result(*shares, *components, calculate, holding_key, formula))
     floor = _one(
         "issue.price_band_low",
         by_key,
@@ -248,6 +265,7 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
         _selected_result(
             eps_pick,
             floor,
+            cap,
             calculate_pe_floor_diluted,
             "valuation.pe_floor_diluted",
             "valuation.pe_floor_diluted.v1",
@@ -257,6 +275,7 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
         _selected_result(
             eps_pick,
             cap,
+            floor,
             calculate_pe_cap_diluted,
             "valuation.pe_cap_diluted",
             "valuation.pe_cap_diluted.v1",
@@ -266,7 +285,8 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
 
 
 def refresh_run_metrics(session: Session, run_id: uuid.UUID) -> tuple[Metric, ...]:
-    if session.get(Run, run_id) is None:
+    # Serialize refreshes with replacement of this run's source fields.
+    if session.get(Run, run_id, with_for_update=True) is None:
         raise LookupError("run not found")
     rows = tuple(
         persist_result(session, run_id, result) for result in run_calculations(session, run_id)
@@ -419,7 +439,12 @@ def _roe_inputs(by_key: dict, adapted: dict) -> CalculationResult:
 def _adapt(row: ExtractedField) -> tuple[CalculationInput, ValidationIssue | None]:
     try:
         item = CalculationInput.from_extracted_field(row)
-        if row.value_decimal is not None and getattr(row, "value_decimal_exact", None) is None:
+        missing = [
+            name
+            for name in ("value_decimal_exact", "original_value_exact")
+            if getattr(row, name, None) is None
+        ]
+        if item.value is not None and missing:
             return replace(item, validation_status=ValidationStatus.INVALID), ValidationIssue(
                 BlockingReason.INVALID_FACT,
                 field_key=row.field_key,
@@ -428,7 +453,7 @@ def _adapt(row: ExtractedField) -> tuple[CalculationInput, ValidationIssue | Non
                 actual_period=item.period or item.period_label,
                 detail=(
                     "exact extracted Decimal text is unavailable; "
-                    "legacy Numeric precision is unsafe"
+                    f"missing {', '.join(missing)}. Legacy Numeric precision is unsafe."
                 ),
             )
         return item, None

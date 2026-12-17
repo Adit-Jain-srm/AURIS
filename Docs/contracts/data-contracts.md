@@ -21,8 +21,8 @@ in [`schemas/`](schemas).
 
 **Database schema.** Alembic migrations `0001` through `0005` create the schema. CI runs
 `alembic check` to detect model drift. New readings and results retain exact decimal strings
-(`value_decimal_exact`, `original_value_exact` and `exact_value`). The `NUMERIC(38,10)` columns
-are compatibility projections and can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
+(`value_decimal_exact`, `original_value_exact` and `exact_value`). Calculation inputs need both
+exact readings. Legacy `NUMERIC(38,10)` projections can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
 value needs no migration.
 
 ## Evidence IDs

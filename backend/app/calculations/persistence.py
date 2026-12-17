@@ -103,10 +103,13 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
             Metric.snapshot_hash == snapshot,
         )
     )
-    if existing is not None:
-        existing.freshness_status = FRESHNESS_FRESH
-        if existing.status == MetricStatus.STALE:
-            existing.status = _legacy_status(result.status)
+
+    def activate(metric: Metric) -> Metric:
+        # Regeneration changes field UUIDs, not snapshot identity. Keep the original
+        # payload immutable, and point the live projection at the current evidence.
+        metric.inputs = [_lineage_payload(item) for item in result.inputs]
+        metric.freshness_status = FRESHNESS_FRESH
+        metric.status = _legacy_status(result.status)
         session.execute(
             update(Metric)
             .where(
@@ -117,7 +120,10 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
             )
             .values(freshness_status=FRESHNESS_STALE, status=MetricStatus.STALE)
         )
-        return existing
+        return metric
+
+    if existing is not None:
+        return activate(existing)
 
     payload = serialize_result(result)
     compatibility = numeric_compatibility_projection(result.value)
@@ -157,17 +163,7 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
             with session.begin_nested():
                 session.add(row)
                 session.flush()
-            session.execute(
-                update(Metric)
-                .where(
-                    Metric.run_id == run_id,
-                    Metric.metric_key == result.metric_key,
-                    Metric.snapshot_hash.is_not(None),
-                    Metric.snapshot_hash != snapshot,
-                )
-                .values(freshness_status=FRESHNESS_STALE, status=MetricStatus.STALE)
-            )
-            return row
+            return activate(row)
         except IntegrityError:
             session.expire_all()
             existing = session.scalar(
@@ -178,7 +174,7 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
                 )
             )
             if existing is not None:
-                return existing
+                return activate(existing)
     raise RuntimeError("could not allocate a unique calculation result revision")
 
 
