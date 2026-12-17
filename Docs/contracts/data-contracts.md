@@ -25,7 +25,8 @@ in [`schemas/`](schemas).
 
 See [review-orchestration.md](../review-orchestration.md) for how these are used.
 
-**Database schema.** Alembic migrations `0001` through `0006` create the schema. CI runs
+**Database schema.** Alembic migrations `0001` through `0007` create the schema. Revision
+`0006` adds policy evaluation batches and `0007` adds review orchestration. CI runs
 `alembic check` to detect model drift. New readings and results retain exact decimal strings
 (`value_decimal_exact`, `original_value_exact` and `exact_value`). Calculation inputs need both
 exact readings. Legacy `NUMERIC(38,10)` projections can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
