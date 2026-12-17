@@ -1,0 +1,89 @@
+{
+  "schema_version": "auris.policy-registry/1",
+  "rules": [
+    {
+      "rule_id": "R01",
+      "rule_version": "draft-1",
+      "name": "Credit rating",
+      "description": "Provisional credit rating and outlook requirement.",
+      "evaluator": "credit_rating",
+      "status": "draft",
+      "unresolved": [
+        "Agency scale and grade comparison",
+        "Accepted outlooks and freshness"
+      ]
+    },
+    {
+      "rule_id": "R02",
+      "rule_version": "draft-1",
+      "name": "Post-issue market capitalisation",
+      "description": "Provisional minimum post-issue valuation requirement.",
+      "evaluator": "market_cap",
+      "status": "draft",
+      "unresolved": [
+        "Threshold and operator",
+        "Price scenario and precision"
+      ]
+    },
+    {
+      "rule_id": "R03",
+      "rule_version": "draft-1",
+      "name": "Profitability",
+      "description": "Provisional preceding-years profitability requirement.",
+      "evaluator": "profitability",
+      "status": "draft",
+      "unresolved": [
+        "Profit measure and basis",
+        "Year window, scope and exceptions"
+      ]
+    },
+    {
+      "rule_id": "R04",
+      "rule_version": "draft-1",
+      "name": "Post-issue free float",
+      "description": "Provisional minimum free-float requirement.",
+      "evaluator": "free_float",
+      "status": "draft",
+      "unresolved": [
+        "Public holdings, exclusions and denominator",
+        "Threshold and operator"
+      ]
+    },
+    {
+      "rule_id": "R05",
+      "rule_version": "draft-1",
+      "name": "Bank holding",
+      "description": "Provisional bank holding limit.",
+      "evaluator": "bank_holding",
+      "status": "draft",
+      "unresolved": [
+        "Holding scope, denominator and evaluation stage",
+        "Threshold and operator"
+      ]
+    },
+    {
+      "rule_id": "R06",
+      "rule_version": "draft-1",
+      "name": "Industry/group concentration",
+      "description": "Provisional allotment concentration limit.",
+      "evaluator": "concentration",
+      "status": "draft",
+      "unresolved": [
+        "Industry and group mapping",
+        "Exposure basis, threshold and operator"
+      ]
+    },
+    {
+      "rule_id": "R07",
+      "rule_version": "draft-1",
+      "name": "Stop-loss",
+      "description": "Provisional acquisition-price-based stop-loss requirement.",
+      "evaluator": "stop_loss",
+      "status": "draft",
+      "unresolved": [
+        "Acquisition and market price definitions",
+        "Lifecycle stage, threshold and trigger operator"
+      ]
+    }
+  ]
+}

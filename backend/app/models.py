@@ -413,6 +413,22 @@ class PolicyTest(Base):
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PolicyEvaluationBatch(Base):
+    """Historical machine-only evaluation payload; not a human review or live decision."""
+
+    __tablename__ = "policy_evaluation_batches"
+    __table_args__ = (
+        UniqueConstraint("run_id", "request_hash", name="uq_policy_evaluation_batch_request"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", name="policy_evaluation_batches_run_id_fkey", ondelete="RESTRICT")
+    )
+    request_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[str] = mapped_column(Text)
+
+
 class ReviewException(Base):
     __tablename__ = "exceptions"
 
