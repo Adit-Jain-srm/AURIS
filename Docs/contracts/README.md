@@ -24,7 +24,7 @@ upload → cited extraction → verification → Decimal metrics → policy → 
 | Foundation (Sprint 0) | registry, SHA-256, native text + TOC, scanned-page OCR, evidence crops, dashboard, registry, evidence viewer, draft export templates | built and tested |
 | Development gold set (Sprint 0) | 30+ manually verified fields with page references, kept apart from extraction inputs | synthetic key committed (78 facts, true by construction, not hand-checked against a real document); the Tonbo key is local, git-ignored, AI-assisted and **awaiting manual verification** |
 | Extraction & verification (Sprint 1) | typed workers per document, JSON Schema contract, gated Vision-LLM fallback, candidates vs canonical facts, source hierarchy, conflict / missing / stale / redacted / chronology checks, unit, period, basis and share-denominator normalisation | built and tested on synthetic documents |
-| Financial engine (Sprint 1) | one Decimal engine, ratios, valuation, share ledger, with formula lineage | not built (the `metrics` table exists) |
+| Financial engine (Sprint 1) | one Decimal engine, ratios, valuation, share ledger, with formula lineage | 13 metrics with versioned results and blocking reasons, available through the [run API](../financial-calculation-engine/api.md) |
 | Policy engine (Sprint 1) | R01–R07 returning Pass / Fail / Conditional / Manual Review | not built (the `policy_tests` table exists; rules listed as NOT EVALUATED in exports) |
 | Review and approval (Sprint 2) | exception workbench, corrections as new rows, maker-checker, append-only audit | not built (the `review_events` table exists and is append-only) |
 | Reports (Sprint 2) | IPO Working XLSX, IC Note DOCX, exception and audit reports | draft XLSX and DOCX built; exception and audit reports not built |
@@ -50,7 +50,7 @@ review ─────▶ (Sprint 2) appends review_events; corrections are new 
 exports ────▶ read records only; never re-read a document, never compute
 ```
 
-- **One canonical evidence store** (`evidence`), **one financial engine** (planned), **one
+- **One canonical evidence store** (`evidence`), [**one financial engine**](../financial-calculation-engine/overview.md), **one
   catalogue** of field keys (`app/extraction/catalog.py`).
 - A value that is `needs_review` must not feed a calculation or a policy decision until a
   reviewer confirms it.

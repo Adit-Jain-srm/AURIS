@@ -17,6 +17,7 @@ from app.extraction.extractors.common import (
     Finder,
     number_of,
     ref_for_ruled_cell,
+    share_counts,
 )
 from app.extraction.numbers import find_numbers
 from app.extraction.periods import find_dates, parse_datetime
@@ -66,7 +67,7 @@ def _split_names(text: str) -> list[str]:
 
 
 class NseExtractor:
-    name = "nse-0.1.0"
+    name = "nse-0.2.0"
     doc_types = (DocumentType.MARKET_SNAPSHOT,)
 
     def extract(self, ctx: DocumentContext) -> ExtractionOutput:
@@ -78,6 +79,8 @@ class NseExtractor:
         self._managers(em, finder)
         self._category_tables(em, ctx)
         self._stamp(em, finder)
+        for hit in share_counts(finder, "Post-issue free float shares"):
+            em.number("holding.free_float_shares", hit.number("n"), Unit.SHARES, hit.ref())
         return em.output()
 
     # ------------------------------------------------------------------ pieces

@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -60,8 +60,11 @@ from app.models import (
     ExtractedField,
     ExtractionMethod,
     FieldRole,
+    Metric,
+    MetricStatus,
     PageKind,
     ReviewException,
+    Run,
     Severity,
     ValidationStatus,
 )
@@ -356,6 +359,14 @@ def aggregate_outputs(
     result = ExtractionResult()
     # Re-running a run replaces its derived facts. (Reviewer decisions live in review_events,
     # which are append-only and never touched here.)
+    # Lock in the same order as refresh_run_metrics so an in-flight calculation
+    # cannot publish a fresh result against rows this transaction replaces.
+    session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+    session.execute(
+        update(Metric)
+        .where(Metric.run_id == run_id, Metric.snapshot_hash.is_not(None))
+        .values(status=MetricStatus.STALE, freshness_status="stale")
+    )
     session.execute(delete(ReviewException).where(ReviewException.run_id == run_id))
     session.execute(
         delete(ExtractedField)

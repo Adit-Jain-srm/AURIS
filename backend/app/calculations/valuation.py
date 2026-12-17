@@ -13,6 +13,7 @@ from app.calculations.contracts import (
     CalculationStatus,
     InputRequirement,
 )
+from app.calculations.share_capital import price_band_issues
 from app.calculations.validation import (
     ValidationIssue,
     ValidationReport,
@@ -27,11 +28,14 @@ _HIGH = "issue.price_band_high"
 
 
 def calculate_pe_floor_diluted(
-    diluted_eps: CalculationInput | None, price_floor: CalculationInput | None
+    diluted_eps: CalculationInput | None,
+    price_floor: CalculationInput | None,
+    price_cap: CalculationInput | None = None,
 ) -> CalculationResult:
     return _calculate_pe(
         diluted_eps,
         price_floor,
+        price_cap,
         _LOW,
         "valuation.pe_floor_diluted",
         "valuation.pe_floor_diluted.v1",
@@ -39,29 +43,41 @@ def calculate_pe_floor_diluted(
 
 
 def calculate_pe_cap_diluted(
-    diluted_eps: CalculationInput | None, price_cap: CalculationInput | None
+    diluted_eps: CalculationInput | None,
+    price_cap: CalculationInput | None,
+    price_floor: CalculationInput | None = None,
 ) -> CalculationResult:
     return _calculate_pe(
-        diluted_eps, price_cap, _HIGH, "valuation.pe_cap_diluted", "valuation.pe_cap_diluted.v1"
+        diluted_eps,
+        price_cap,
+        price_floor,
+        _HIGH,
+        "valuation.pe_cap_diluted",
+        "valuation.pe_cap_diluted.v1",
     )
 
 
 def _calculate_pe(
     eps: CalculationInput | None,
     price: CalculationInput | None,
+    other_price: CalculationInput | None,
     price_key: str,
     metric_key: str,
     formula_id: str,
 ) -> CalculationResult:
-    supplied = tuple(item for item in (eps, price) if item is not None)
+    supplied = tuple(item for item in (eps, price, other_price) if item is not None)
     report = validate_inputs(
         supplied,
         [
             InputRequirement(_EPS, Unit.INR_PER_SHARE, require_period=True),
             InputRequirement(price_key, Unit.INR_PER_SHARE),
         ],
+        require_same_entity=True,
     )
     issues = [issue for issue in report.issues if issue.reason != BlockingReason.MISSING_INPUT]
+    if other_price is not None:
+        floor, cap = (price, other_price) if price_key == _LOW else (other_price, price)
+        issues.extend(price_band_issues(floor, cap))
     for item, key in ((eps, _EPS), (price, price_key)):
         if item is None or item.value is None:
             issues.append(

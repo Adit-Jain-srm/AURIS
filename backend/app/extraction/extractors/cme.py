@@ -8,6 +8,7 @@ from app.extraction.base import Emitter, ExtractionOutput
 from app.extraction.extractors.common import (
     Finder,
     ref_for_ruled_cell,
+    share_counts,
 )
 from app.extraction.numbers import find_numbers
 from app.extraction.periods import find_dates
@@ -23,7 +24,7 @@ _PCT_NETWORTH = re.compile(r"(?P<n>\d+(?:\.\d+)?)\s*%\s+of\s+net\s+worth", re.I)
 
 
 class CmeExtractor:
-    name = "cme-0.1.0"
+    name = "cme-0.2.0"
     doc_types = (DocumentType.CME_EXPOSURE,)
 
     def extract(self, ctx: SlideContext) -> ExtractionOutput:
@@ -45,6 +46,12 @@ class CmeExtractor:
             )
             em.not_found("exposure.as_of", "no exposure date")
         self._limits(em, ctx)
+        for label, key in (
+            ("Bank existing shares", "holding.bank_existing_shares"),
+            ("Bank proposed allotment shares", "holding.bank_proposed_allotment_shares"),
+        ):
+            for hit in share_counts(finder, label):
+                em.number(key, hit.number("n"), Unit.SHARES, hit.ref())
         return em.output()
 
     @staticmethod

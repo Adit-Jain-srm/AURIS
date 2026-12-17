@@ -11,7 +11,7 @@ Every fact the extraction layer produces. The financial and policy engines read 
 - `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have one value per item.
 - `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, audit). The mapping is proposed: it has not been checked against an approved sample template.
 
-162 fields, 54 mandatory.
+165 fields, 54 mandatory.
 
 ## Issuer
 
@@ -70,6 +70,9 @@ Every fact the extraction layer produces. The financial and policy engines read 
 | `holding.promoter_pre_shares` | Promoter & promoter group shares, pre-offer | shares | - | rhp | yes (critical if missing) | IPO Summary: Shareholding of Promoters |
 | `holding.public_pre_pct` | Public, pre-offer (%) | percent | - | rhp | - | IPO Summary: Shareholding of Public |
 | `holding.public_pre_shares` | Public shares, pre-offer | shares | - | rhp | - | IPO Summary: Shareholding of Public |
+| `holding.free_float_shares` | Post-issue free float shares | shares | - | market snapshot | - | IPO Summary: Post-issue free float |
+| `holding.bank_existing_shares` | Bank existing shares | shares | - | cme exposure | - | IC Note: Bank holding |
+| `holding.bank_proposed_allotment_shares` | Bank proposed allotment shares | shares | - | cme exposure | - | IC Note: Bank holding |
 
 ## Lock-in
 

@@ -22,7 +22,7 @@ from app.models import ExtractedField, FieldRole, ValidationStatus
 if TYPE_CHECKING:
     from app.calculations.validation import ValidationIssue
 
-ENGINE_VERSION = "calculation-foundation-0.1.0"
+ENGINE_VERSION = "calculation-foundation-0.2.0"
 
 
 class CalculationStatus(StrEnum):
@@ -111,13 +111,16 @@ class CalculationInput:
             entity=field.entity,
             evidence_id=field.evidence_id,
             role=field.role,
-            validation_status=field.validation_status,
+            validation_status=(
+                ValidationStatus.INVALID
+                if (field.value_decimal is not None or exact_value is not None)
+                and (exact_value is None or exact_original is None)
+                else field.validation_status
+            ),
             document_id=field.document_id,
             period_label=field.period,
             period_valid=period_valid,
-            original_value=(
-                Decimal(exact_original) if exact_original is not None else field.original_value
-            ),
+            original_value=Decimal(exact_original) if exact_original is not None else None,
             original_unit=field.original_unit,
         )
 
