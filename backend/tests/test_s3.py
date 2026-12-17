@@ -38,6 +38,7 @@ def _settings(tmp_path: Path, bucket: str) -> Settings:
         s3_secret_key=os.environ.get("AURIS_TEST_S3_SECRET_KEY", "auris-local-dev-secret"),
         s3_bucket=bucket,
         ocr_dpi=150,
+        review_interrupts=False,  # the review gate is covered in test_review.py
         _env_file=None,  # type: ignore[call-arg]
     )
 
