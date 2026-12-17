@@ -20,6 +20,23 @@ JSONType = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "post
 
 
 def upgrade() -> None:
+    # Before integration the review branch also used 0006. These databases already
+    # contain this migration's changes, but lack main's policy batch table.
+    context = op.get_context()
+    if not context.as_sql:
+        inspector = sa.inspect(op.get_bind())
+        if not inspector.has_table("policy_evaluation_batches"):
+            review_tables = {"sign_offs", "report_sections", "change_propagations"}
+            review_columns = {"source", "actor", "supersedes_id", "freshness_status", "input_hash", "inputs"}
+            if not (
+                review_tables <= set(inspector.get_table_names())
+                and review_columns <= {c["name"] for c in inspector.get_columns("policy_tests")}
+            ):
+                raise RuntimeError("Unrecognised revision 0006 schema. Check the database before upgrading.")
+            # Reuse the frozen 0006 DDL without altering any review data.
+            context.script.get_revision("0006").module.upgrade()
+            return
+
     with op.batch_alter_table("policy_tests") as batch:
         batch.add_column(
             sa.Column("source", sa.String(length=16), server_default="engine", nullable=False)
