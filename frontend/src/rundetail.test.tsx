@@ -161,6 +161,22 @@ describe("RunDetail", () => {
     expect(screen.queryByText(/989/)).not.toBeInTheDocument();
   });
 
+  it("explains the default-years note in plain words, and only on computed metrics", async () => {
+    const base = {
+      formula: "financial.pat_growth.v1", unit: "percent", validation_issues: [],
+      warnings: ["default_period_selected"],
+    };
+    show({ [`/api/runs/${run.id}/metrics`]: [
+      { ...base, id: "a", metric_key: "financial.revenue_growth", status: "computed", exact_value: "-4.76" },
+      { ...base, id: "b", metric_key: "financial.ebitda_margin", status: "blocked", blocked_reason: "missing_input" },
+    ] });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Calculations" }));
+    expect(await screen.findByText(/Years chosen by the default rule/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Years chosen by the default rule/)).toHaveLength(1);
+    expect(screen.queryByText(/default_period_selected/)).not.toBeInTheDocument();
+  });
+
   it("withholds stale values and keeps saved results if recalculation fails", async () => {
     const metric = {
       id: "m1", metric_key: "financial.pat_growth", formula: "financial.pat_growth.v1",
