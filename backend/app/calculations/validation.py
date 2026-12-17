@@ -89,13 +89,15 @@ def validate_inputs(
             expected_unit=expected_unit,
             expected_period=expected_period,
             actual_value=(
-                actual_value if actual_value is not None
+                actual_value
+                if actual_value is not None
                 else (item.value if item is not None else None)
             ),
             actual_unit=item.unit if item is not None else None,
             actual_period=(
-                item.period if item is not None and item.period is not None else
-                (item.period_label if item is not None else None)
+                item.period
+                if item is not None and item.period is not None
+                else (item.period_label if item is not None else None)
             ),
             detail=detail,
         )
@@ -161,9 +163,7 @@ def validate_inputs(
                 )
 
     present = [
-        item
-        for item in ordered
-        if isinstance(item.value, Decimal) and item.value.is_finite()
+        item for item in ordered if isinstance(item.value, Decimal) and item.value.is_finite()
     ]
     periods = [item.period for item in present]
     if expected_period is not None and any(
@@ -188,11 +188,7 @@ def validate_inputs(
     if require_same_period_length and periods and not _same_period_length(periods):
         reference = next((period for period in periods if period is not None), None)
         for item in present:
-            if (
-                reference is None
-                or item.period is None
-                or item.period.months != reference.months
-            ):
+            if reference is None or item.period is None or item.period.months != reference.months:
                 add_issue(
                     BlockingReason.PERIOD_INCOMPATIBLE,
                     item,
@@ -215,13 +211,15 @@ def validate_inputs(
                     expected_value=expected_accounting_basis,
                 )
     if len({basis for basis in bases if basis is not None}) > 1:
-        reference = next((item.accounting_basis for item in present if item.accounting_basis), None)
+        reference_basis = next(
+            (item.accounting_basis for item in present if item.accounting_basis), None
+        )
         for item in present:
-            if item.accounting_basis is not None and item.accounting_basis != reference:
+            if item.accounting_basis is not None and item.accounting_basis != reference_basis:
                 add_issue(
                     BlockingReason.ACCOUNTING_BASIS_MISMATCH,
                     item,
-                    expected_value=reference,
+                    expected_value=reference_basis,
                 )
 
     entities = {item.entity for item in present}
@@ -234,18 +232,18 @@ def validate_inputs(
                     expected_value=expected_entity,
                 )
     if require_same_entity and len(entities) > 1:
-        reference = next((item.entity for item in present), None)
+        reference_entity = present[0].entity
         for item in present:
-            if item.entity != reference:
+            if item.entity != reference_entity:
                 add_issue(
                     BlockingReason.ENTITY_MISMATCH,
                     item,
-                    expected_value=reference,
+                    expected_value=reference_entity,
                 )
 
     denominators = set(denominator_keys)
     for item in present:
-        if item.field_key not in denominators:
+        if item.field_key not in denominators or item.value is None:
             continue
         if item.value == Decimal(0):
             add_issue(BlockingReason.ZERO_DENOMINATOR, item)
@@ -269,8 +267,7 @@ def build_result(
 ) -> CalculationResult:
     """Build a safe result contract; invalid inputs can never yield a successful result."""
     lineage = tuple(
-        CalculationLineage.from_input(item)
-        for item in sorted(inputs, key=_input_sort_key)
+        CalculationLineage.from_input(item) for item in sorted(inputs, key=_input_sort_key)
     )
     if not report.valid:
         return CalculationResult(
@@ -323,14 +320,10 @@ def _unit_allowed(actual: Unit | None, expected: Unit | frozenset[Unit]) -> bool
 
 
 def _same_period(periods: list[Period | None]) -> bool:
-    if not periods or any(period is None for period in periods):
-        return False
-    labels = {period.label for period in periods}
-    return len(labels) == 1
+    labels = {period.label if period is not None else None for period in periods}
+    return len(labels) == 1 and None not in labels
 
 
 def _same_period_length(periods: list[Period | None]) -> bool:
-    if not periods or any(period is None or period.months is None for period in periods):
-        return False
-    lengths = {period.months for period in periods}
-    return len(lengths) == 1
+    lengths = {period.months if period is not None else None for period in periods}
+    return len(lengths) == 1 and None not in lengths

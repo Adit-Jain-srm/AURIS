@@ -34,7 +34,7 @@ class Period:
     kind: PeriodKind
     end: date
     months: int | None  # length of the period; None for "as at" points
-    start: date | None = None
+    start: date | None = None  # first day of the period, only when explicitly stated
 
     def __post_init__(self) -> None:
         if self.kind not in get_args(PeriodKind):
@@ -44,16 +44,27 @@ class Period:
             _require_date("start", self.start)
         if self.kind == "AS_AT":
             if self.months is not None or self.start is not None:
-                raise ValueError("AS_AT periods cannot have a start date or duration")
+                raise ValueError("an AS_AT point has no length and no start date")
             return
         if type(self.months) is not int:
             raise ValueError(f"{self.kind} months must be a whole number, got {self.months!r}")
-        if not 1 <= self.months <= 12:
-            raise ValueError(f"{self.kind} duration must be between 1 and 12 months")
         if self.start is not None and self.start >= self.end:
             raise ValueError("period start must be before period end")
-        if self.kind == "FY" and self.months != 12:
-            raise ValueError("FY periods must be twelve months")
+        ends_fiscal_year = (self.end.month, self.end.day) == (3, 31)
+        if self.kind == "FY":
+            if not ends_fiscal_year or self.months != 12:
+                raise ValueError(f"a fiscal year is 12 months ending 31 March, got {self.end}")
+            if self.start is not None and self.start != date(self.end.year - 1, 4, 1):
+                raise ValueError(f"a fiscal year starts on 1 April, got {self.start}")
+            return
+        if not 1 <= self.months <= 12:
+            raise ValueError(f"a stub is 1 to 12 months long, got {self.months}")
+        if self.start is not None and self.months != _months_touched(self.start, self.end):
+            raise ValueError(f"{self.months} months does not match {self.start} to {self.end}")
+        if ends_fiscal_year and self.months == 12:
+            april_start = date(self.end.year - 1, 4, 1)
+            if self.start is None or self.start == april_start:
+                raise ValueError("12 months ending 31 March is a fiscal year, not a stub")
 
     @property
     def label(self) -> str:
@@ -69,9 +80,14 @@ def _require_date(name: str, value: object) -> None:
         raise TypeError(f"period {name} must be a date, got {type(value).__name__}")
 
 
+def _months_touched(start: date, end: date) -> int:
+    """Calendar months from the month of `start` to the month of `end`, both included."""
+    return (end.year - start.year) * 12 + end.month - start.month + 1
+
+
 def fiscal_year(year: int) -> Period:
     """The fiscal year ending 31 March of `year`."""
-    return Period("FY", date(year, 3, 31), 12, date(year - 1, 4, 1))
+    return Period("FY", date(year, 3, 31), 12)
 
 
 def _months_since_fiscal_start(end: date) -> int:
@@ -81,13 +97,14 @@ def _months_since_fiscal_start(end: date) -> int:
 
 
 def stub_period(end: date, start: date | None = None) -> Period:
-    """Create a stub period, retaining a start only when explicitly supplied.
+    """The period ending on `end`; a full April-to-March year comes back as FY, not STUB.
 
-    Duration retains its fiscal-period classification; it is not inferred by counting
-    calendar months touched by explicit dates.
+    With a `start` date the length comes from the two dates. Without one, the period is taken
+    to run from 1 April, the start of the fiscal year.
     """
-    months = _months_since_fiscal_start(end)
-    if (end.month, end.day) == (3, 31) and (start is None or start == date(end.year - 1, 4, 1)):
+    months = _months_since_fiscal_start(end) if start is None else _months_touched(start, end)
+    full_year = months == 12 and (end.month, end.day) == (3, 31)
+    if full_year and (start is None or start == date(end.year - 1, 4, 1)):
         return Period("FY", end, 12, start)
     return Period("STUB", end, months, start)
 

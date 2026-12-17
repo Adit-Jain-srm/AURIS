@@ -122,11 +122,13 @@ def test_the_run_extracts_cited_facts_and_records_a_manifest(client: TestClient)
         exposure["original_unit"] == "INR_crore" and exposure["value_decimal"] == "500.2500000000"
     )
     with client.app.state.services.session_factory() as session:  # type: ignore[attr-defined]
-        stored = session.scalar(select(ExtractedField).where(
-            ExtractedField.run_id == uuid.UUID(run_id),
-            ExtractedField.field_key == "exposure.capital_market_total",
-            ExtractedField.role == FieldRole.CANONICAL,
-        ))
+        stored = session.scalar(
+            select(ExtractedField).where(
+                ExtractedField.run_id == uuid.UUID(run_id),
+                ExtractedField.field_key == "exposure.capital_market_total",
+                ExtractedField.role == FieldRole.CANONICAL,
+            )
+        )
         assert stored is not None
         assert stored.value_decimal_exact == "500.25"
         assert stored.original_value_exact == "500.25"
@@ -175,14 +177,14 @@ def test_period_metadata_conflict_is_preserved_in_serialized_exception(client: T
             "fin.pat",
             "23.45",
             Unit.INR_CRORE,
-            period=Period("FY", date(2026, 3, 31), 12),
+            period=Period("STUB", date(2025, 12, 31), 12, date(2025, 1, 2)),
             page=1,
         ),
         num(
             "fin.pat",
             "23.45",
             Unit.INR_CRORE,
-            period=Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1)),
+            period=Period("STUB", date(2025, 12, 31), 12, date(2025, 1, 1)),
             page=2,
             document="other.pdf",
         ),
@@ -215,27 +217,15 @@ def test_period_metadata_conflict_is_preserved_in_serialized_exception(client: T
     conflict = next(
         item
         for item in response.json()
-        if item["field_key"] == "fin.pat"
-        and item["details"]["period_metadata_conflict"] is True
+        if item["field_key"] == "fin.pat" and item["details"]["period_metadata_conflict"] is True
     )
     assert conflict["candidate_ids"] == ["candidate-a", "candidate-b"]
     assert conflict["evidence_ids"] == ["evidence-a", "evidence-b"]
-    assert conflict["details"]["period_metadata"] == [
-        {
-            "candidate_index": 0,
-            "kind": "FY",
-            "start": None,
-            "end": "2026-03-31",
-            "months": 12,
-        },
-        {
-            "candidate_index": 1,
-            "kind": "FY",
-            "start": "2025-04-01",
-            "end": "2026-03-31",
-            "months": 12,
-        },
-    ]
+    metadata = conflict["details"]["period_metadata"]
+    assert [m["candidate_index"] for m in metadata] == [0, 1]
+    assert [m["start"] for m in metadata] == ["2025-01-02", "2025-01-01"]
+    assert [m["evidence_page"] for m in metadata] == [1, 2]
+    assert all((m["kind"], m["months"], m["end"]) == ("STUB", 12, "2025-12-31") for m in metadata)
 
 
 def test_coverage_reports_what_was_found_and_what_is_missing(client: TestClient) -> None:

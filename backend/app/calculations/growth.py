@@ -145,9 +145,7 @@ def _calculate_growth(
         and _is_finite(previous.value)
         and not _comparable_periods(current, previous)
     ):
-        issues.append(
-            _period_issue(field_key, current, previous)
-        )
+        issues.append(_period_issue(field_key, current, previous))
 
     final_report = ValidationReport(tuple(sorted(issues, key=_issue_sort_key)))
     if not final_report.valid:
@@ -196,12 +194,12 @@ def _issue(
         expected_value=expected_value,
         expected_unit=expected_unit,
         expected_period=expected_period,
-        actual_value=actual_value if actual_value is not None else (
-            item.value if item is not None else None
-        ),
-        actual_unit=actual_unit if actual_unit is not None else (
-            item.unit if item is not None else None
-        ),
+        actual_value=actual_value
+        if actual_value is not None
+        else (item.value if item is not None else None),
+        actual_unit=actual_unit
+        if actual_unit is not None
+        else (item.unit if item is not None else None),
         actual_period=actual_period if actual_period is not None else _period_metadata(item),
         detail=detail,
     )

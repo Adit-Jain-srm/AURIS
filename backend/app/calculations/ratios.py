@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, localcontext
+from typing import TypeGuard
 
 from app.calculations.contracts import (
     BlockingReason,
@@ -120,7 +121,8 @@ def calculate_roe(
     if (
         normalized_opening is not None
         and normalized_closing is not None
-        and _finite_values(normalized_opening, normalized_closing)
+        and _is_finite(normalized_opening.value)
+        and _is_finite(normalized_closing.value)
     ):
         average_equity = _average(normalized_opening.value, normalized_closing.value)
         if average_equity == Decimal(0):
@@ -185,10 +187,7 @@ def calculate_debt_to_equity(
     supplied = tuple(item for item, _ in expected if item is not None)
     report = validate_inputs(
         supplied,
-        [
-            InputRequirement(key, frozenset(MONEY_UNITS), require_period=True)
-            for _, key in expected
-        ],
+        [InputRequirement(key, frozenset(MONEY_UNITS), require_period=True) for _, key in expected],
         require_accounting_basis=True,
         require_same_entity=True,
     )
@@ -380,28 +379,17 @@ def _roe_periods_match(
         return False
     if pat_period.start is None:
         return False
-    return (
-        opening_period.end == pat_period.start
-        and closing_period.end == pat_period.end
-    )
+    return opening_period.end == pat_period.start and closing_period.end == pat_period.end
 
 
 def _same_periods(*items: CalculationInput) -> bool:
-    periods = [item.period for item in items]
-    if any(
-        period is None
-        or not item.period_valid
-        or period.kind not in _SUPPORTED_PERIOD_KINDS
-        for item, period in zip(items, periods, strict=True)
-    ):
-        return False
-    first = periods[0]
-    return all(
-        period.kind == first.kind
-        and period.end == first.end
-        and period.months == first.months
-        for period in periods[1:]
-    )
+    periods = set()
+    for item in items:
+        period = item.period
+        if period is None or not item.period_valid or period.kind not in _SUPPORTED_PERIOD_KINDS:
+            return False
+        periods.add((period.kind, period.end, period.months))
+    return len(periods) == 1
 
 
 def _average(first: Decimal, second: Decimal) -> Decimal:
@@ -431,7 +419,7 @@ def _find(
     return next((item for item in inputs if item.field_id == original.field_id), None)
 
 
-def _is_finite(value: Decimal | None) -> bool:
+def _is_finite(value: Decimal | None) -> TypeGuard[Decimal]:
     return isinstance(value, Decimal) and value.is_finite()
 
 
@@ -457,9 +445,9 @@ def _issue(
         field_key=field_key or (item.field_key if item is not None else None),
         expected_value=expected_value,
         expected_period=expected_period,
-        actual_value=actual_value if actual_value is not None else (
-            item.value if item is not None else None
-        ),
+        actual_value=actual_value
+        if actual_value is not None
+        else (item.value if item is not None else None),
         actual_unit=item.unit if item is not None else None,
         actual_period=actual_period if actual_period is not None else _period_metadata(item),
         detail=detail,

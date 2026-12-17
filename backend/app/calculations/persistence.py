@@ -69,7 +69,7 @@ def numeric_compatibility_projection(value: Decimal | None) -> Decimal | None:
         return None
     parts = value.as_tuple()
     digits = list(parts.digits)
-    exponent = parts.exponent
+    exponent = int(parts.exponent)  # Finite Decimals always have integer exponents.
     while digits and digits[-1] == 0:
         digits.pop()
         exponent += 1
@@ -110,8 +110,10 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
         session.execute(
             update(Metric)
             .where(
-                Metric.run_id == run_id, Metric.metric_key == result.metric_key,
-                Metric.snapshot_hash.is_not(None), Metric.snapshot_hash != snapshot,
+                Metric.run_id == run_id,
+                Metric.metric_key == result.metric_key,
+                Metric.snapshot_hash.is_not(None),
+                Metric.snapshot_hash != snapshot,
             )
             .values(freshness_status=FRESHNESS_STALE, status=MetricStatus.STALE)
         )
@@ -121,14 +123,17 @@ def persist_result(session: Session, run_id: Any, result: CalculationResult) -> 
     compatibility = numeric_compatibility_projection(result.value)
     blocked_reason = ",".join(reason.value for reason in result.blocking_reasons) or None
     for _attempt in range(5):
-        revision = int(
-            session.scalar(
-                select(func.max(Metric.revision)).where(
-                    Metric.run_id == run_id, Metric.metric_key == result.metric_key
+        revision = (
+            int(
+                session.scalar(
+                    select(func.max(Metric.revision)).where(
+                        Metric.run_id == run_id, Metric.metric_key == result.metric_key
+                    )
                 )
+                or 0
             )
-            or 0
-        ) + 1
+            + 1
+        )
         row = Metric(
             run_id=run_id,
             metric_key=result.metric_key,
@@ -227,14 +232,18 @@ def _issue_payload(issue: Any) -> dict[str, Any]:
         "expected_unit": (
             sorted(unit.value for unit in expected_unit)
             if isinstance(expected_unit, frozenset)
-            else expected_unit.value if expected_unit else None
+            else expected_unit.value
+            if expected_unit
+            else None
         ),
         "expected_period": _period_payload(issue.expected_period)
-        if hasattr(issue.expected_period, "kind") else issue.expected_period,
+        if hasattr(issue.expected_period, "kind")
+        else issue.expected_period,
         "actual_value": _decimal_or_string(issue.actual_value),
         "actual_unit": issue.actual_unit.value if issue.actual_unit else None,
         "actual_period": _period_payload(issue.actual_period)
-        if hasattr(issue.actual_period, "kind") else issue.actual_period,
+        if hasattr(issue.actual_period, "kind")
+        else issue.actual_period,
         "detail": issue.detail,
     }
 

@@ -189,7 +189,7 @@ def test_unit_after_number() -> None:
 def test_fiscal_year_and_stub_periods() -> None:
     fy = fiscal_year(2026)
     assert (fy.label, fy.end, fy.months) == ("FY2026", date(2026, 3, 31), 12)
-    assert fy.start == date(2025, 4, 1)
+    assert fy.start is None  # The FY label alone does not supply an explicit start.
     stub = stub_period(date(2026, 6, 30))
     assert (stub.label, stub.months) == ("3M_to_2026-06-30", 3)
     assert stub.start is None

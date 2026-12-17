@@ -10,6 +10,7 @@ from decimal import (
     InvalidOperation,
     localcontext,
 )
+from typing import TypeGuard
 
 from app.calculations.contracts import (
     ENGINE_VERSION,
@@ -223,9 +224,7 @@ def _calculate_market_cap(
     )
     issues = list(share_result.validation_issues)
     issues.extend(
-        issue
-        for issue in price_report.issues
-        if issue.reason != BlockingReason.MISSING_INPUT
+        issue for issue in price_report.issues if issue.reason != BlockingReason.MISSING_INPUT
     )
     for item, key in ((price_floor, _LOW_KEY), (price_cap, _HIGH_KEY)):
         if item is None or item.value is None:
@@ -337,10 +336,10 @@ def _calculate_market_cap(
 
 def _exact_add(left: Decimal, right: Decimal) -> Decimal:
     """Add finite Decimals without rounding significant digits."""
-    left_tuple = left.as_tuple()
-    right_tuple = right.as_tuple()
+    left_exponent = int(left.as_tuple().exponent)
+    right_exponent = int(right.as_tuple().exponent)
     max_adjusted = max(left.adjusted(), right.adjusted())
-    min_exponent = min(left_tuple.exponent, right_tuple.exponent)
+    min_exponent = min(left_exponent, right_exponent)
     precision = max(
         28,
         max_adjusted - min_exponent + 2,
@@ -351,8 +350,8 @@ def _exact_add(left: Decimal, right: Decimal) -> Decimal:
         or max(
             abs(left.adjusted()),
             abs(right.adjusted()),
-            abs(left_tuple.exponent),
-            abs(right_tuple.exponent),
+            abs(left_exponent),
+            abs(right_exponent),
         )
         > _MAX_ARITHMETIC_EXPONENT
     ):
@@ -362,9 +361,11 @@ def _exact_add(left: Decimal, right: Decimal) -> Decimal:
         context.Emax = _MAX_ARITHMETIC_EXPONENT
         context.Emin = -_MAX_ARITHMETIC_EXPONENT
         result = left + right
-    if not result.is_finite() or max(
-        abs(result.adjusted()), abs(result.as_tuple().exponent)
-    ) > _MAX_ARITHMETIC_EXPONENT:
+    if (
+        not result.is_finite()
+        or max(abs(result.adjusted()), abs(int(result.as_tuple().exponent)))
+        > _MAX_ARITHMETIC_EXPONENT
+    ):
         raise InvalidOperation("share addition result exceeds supported arithmetic bounds")
     return result
 
@@ -437,9 +438,9 @@ def _issue(
         expected_value=expected_value,
         actual_value=actual_value if actual_value is not None else (item.value if item else None),
         actual_unit=item.unit if item is not None else None,
-        actual_period=item.period if item is not None and item.period is not None else (
-            item.period_label if item is not None else None
-        ),
+        actual_period=item.period
+        if item is not None and item.period is not None
+        else (item.period_label if item is not None else None),
         detail=detail,
     )
 
@@ -449,7 +450,7 @@ def _append_unique(issues: list[ValidationIssue], issue: ValidationIssue) -> Non
         issues.append(issue)
 
 
-def _is_finite(value: Decimal | None) -> bool:
+def _is_finite(value: Decimal | None) -> TypeGuard[Decimal]:
     return isinstance(value, Decimal) and value.is_finite()
 
 

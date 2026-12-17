@@ -76,8 +76,13 @@ def create_app(
         allow_headers=["*"],
     )
     for router in (
-        system.router, documents.router, evidence.router, runs.router,
-        facts.router, metrics.router, exports.router,
+        system.router,
+        documents.router,
+        evidence.router,
+        runs.router,
+        facts.router,
+        metrics.router,
+        exports.router,
     ):
         app.include_router(router)
     return app

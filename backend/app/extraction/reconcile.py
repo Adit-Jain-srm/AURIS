@@ -87,19 +87,16 @@ def agree(a: Candidate, b: Candidate) -> bool:
     return bool(va == vb)
 
 
-def _period_signature(candidate: Candidate) -> tuple[object, ...] | None:
-    """Return every represented period boundary; missing metadata stays explicit."""
-    period = candidate.period
-    if period is None:
-        return None
-    return (period.kind, period.start, period.end, period.months)
-
-
 def _period_metadata_conflicts(a: Candidate, b: Candidate) -> bool:
-    """Compare period boundaries only for fields whose catalogue contract is periodic."""
+    """Unknown starts are compatible. Never assume two different explicit starts agree."""
     if get_spec(a.field_key).periodic not in {"flow", "point"}:
         return False
-    return _period_signature(a) != _period_signature(b)
+    left, right = a.period, b.period
+    if left is None or right is None:
+        return left != right
+    return (left.kind, left.end, left.months) != (right.kind, right.end, right.months) or (
+        left.start is not None and right.start is not None and left.start != right.start
+    )
 
 
 def _period_details(candidate: Candidate, index: int) -> dict[str, object]:
@@ -116,7 +113,6 @@ def _period_details(candidate: Candidate, index: int) -> dict[str, object]:
         "end": period.end.isoformat() if period else None,
         "months": period.months if period else None,
     }
-
 
 
 def _describe(c: Candidate) -> str:
@@ -203,7 +199,30 @@ def _reconcile_group(
     )
     chosen = leaders[0]
     needs_review = candidates[chosen].status == ValidationStatus.NEEDS_REVIEW
-    supporting = [i for i in valid if i != chosen and agree(candidates[chosen], candidates[i])]
+    # A leader with an unknown start must not bridge two incompatible dates.
+    starts = {
+        p.start for i in valid if (p := candidates[i].period) is not None and p.start is not None
+    }
+    lead_period = candidates[chosen].period
+    ambiguous_lead = (
+        spec.periodic in {"flow", "point"}
+        and len(starts) > 1
+        and (lead_period is None or lead_period.start is None)
+    )
+    period_conflicts = [
+        i
+        for i in valid
+        if i != chosen
+        and (
+            _period_metadata_conflicts(candidates[chosen], candidates[i])
+            or (ambiguous_lead and (p := candidates[i].period) is not None and p.start is not None)
+        )
+    ]
+    supporting = [
+        i
+        for i in valid
+        if i != chosen and i not in period_conflicts and agree(candidates[chosen], candidates[i])
+    ]
     competing = [i for i in valid if i != chosen and i not in supporting]
     status = (
         ValidationStatus.NEEDS_REVIEW if (competing or needs_review) else ValidationStatus.VALID
@@ -211,16 +230,15 @@ def _reconcile_group(
     note = ""
     if competing:
         same_tier = any(tier(i) == best_tier for i in competing)
-        period_conflicts = [
-            i
-            for i in competing
-            if _period_metadata_conflicts(candidates[chosen], candidates[i])
-        ]
         values = "; ".join(_describe(candidates[i]) for i in [chosen, *competing])
         lead = candidates[chosen]
         title = f"{spec.label}: sources disagree"
         if period_conflicts:
-            title += " on reporting-period metadata"
+            title += (
+                " on reporting-period start dates"
+                if len(starts) > 1
+                else " on reporting-period metadata"
+            )
         if lead.entity:
             title += f" ({lead.entity})"
         if lead.period is not None:
@@ -239,11 +257,7 @@ def _reconcile_group(
             if period_conflicts
             else []
         )
-        period_starts = sorted({
-            candidates[i].period.start.isoformat()
-            for i in [chosen, *period_conflicts]
-            if candidates[i].period is not None and candidates[i].period.start is not None
-        })
+        period_starts = sorted(d.isoformat() for d in starts)
         period_text = (
             " Period metadata by candidate (kind/start/end/months): "
             + "; ".join(

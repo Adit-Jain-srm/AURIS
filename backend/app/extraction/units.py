@@ -62,11 +62,15 @@ def to_crore(value: Decimal, unit: Unit) -> Decimal:
     # Every supported money denomination differs from INR crore by an exact power of ten.
     # Shift the Decimal exponent to avoid ambient-context rounding for long source values.
     shifts = {
-        Unit.INR: -7, Unit.INR_THOUSAND: -4, Unit.INR_LAKH: -2,
-        Unit.INR_MILLION: -1, Unit.INR_CRORE: 0, Unit.INR_BILLION: 2,
+        Unit.INR: -7,
+        Unit.INR_THOUSAND: -4,
+        Unit.INR_LAKH: -2,
+        Unit.INR_MILLION: -1,
+        Unit.INR_CRORE: 0,
+        Unit.INR_BILLION: 2,
     }
     sign, digits, exponent = value.as_tuple()
-    return Decimal((sign, digits, exponent + shifts[unit]))
+    return Decimal((sign, digits, int(exponent) + shifts[unit]))
 
 
 def normalize(value: Decimal, unit: Unit) -> tuple[Decimal, Unit]:

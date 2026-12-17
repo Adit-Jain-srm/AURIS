@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -23,7 +24,7 @@ from app.calculations.persistence import (
 )
 from app.calculations.validation import ValidationIssue
 from app.db import Base, make_engine
-from app.extraction.periods import fiscal_year
+from app.extraction.periods import Period
 from app.extraction.units import Unit
 from app.models import FieldRole, Metric, MetricStatus, Run, RunStatus, ValidationStatus
 
@@ -43,25 +44,47 @@ def session() -> Session:
 
 def _result(status: CalculationStatus = CalculationStatus.COMPUTED) -> CalculationResult:
     item = CalculationInput(
-        field_id=uuid.uuid4(), field_key="fin.pat",
-        value=Decimal("12345678901234567890.123456789123"), unit=Unit.INR_CRORE,
-        period=fiscal_year(2026), accounting_basis="standalone", entity="issuer",
-        evidence_id="ev_source", role=FieldRole.CANONICAL,
-        validation_status=ValidationStatus.VALID, document_id=uuid.uuid4(),
+        field_id=uuid.uuid4(),
+        field_key="fin.pat",
+        value=Decimal("12345678901234567890.123456789123"),
+        unit=Unit.INR_CRORE,
+        period=Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1)),
+        accounting_basis="standalone",
+        entity="issuer",
+        evidence_id="ev_source",
+        role=FieldRole.CANONICAL,
+        validation_status=ValidationStatus.VALID,
+        document_id=uuid.uuid4(),
         original_value=Decimal("123456789012345678901.123456789123"),
         original_unit="INR_crore",
     )
     reasons = (BlockingReason.MISSING_INPUT,) if status == CalculationStatus.BLOCKED else ()
-    issue = (ValidationIssue(BlockingReason.MISSING_INPUT, field_key="fin.pat",
-                             detail="input unavailable"),) if reasons else ()
-    value = (None if status in {CalculationStatus.BLOCKED, CalculationStatus.MANUAL_REVIEW}
-             else Decimal("12345678901234567890123456789.123456789123"))
+    issue = (
+        (
+            ValidationIssue(
+                BlockingReason.MISSING_INPUT, field_key="fin.pat", detail="input unavailable"
+            ),
+        )
+        if reasons
+        else ()
+    )
+    value = (
+        None
+        if status in {CalculationStatus.BLOCKED, CalculationStatus.MANUAL_REVIEW}
+        else Decimal("12345678901234567890123456789.123456789123")
+    )
     return CalculationResult(
-        metric_key="financial.pat_growth", value=value, unit=Unit.PERCENT,
-        formula_id="financial.pat_growth.v1", formula_version="1",
-        engine_version=ENGINE_VERSION, status=status,
-        inputs=(CalculationLineage.from_input(item),), blocking_reasons=reasons,
-        warnings=(CalculationWarning.NEGATIVE_REVENUE,), validation_issues=issue,
+        metric_key="financial.pat_growth",
+        value=value,
+        unit=Unit.PERCENT,
+        formula_id="financial.pat_growth.v1",
+        formula_version="1",
+        engine_version=ENGINE_VERSION,
+        status=status,
+        inputs=(CalculationLineage.from_input(item),),
+        blocking_reasons=reasons,
+        warnings=(CalculationWarning.NEGATIVE_REVENUE,),
+        validation_issues=issue,
     )
 
 
@@ -86,12 +109,17 @@ def test_exact_value_lineage_and_numeric_projection_are_lossless_or_null(session
     assert payload_input["original_value"] == str(result.inputs[0].original_value)
     assert payload_input["evidence_id"] == "ev_source"
     assert payload_input["period"] == {
-        "kind": "FY", "start": "2025-04-01", "end": "2026-03-31", "months": 12
+        "kind": "FY",
+        "start": "2025-04-01",
+        "end": "2026-03-31",
+        "months": 12,
     }
     assert restored.result_payload["warnings"] == ["negative_revenue"]  # type: ignore[index]
 
 
-def test_representable_legacy_numeric_column_is_populated_without_rounding(session: Session) -> None:
+def test_representable_legacy_numeric_column_is_populated_without_rounding(
+    session: Session,
+) -> None:
     run_id = _run(session)
     result = replace(_result(), value=Decimal("123.125"))
     row = persist_result(session, run_id, result)
@@ -102,9 +130,9 @@ def test_representable_legacy_numeric_column_is_populated_without_rounding(sessi
 
 def test_numeric_projection_never_rounds_and_accepts_exact_values() -> None:
     assert numeric_compatibility_projection(Decimal("123.125")) == Decimal("123.1250000000")
-    assert numeric_compatibility_projection(
-        Decimal("1234567890123456789012345678")
-    ) == Decimal("1234567890123456789012345678.0000000000")
+    assert numeric_compatibility_projection(Decimal("1234567890123456789012345678")) == Decimal(
+        "1234567890123456789012345678.0000000000"
+    )
     assert numeric_compatibility_projection(Decimal("0.12345678901")) is None
     assert numeric_compatibility_projection(Decimal("1E+29")) is None
 
@@ -131,8 +159,10 @@ def test_snapshot_idempotency_revision_and_formula_engine_identity(session: Sess
     assert fourth.revision == 4
 
 
-@pytest.mark.parametrize("status", [CalculationStatus.BLOCKED, CalculationStatus.CONDITIONAL,
-                                     CalculationStatus.MANUAL_REVIEW])
+@pytest.mark.parametrize(
+    "status",
+    [CalculationStatus.BLOCKED, CalculationStatus.CONDITIONAL, CalculationStatus.MANUAL_REVIEW],
+)
 def test_noncomputed_status_and_validation_payload_are_preserved(
     session: Session, status: CalculationStatus
 ) -> None:

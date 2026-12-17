@@ -101,7 +101,8 @@ def test_computed_result_requires_a_decimal_value() -> None:
 
 
 @pytest.mark.parametrize(
-    "status", [CalculationStatus.BLOCKED, CalculationStatus.CONDITIONAL, CalculationStatus.MANUAL_REVIEW]
+    "status",
+    [CalculationStatus.BLOCKED, CalculationStatus.CONDITIONAL, CalculationStatus.MANUAL_REVIEW],
 )
 def test_non_computed_result_statuses_allow_missing_value(status: CalculationStatus) -> None:
     result = CalculationResult(
@@ -211,7 +212,7 @@ def test_extracted_field_start_date_is_preserved_in_calculation_input() -> None:
 
     adapted = CalculationInput.from_extracted_field(field)
 
-    assert adapted.period == fiscal_year(2026)
+    assert adapted.period == Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1))
     assert adapted.period.start == date(2025, 4, 1)
     assert adapted.period_valid
 
@@ -659,11 +660,15 @@ def test_negative_revenue_is_non_blocking_warning() -> None:
 
 @pytest.mark.parametrize("missing", ["current", "previous"])
 def test_growth_missing_inputs_are_blocked(missing: str) -> None:
-    current = None if missing == "current" else growth_item(
-        "fin.revenue_from_operations", "100", fiscal_year(2026)
+    current = (
+        None
+        if missing == "current"
+        else growth_item("fin.revenue_from_operations", "100", fiscal_year(2026))
     )
-    previous = None if missing == "previous" else growth_item(
-        "fin.revenue_from_operations", "50", fiscal_year(2025)
+    previous = (
+        None
+        if missing == "previous"
+        else growth_item("fin.revenue_from_operations", "50", fiscal_year(2025))
     )
 
     result = calculate_revenue_growth(current, previous)
@@ -993,7 +998,12 @@ def test_margins_block_invalid_status_evidence_and_unit(
     calculator, numerator_key: str, denominator_key: str
 ) -> None:
     invalid_status = calculator(
-        item(key=numerator_key, value="10", period=fiscal_year(2026), status=ValidationStatus.NEEDS_REVIEW),
+        item(
+            key=numerator_key,
+            value="10",
+            period=fiscal_year(2026),
+            status=ValidationStatus.NEEDS_REVIEW,
+        ),
         item(key=denominator_key, value="20", period=fiscal_year(2026)),
     )
     missing_evidence = calculator(
@@ -1032,8 +1042,20 @@ def test_margins_require_matching_basis_and_entity(
         item(key=denominator_key, value="20", period=fiscal_year(2026), entity="Issuer B"),
     )
     same = calculator(
-        item(key=numerator_key, value="10", period=fiscal_year(2026), basis="standalone", entity="Issuer A"),
-        item(key=denominator_key, value="20", period=fiscal_year(2026), basis="standalone", entity="Issuer A"),
+        item(
+            key=numerator_key,
+            value="10",
+            period=fiscal_year(2026),
+            basis="standalone",
+            entity="Issuer A",
+        ),
+        item(
+            key=denominator_key,
+            value="20",
+            period=fiscal_year(2026),
+            basis="standalone",
+            entity="Issuer A",
+        ),
     )
 
     assert basis.status == CalculationStatus.BLOCKED
@@ -1060,8 +1082,8 @@ def test_margins_accept_matching_periods(periods) -> None:
 
 
 def test_ebitda_margin_blocks_different_explicit_period_starts() -> None:
-    numerator_period = Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1))
-    denominator_period = Period("FY", date(2026, 3, 31), 12, date(2025, 4, 2))
+    numerator_period = stub_period(date(2025, 12, 31), date(2025, 1, 1))
+    denominator_period = stub_period(date(2025, 12, 31), date(2025, 1, 2))
 
     result = calculate_ebitda_margin(
         item(key="kpi.ebitda", value="10", period=numerator_period),
@@ -1153,7 +1175,9 @@ def test_margins_retain_compatibility_when_period_start_is_unavailable(
         (stub_period(date(2026, 6, 30)), None),
     ],
 )
-def test_margins_block_non_matching_or_invalid_periods(numerator_period, denominator_period) -> None:
+def test_margins_block_non_matching_or_invalid_periods(
+    numerator_period, denominator_period
+) -> None:
     result = calculate_ebitda_margin(
         item(key="kpi.ebitda", value="10", period=numerator_period),
         item(key="fin.revenue_from_operations", value="20", period=denominator_period),
@@ -1183,7 +1207,10 @@ def test_margins_normalize_different_supported_units_without_intermediate_roundi
     assert result.status == CalculationStatus.COMPUTED
     assert result.value == Decimal("100.00")
     assert all(source.unit == Unit.INR_CRORE for source in result.inputs)
-    assert next(source for source in result.inputs if source.field_key == "kpi.ebitda").original_unit == Unit.INR_MILLION.value
+    assert (
+        next(source for source in result.inputs if source.field_key == "kpi.ebitda").original_unit
+        == Unit.INR_MILLION.value
+    )
 
 
 def _unsafe_margin_item(key: str, value: str, period) -> CalculationInput:
@@ -1209,6 +1236,10 @@ def test_margins_block_non_finite_numerator_and_denominator(value: str) -> None:
     assert BlockingReason.INVALID_FACT in denominator.blocking_reasons
 
 
+# ROE requires the reporting period to carry an explicit opening date.
+_ROE_FY26 = Period("FY", date(2026, 3, 31), 12, date(2025, 4, 1))
+
+
 def roe_item(key: str, value: str, period, **kwargs) -> CalculationInput:
     return item(key=key, value=value, period=period, **kwargs)
 
@@ -1219,7 +1250,7 @@ def debt_item(key: str, value: str, period, **kwargs) -> CalculationInput:
 
 def test_roe_computes_average_equity_with_formula_metadata_and_lineage() -> None:
     result = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), evidence="pat-evidence"),
+        roe_item("fin.pat", "10", _ROE_FY26, evidence="pat-evidence"),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1)), evidence="opening-evidence"),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31)), evidence="closing-evidence"),
     )
@@ -1239,9 +1270,21 @@ def test_roe_computes_average_equity_with_formula_metadata_and_lineage() -> None
 @pytest.mark.parametrize(
     "missing_args",
     [
-        (None, roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))), roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31)))),
-        (roe_item("fin.pat", "10", fiscal_year(2026)), None, roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31)))),
-        (roe_item("fin.pat", "10", fiscal_year(2026)), roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))), None),
+        (
+            None,
+            roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
+            roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
+        ),
+        (
+            roe_item("fin.pat", "10", _ROE_FY26),
+            None,
+            roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
+        ),
+        (
+            roe_item("fin.pat", "10", _ROE_FY26),
+            roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
+            None,
+        ),
     ],
 )
 def test_roe_blocks_missing_required_inputs(missing_args) -> None:
@@ -1261,7 +1304,7 @@ def test_roe_blocks_missing_required_inputs(missing_args) -> None:
 )
 def test_roe_blocks_non_positive_average_equity(opening: str, closing: str, reason) -> None:
     result = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026)),
+        roe_item("fin.pat", "10", _ROE_FY26),
         roe_item("fin.total_equity", opening, as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", closing, as_at(date(2026, 3, 31))),
     )
@@ -1272,7 +1315,7 @@ def test_roe_blocks_non_positive_average_equity(opening: str, closing: str, reas
 
 def test_roe_allows_negative_pat_and_rounds_final_result() -> None:
     result = calculate_roe(
-        roe_item("fin.pat", "-1.005", fiscal_year(2026)),
+        roe_item("fin.pat", "-1.005", _ROE_FY26),
         roe_item("fin.total_equity", "2", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "2", as_at(date(2026, 3, 31))),
     )
@@ -1299,7 +1342,7 @@ def test_roe_accepts_exact_stub_start_and_end_boundaries() -> None:
 )
 def test_roe_rejects_opening_equity_not_at_exact_fy_start(opening_date: date) -> None:
     result = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026)),
+        roe_item("fin.pat", "10", _ROE_FY26),
         roe_item("fin.total_equity", "40", as_at(opening_date)),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
     )
@@ -1321,7 +1364,7 @@ def test_roe_rejects_mismatched_or_non_as_at_equity_boundaries(
     opening_period, closing_period
 ) -> None:
     result = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026)),
+        roe_item("fin.pat", "10", _ROE_FY26),
         roe_item("fin.total_equity", "40", opening_period),
         roe_item("fin.total_equity", "60", closing_period),
     )
@@ -1366,39 +1409,55 @@ def test_roe_blocks_entity_and_accounting_basis_mismatch(mutator) -> None:
     key, value = mutator()
     base = {key: value}
     result = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), entity="Issuer A", basis="consolidated"),
-        roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1)), entity="Issuer A", basis="consolidated"),
-        roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31)), entity=base.get("entity", "Issuer A"), basis=base.get("basis", "consolidated")),
+        roe_item("fin.pat", "10", _ROE_FY26, entity="Issuer A", basis="consolidated"),
+        roe_item(
+            "fin.total_equity",
+            "40",
+            as_at(date(2025, 4, 1)),
+            entity="Issuer A",
+            basis="consolidated",
+        ),
+        roe_item(
+            "fin.total_equity",
+            "60",
+            as_at(date(2026, 3, 31)),
+            entity=base.get("entity", "Issuer A"),
+            basis=base.get("basis", "consolidated"),
+        ),
     )
 
-    expected = BlockingReason.ENTITY_MISMATCH if key == "entity" else BlockingReason.ACCOUNTING_BASIS_MISMATCH
+    expected = (
+        BlockingReason.ENTITY_MISMATCH
+        if key == "entity"
+        else BlockingReason.ACCOUNTING_BASIS_MISMATCH
+    )
     assert result.status == CalculationStatus.BLOCKED
     assert expected in result.blocking_reasons
 
 
 def test_roe_blocks_missing_basis_evidence_invalid_status_units_periods_and_non_finite() -> None:
     missing_basis = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), basis=None),
+        roe_item("fin.pat", "10", _ROE_FY26, basis=None),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
     )
     missing_evidence = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), evidence=None),
+        roe_item("fin.pat", "10", _ROE_FY26, evidence=None),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
     )
     invalid_status = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), status=ValidationStatus.NEEDS_REVIEW),
+        roe_item("fin.pat", "10", _ROE_FY26, status=ValidationStatus.NEEDS_REVIEW),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
     )
     unsupported_unit = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026), unit=Unit.PERCENT),
+        roe_item("fin.pat", "10", _ROE_FY26, unit=Unit.PERCENT),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "60", as_at(date(2026, 3, 31))),
     )
     incompatible_period = calculate_roe(
-        roe_item("fin.pat", "10", fiscal_year(2026)),
+        roe_item("fin.pat", "10", _ROE_FY26),
         roe_item("fin.total_equity", "40", as_at(date(2025, 4, 1))),
         roe_item("fin.total_equity", "60", as_at(date(2025, 4, 30))),
     )
@@ -1439,9 +1498,21 @@ def test_debt_to_equity_computes_combined_borrowings_and_excludes_leases() -> No
 @pytest.mark.parametrize(
     "missing_args",
     [
-        (None, debt_item("fin.borrowings_short_term", "10", as_at(date(2026, 3, 31))), debt_item("fin.total_equity", "100", as_at(date(2026, 3, 31)))),
-        (debt_item("fin.borrowings_long_term", "20", as_at(date(2026, 3, 31))), None, debt_item("fin.total_equity", "100", as_at(date(2026, 3, 31)))),
-        (debt_item("fin.borrowings_long_term", "20", as_at(date(2026, 3, 31))), debt_item("fin.borrowings_short_term", "10", as_at(date(2026, 3, 31))), None),
+        (
+            None,
+            debt_item("fin.borrowings_short_term", "10", as_at(date(2026, 3, 31))),
+            debt_item("fin.total_equity", "100", as_at(date(2026, 3, 31))),
+        ),
+        (
+            debt_item("fin.borrowings_long_term", "20", as_at(date(2026, 3, 31))),
+            None,
+            debt_item("fin.total_equity", "100", as_at(date(2026, 3, 31))),
+        ),
+        (
+            debt_item("fin.borrowings_long_term", "20", as_at(date(2026, 3, 31))),
+            debt_item("fin.borrowings_short_term", "10", as_at(date(2026, 3, 31))),
+            None,
+        ),
     ],
 )
 def test_debt_to_equity_blocks_missing_components(missing_args) -> None:
@@ -1461,7 +1532,9 @@ def test_debt_to_equity_blocks_non_positive_equity(equity: str) -> None:
     )
 
     assert result.status == CalculationStatus.BLOCKED
-    expected = BlockingReason.ZERO_DENOMINATOR if equity == "0" else BlockingReason.NEGATIVE_DENOMINATOR
+    expected = (
+        BlockingReason.ZERO_DENOMINATOR if equity == "0" else BlockingReason.NEGATIVE_DENOMINATOR
+    )
     assert expected in result.blocking_reasons
 
 
@@ -1521,8 +1594,12 @@ def test_debt_to_equity_validates_entity_basis_period_evidence_units_and_non_fin
 
 def test_debt_to_equity_normalizes_supported_units_and_rounds_final_result() -> None:
     result = calculate_debt_to_equity(
-        debt_item("fin.borrowings_long_term", "100", as_at(date(2026, 3, 31)), unit=Unit.INR_MILLION),
-        debt_item("fin.borrowings_short_term", "500000000", as_at(date(2026, 3, 31)), unit=Unit.INR),
+        debt_item(
+            "fin.borrowings_long_term", "100", as_at(date(2026, 3, 31)), unit=Unit.INR_MILLION
+        ),
+        debt_item(
+            "fin.borrowings_short_term", "500000000", as_at(date(2026, 3, 31)), unit=Unit.INR
+        ),
         debt_item("fin.total_equity", "120", as_at(date(2026, 3, 31)), unit=Unit.INR_CRORE),
     )
 

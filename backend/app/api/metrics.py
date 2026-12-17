@@ -35,6 +35,10 @@ def calculate_run_metrics(run_id: uuid.UUID, db: DbSession) -> list[Metric]:
 def run_metrics(run_id: uuid.UUID, db: DbSession) -> list[Metric]:
     if db.get(Run, run_id) is None:
         raise HTTPException(status_code=404, detail="run not found")
-    return list(db.scalars(select(Metric).where(Metric.run_id == run_id).order_by(
-        Metric.metric_key, Metric.revision, Metric.computed_at
-    )))
+    return list(
+        db.scalars(
+            select(Metric)
+            .where(Metric.run_id == run_id)
+            .order_by(Metric.metric_key, Metric.revision, Metric.computed_at)
+        )
+    )

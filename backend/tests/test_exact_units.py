@@ -8,8 +8,12 @@ from app.extraction.units import MONEY_UNITS, Unit, to_crore
 @pytest.mark.parametrize(
     ("unit", "shift"),
     [
-        (Unit.INR, -7), (Unit.INR_THOUSAND, -4), (Unit.INR_LAKH, -2),
-        (Unit.INR_MILLION, -1), (Unit.INR_CRORE, 0), (Unit.INR_BILLION, 2),
+        (Unit.INR, -7),
+        (Unit.INR_THOUSAND, -4),
+        (Unit.INR_LAKH, -2),
+        (Unit.INR_MILLION, -1),
+        (Unit.INR_CRORE, 0),
+        (Unit.INR_BILLION, 2),
     ],
 )
 def test_money_to_crore_is_exact_independent_of_decimal_context(unit: Unit, shift: int) -> None:

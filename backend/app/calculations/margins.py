@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal, localcontext
+from typing import TypeGuard
 
 from app.calculations.contracts import (
     BlockingReason,
@@ -144,8 +145,7 @@ def _calculate_margin(
         and _is_finite(normalized_denominator.value)
         and normalized_denominator.value == Decimal(0)
         and not any(
-            issue.reason == BlockingReason.ZERO_DENOMINATOR
-            and issue.field_key == denominator_key
+            issue.reason == BlockingReason.ZERO_DENOMINATOR and issue.field_key == denominator_key
             for issue in issues
         )
     ):
@@ -292,9 +292,9 @@ def _issue(
         field_key=field_key or (item.field_key if item is not None else None),
         expected_value=expected_value,
         expected_period=expected_period,
-        actual_value=actual_value if actual_value is not None else (
-            item.value if item is not None else None
-        ),
+        actual_value=actual_value
+        if actual_value is not None
+        else (item.value if item is not None else None),
         actual_unit=item.unit if item is not None else None,
         actual_period=actual_period if actual_period is not None else _period_metadata(item),
         detail=detail,
@@ -314,7 +314,7 @@ def _find(
     return next((item for item in inputs if item.field_id == original.field_id), None)
 
 
-def _is_finite(value: Decimal | None) -> bool:
+def _is_finite(value: Decimal | None) -> TypeGuard[Decimal]:
     return isinstance(value, Decimal) and value.is_finite()
 
 

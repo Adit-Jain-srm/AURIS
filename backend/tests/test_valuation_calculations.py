@@ -12,9 +12,15 @@ from app.models import FieldRole, ValidationStatus
 
 def _input(key: str, value: str, unit: Unit, period=None) -> CalculationInput:
     return CalculationInput(
-        field_id=uuid.uuid4(), field_key=key, value=Decimal(value), unit=unit,
-        period=period, accounting_basis="standalone", entity="issuer",
-        evidence_id="ev_pe_test", role=FieldRole.CANONICAL,
+        field_id=uuid.uuid4(),
+        field_key=key,
+        value=Decimal(value),
+        unit=unit,
+        period=period,
+        accounting_basis="standalone",
+        entity="issuer",
+        evidence_id="ev_pe_test",
+        role=FieldRole.CANONICAL,
         validation_status=ValidationStatus.VALID,
     )
 
@@ -22,10 +28,18 @@ def _input(key: str, value: str, unit: Unit, period=None) -> CalculationInput:
 @pytest.mark.parametrize(
     ("calculator", "price_key", "metric_key", "formula_id"),
     [
-        (calculate_pe_floor_diluted, "issue.price_band_low", "valuation.pe_floor_diluted",
-         "valuation.pe_floor_diluted.v1"),
-        (calculate_pe_cap_diluted, "issue.price_band_high", "valuation.pe_cap_diluted",
-         "valuation.pe_cap_diluted.v1"),
+        (
+            calculate_pe_floor_diluted,
+            "issue.price_band_low",
+            "valuation.pe_floor_diluted",
+            "valuation.pe_floor_diluted.v1",
+        ),
+        (
+            calculate_pe_cap_diluted,
+            "issue.price_band_high",
+            "valuation.pe_cap_diluted",
+            "valuation.pe_cap_diluted.v1",
+        ),
     ],
 )
 def test_diluted_fy2026_pe_formula_and_contract(calculator, price_key, metric_key, formula_id):
