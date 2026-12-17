@@ -3,11 +3,11 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.models import DocumentType, ExceptionStatus, PolicyEvaluationBatch
@@ -125,6 +125,7 @@ def _verified_reading(
     rule: RuleDefinition,
     evaluated_at: datetime,
 ) -> Reading | None:
+    state: Literal["missing", "ambiguous", "blocked", "stale", "unsupported"]
     reason = set(resolution.reasons)
     if resolution.state == "blocked" or reason - {EligibilityReason.LIVE_NOT_ENABLED}:
         if EligibilityReason.METRIC_STALE in reason:
@@ -261,16 +262,17 @@ def _persist_batch(
     digest = seal_digest("auris.policy-evaluation-batch.v1", payload)
     encoded = canonical_json(payload).decode()
     dialect = session.get_bind().dialect.name
+    statement: sqlite.Insert | postgresql.Insert
     if dialect == "sqlite":
-        insert = sqlite_insert
+        statement = sqlite.insert(PolicyEvaluationBatch)
     elif dialect == "postgresql":
-        insert = pg_insert
+        statement = postgresql.insert(PolicyEvaluationBatch)
     else:
         raise ValueError(f"unsupported policy persistence dialect: {dialect}")
     session.execute(
-        insert(PolicyEvaluationBatch)
-        .values(id=uuid4(), run_id=run_id, request_hash=digest, payload=encoded)
-        .on_conflict_do_nothing(index_elements=["run_id", "request_hash"])
+        statement.values(
+            id=uuid4(), run_id=run_id, request_hash=digest, payload=encoded
+        ).on_conflict_do_nothing(index_elements=["run_id", "request_hash"])
     )
     row = session.scalars(
         select(PolicyEvaluationBatch)
