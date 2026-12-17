@@ -81,6 +81,17 @@ class Settings(BaseSettings):
     vision_fallback_max_edge_px: int = Field(default=2576, ge=256)
     vision_fallback_max_image_tokens: int = Field(default=4784, ge=64)
 
+    # Human review (Sprint 2). With interrupts on, a run pauses for a reviewer whenever it has
+    # blocking missing evidence, a material conflict, stale data or an uncertain policy outcome.
+    review_interrupts: bool = True
+    # Where LangGraph checkpoints are kept when the database is SQLite. Unset: next to the
+    # SQLite database file. (PostgreSQL deployments keep checkpoints in PostgreSQL.)
+    checkpoint_path: Path | None = None
+    # Who may approve a run as the checker in maker-checker sign-off. Empty: nobody can, so
+    # nothing is ever released by accident. There is no login yet: the actor is self-declared,
+    # so this is a guard against mistakes, not an access control.
+    authorized_approvers: list[str] = []
+
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @property

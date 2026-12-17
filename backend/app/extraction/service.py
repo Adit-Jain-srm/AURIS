@@ -63,6 +63,8 @@ from app.models import (
     Metric,
     MetricStatus,
     PageKind,
+    PolicyTest,
+    ReviewEvent,
     ReviewException,
     Run,
     Severity,
@@ -362,6 +364,13 @@ def aggregate_outputs(
     # Lock in the same order as refresh_run_metrics so an in-flight calculation
     # cannot publish a fresh result against rows this transaction replaces.
     session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+    # Reviewer decisions point at this run's facts and exceptions. Replacing them would
+    # silently discard the review (and break the events' references): start a new run instead.
+    reviewed = session.scalar(select(ReviewEvent.id).where(ReviewEvent.run_id == run_id).limit(1))
+    if reviewed is not None:
+        raise ReviewedRunError(
+            "this run has reviewer decisions; its facts cannot be replaced. Start a new run."
+        )
     session.execute(
         update(Metric)
         .where(Metric.run_id == run_id, Metric.snapshot_hash.is_not(None))
@@ -504,7 +513,17 @@ def aggregate_outputs(
     result.mandatory_found = sum(1 for spec in required if spec.key in found_keys)
     result.mandatory_missing = sorted(spec.key for spec in required if spec.key not in found_keys)
     session.flush()
+    # Policy rules already evaluated for this run are re-evaluated on the new facts, which also
+    # re-raises their uncertain-outcome exceptions (deleted above with the others).
+    if session.scalar(select(PolicyTest.id).where(PolicyTest.run_id == run_id).limit(1)):
+        from app.review.policy import evaluate_policies
+
+        evaluate_policies(session, run_id)
     return result
+
+
+class ReviewedRunError(RuntimeError):
+    """A run with reviewer decisions cannot have its extracted facts replaced."""
 
 
 def run_field_extraction(

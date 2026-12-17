@@ -97,7 +97,8 @@ def test_the_workbook_has_five_sheets_of_cited_facts_and_says_what_it_is(
         for r in range(1, policy.max_row + 1)
         if str(policy.cell(row=r, column=1).value).startswith("R0")
     ]
-    assert outcomes == ["NOT EVALUATED"] * 7  # an unresolved rule never passes
+    # The workflow evaluates every rule conservatively: an unresolved rule never passes.
+    assert outcomes == ["MANUAL REVIEW"] * 7
 
 
 def test_the_ic_note_cites_every_fact_and_leaves_the_recommendation_to_a_person(
@@ -122,7 +123,7 @@ def test_the_ic_note_cites_every_fact_and_leaves_the_recommendation_to_a_person(
     for fact in cited:
         assert f"[{fact['evidence_id']}]" in text, fact["field_key"]
     rules = doc.tables[0]
-    assert [row.cells[2].text for row in rows_after_header(rules)] == ["NOT EVALUATED"] * 7
+    assert [row.cells[2].text for row in rows_after_header(rules)] == ["MANUAL REVIEW"] * 7
 
 
 def rows_after_header(table):  # type: ignore[no-untyped-def]
@@ -139,10 +140,15 @@ def test_review_downloads_require_an_existing_completed_run(
     client: TestClient, filename: str
 ) -> None:
     with client.app.state.services.session_factory() as db:
-        run = Run(status=RunStatus.INTERRUPTED, thread_id=str(uuid.uuid4()), document_ids=[])
-        db.add(run)
-        db.commit()
-        assert client.get(f"/api/runs/{run.id}/exports/{filename}").status_code == 409
+        for status, expected in (
+            (RunStatus.RUNNING, 409),
+            (RunStatus.FAILED, 409),
+            (RunStatus.INTERRUPTED, 200),  # drafts are what a reviewer works from
+        ):
+            run = Run(status=status, thread_id=str(uuid.uuid4()), document_ids=[])
+            db.add(run)
+            db.commit()
+            assert client.get(f"/api/runs/{run.id}/exports/{filename}").status_code == expected
     assert client.get(f"/api/runs/{uuid.uuid4()}/exports/{filename}").status_code == 404
 
 
@@ -157,8 +163,9 @@ def test_review_report_preserves_unknowns_and_citations(client: TestClient, rhp_
         assert sheet.freeze_panes and sheet.auto_filter.ref
     rules = [r for r in wb["Policy checks"].values if str(r[0]).startswith("R0")]
     assert [r[0] for r in rules] == [f"R0{i}" for i in range(1, 8)]
-    assert {r[2] for r in rules} == {"NOT EVALUATED"}
-    assert "No calculations recorded" in str(list(wb["Calculations"].values))
+    assert {r[2] for r in rules} == {"MANUAL REVIEW"}
+    # The workflow records its calculations (blocked ones included) before review.
+    assert "calculation-foundation" in str(list(wb["Calculations"].values))
     exceptions = client.get(f"/api/runs/{rid}/exceptions").json()
     assert exceptions
     rows = list(wb["Exceptions"].values)
@@ -227,8 +234,8 @@ def test_audit_contains_one_runs_exact_outputs_and_review_history(
         assert manifest["run_id"] == rid and manifest["synthetic"] and manifest["draft"]
         assert manifest["documents"][0]["sha256"] == source["sha256"]
         assert "storage_key" not in manifest["documents"][0]
-        assert manifest["versions"]["math"] == ["engine-v1"]
-        assert manifest["versions"]["policy"] == {"R02": ["v3"]}
+        assert "engine-v1" in manifest["versions"]["math"]
+        assert "v3" in manifest["versions"]["policy"]["R02"]
         assert set(archive.namelist()) == {
             "manifest.json",
             "review-events.json",
@@ -251,8 +258,10 @@ def test_audit_contains_one_runs_exact_outputs_and_review_history(
             stored["evidence_id"] == fact["evidence_id"]
             and stored["page_number"] == fact["page_number"]
         )
-        assert lineage["metrics"][0]["blocked_reason"] == "missing_input"
-        assert lineage["policy_tests"][0]["outcome"] == "fail"
+        test_metric = next(m for m in lineage["metrics"] if m["metric_key"] == "fin.test")
+        assert test_metric["blocked_reason"] == "missing_input"
+        recorded = next(t for t in lineage["policy_tests"] if t["rule_version"] == "v3")
+        assert recorded["outcome"] == "fail"
         wb = load_workbook(io.BytesIO(archive.read("exceptions-compliance.xlsx")))
         assert "missing_input" in str(list(wb["Calculations"].values))
         assert f"synthetic_rhp.pdf p.{fact['page_number']}" in str(

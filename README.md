@@ -23,6 +23,7 @@ investment decision. The sprint plan lives in
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
+- **Human review** ([details](Docs/review-orchestration.md)): the workflow is checkpointed per run (`run:<id>`, PostgreSQL or a SQLite checkpoint file) and **interrupts** on blocking missing evidence, material conflicts, stale data and uncertain policy outcomes. An analyst queue compares evidence and records corrections with a mandatory rationale as new rows plus append-only audit events (the original is never edited). Corrections are re-verified, the change propagates through lineage (source → field → formula → metric → policy test → report section) to recompute what depends on it and invalidate stale sign-off, and the same workflow resumes, also after a restart. Maker-checker sign-off: release is blocked until an authorised checker approves, and pending or failed policy outcomes stay visible.
 - **Vision-LLM fallback** for hard tables and low-confidence readings, **off by default** and gated (see below). Its readings are always *needs review*.
 - **Draft exports** include the IPO Working, IC Note, exceptions and compliance workbook, and an audit ZIP with source references, recorded review events and output checksums.
 - Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with four downloads.
@@ -143,7 +144,7 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
 - **Money is `Decimal`**, never float. Newly extracted calculation values are retained as exact Decimal strings; `NUMERIC(38,10)` is a compatibility projection and is not treated as exact when precision exceeds its capacity.
 - **Audit events are append-only**: updating or deleting a `review_events` row raises an error.
 
-Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx, /api/runs/{id}/exports/ic-note.docx, /api/runs/{id}/exports/exceptions-compliance.xlsx and /api/runs/{id}/exports/audit.zip), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
+Review routes (queue, evidence comparison, corrections, policy determinations, lineage, sign-off and release) are under `/api/runs/{id}/review`, `/lineage`, `/signoff` and `/release`; see [review-orchestration.md](Docs/review-orchestration.md). Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx, /api/runs/{id}/exports/ic-note.docx, /api/runs/{id}/exports/exceptions-compliance.xlsx and /api/runs/{id}/exports/audit.zip), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
 
 ## Extraction layer (`backend/app/extraction/`)
 
@@ -191,8 +192,10 @@ source hashes, field lineage, recorded reviewer changes and a checksum for each 
 Handle it at the confidentiality level of its inputs.
 
 All reports are **DRAFT** and carry **SYNTHETIC** when any input was synthetic.
-Stored calculations and policy outcomes appear when available. Missing checks read
-**NOT EVALUATED**. Recommendation and sign-off fields stay blank for human review.
+Stored calculations and policy outcomes appear when available (the current outcome first;
+superseded ones are marked STALE). Missing checks read **NOT EVALUATED**. Drafts are also
+available while a run waits for review. After maker-checker release, `release.zip` adds
+`release.json` with who submitted, approved and released it. Recommendation and sign-off fields stay blank for human review.
 The layout still needs comparison with approved sample templates.
 
 ## OCR
@@ -206,7 +209,8 @@ Files are kept on local disk by default (a Docker volume in Compose). With `AURI
 ## Known limitations
 
 - Only PDFs and PowerPoint decks are read. XLSX, DOCX, CSV and images are registered and fingerprinted but not extracted.
-- No login, roles or maker-checker yet: anyone who can reach the server can use it. Do not expose it to a network.
+- No login or roles: anyone who can reach the server can use it, and reviewer names are self-declared, so `AURIS_AUTHORIZED_APPROVERS` (maker-checker) prevents mistakes, not misuse. Do not expose it to a network.
+- A run with reviewer decisions cannot have its extraction re-run in place; start a new run.
 - Document classification is keyword-based and only a suggestion; field extraction trusts the type the user confirmed.
 - Redaction detection finds solid dark boxes only.
 - Extraction runs inside the API process (fine for the demo, not for large batches).

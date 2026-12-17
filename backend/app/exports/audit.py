@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from collections.abc import Mapping
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from app.exports.data import TEMPLATE_VERSION, ExportData
@@ -26,7 +28,7 @@ def _json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False).encode()
 
 
-def build_audit(data: ExportData) -> bytes:
+def build_audit(data: ExportData, release: Mapping[str, Any] | None = None) -> bytes:
     # Public read schemas keep internal keys and source files out of the package.
     run = RunRead.model_validate(data.run).model_dump(mode="json")
     workflow = run["manifest"] or {}
@@ -56,6 +58,8 @@ def build_audit(data: ExportData) -> bytes:
         "lineage.json": _json(lineage),
         "review-events.json": _json(events),
     }
+    if release is not None:
+        outputs["release.json"] = _json(dict(release))
     manifest = {
         "format": "auris.audit/1",
         "run_id": run["id"],
@@ -63,7 +67,10 @@ def build_audit(data: ExportData) -> bytes:
         "created_at": run["created_at"],
         "finished_at": run["finished_at"],
         "generated_at": data.generated_at.isoformat(),
-        "draft": True,
+        # A released package records its maker-checker sign-off in release.json. The report
+        # layouts themselves remain drafts until compared with the approved templates.
+        "draft": release is None,
+        "released": release is not None,
         "synthetic": data.synthetic,
         "labels": data.labels,
         "versions": {

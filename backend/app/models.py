@@ -196,6 +196,29 @@ class ReviewAction(StrEnum):
     COMMENT = "comment"
     APPROVE = "approve"
     REJECT = "reject"
+    # Maker-checker and release (Sprint 2).
+    SUBMIT = "submit"  # the maker hands a reviewed run to a checker
+    RELEASE = "release"  # the final package is released after an authorised approval
+    DETERMINE = "determine"  # a person records the outcome of a policy rule
+    RESUME = "resume"  # a person resumes an interrupted workflow
+
+
+class SignOffStage(StrEnum):
+    MAKER = "maker"
+    CHECKER = "checker"
+    RELEASE = "release"
+
+
+class SignOffStatus(StrEnum):
+    ACTIVE = "active"
+    REJECTED = "rejected"  # a checker sent the maker's submission back
+    INVALIDATED = "invalidated"  # something it covered changed after it was given
+    SUPERSEDED = "superseded"  # a newer submission replaced it
+
+
+class FreshnessStatus(StrEnum):
+    FRESH = "fresh"
+    STALE = "stale"
 
 
 # --------------------------------------------------------------------------- documents
@@ -411,6 +434,19 @@ class PolicyTest(Base):
     metric_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
     explanation: Mapped[str] = mapped_column(Text)
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # "engine" (the conservative evaluator) or "reviewer" (a recorded human determination).
+    source: Mapped[str] = mapped_column(String(16), default="engine", server_default="engine")
+    actor: Mapped[str | None] = mapped_column(String(128))
+    # A reviewer determination points at the engine evaluation it decides.
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("policy_tests.id", name="fk_policy_tests_supersedes")
+    )
+    # Stale once any input it was evaluated on changes; never deleted.
+    freshness_status: Mapped[str] = mapped_column(
+        String(16), default=FreshnessStatus.FRESH.value, server_default="fresh"
+    )
+    input_hash: Mapped[str | None] = mapped_column(String(64))
+    inputs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONType)
 
 
 class ReviewException(Base):
@@ -452,6 +488,72 @@ class ReviewEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SignOff(Base):
+    """One maker submission, checker approval or release, bound to a content hash.
+
+    The row's status changes (active -> invalidated, say) but the decision itself is also
+    written to review_events, which is append-only.
+    """
+
+    __tablename__ = "sign_offs"
+    __table_args__ = (Index("ix_sign_offs_run_stage", "run_id", "stage", "status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    stage: Mapped[SignOffStage] = mapped_column(str_enum(SignOffStage))
+    status: Mapped[SignOffStatus] = mapped_column(
+        str_enum(SignOffStatus), default=SignOffStatus.ACTIVE
+    )
+    actor: Mapped[str] = mapped_column(String(128))
+    rationale: Mapped[str] = mapped_column(Text)
+    # SHA-256 of everything the sign-off covers (facts, metrics, policy outcomes, exceptions).
+    content_hash: Mapped[str] = mapped_column(String(64))
+    # The maker submission a checker approval or release refers to.
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sign_offs.id", name="fk_sign_offs_parent")
+    )
+    event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("review_events.id"))
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class ReportSection(Base):
+    """Freshness of one report section, recomputed when anything feeding it changes."""
+
+    __tablename__ = "report_sections"
+    __table_args__ = (UniqueConstraint("run_id", "section_key", name="uq_report_sections_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    section_key: Mapped[str] = mapped_column(String(256))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default=FreshnessStatus.FRESH.value)
+    inputs_hash: Mapped[str] = mapped_column(String(64))
+    # [{"type": "field" | "metric" | "policy", "id": ..., "key": ..., "value": ...}]
+    inputs: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    invalidated_reason: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class ChangePropagation(Base):
+    """What one reviewer change invalidated and recomputed. Written once, never updated."""
+
+    __tablename__ = "change_propagations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    trigger_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("review_events.id"))
+    changed_fields: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    # {"metrics": {"affected": [...], "changed": [...]}, "policies": {...}, "sections": {...},
+    #  "sign_offs_invalidated": [...]}
+    effects: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AppendOnlyViolation(RuntimeError):
     pass
 
@@ -464,3 +566,13 @@ def _forbid_review_event_update(_mapper: Mapper[Any], _conn: Any, _target: Revie
 @event.listens_for(ReviewEvent, "before_delete")
 def _forbid_review_event_delete(_mapper: Mapper[Any], _conn: Any, _target: ReviewEvent) -> None:
     raise AppendOnlyViolation("review_events is append-only; events cannot be deleted")
+
+
+@event.listens_for(ChangePropagation, "before_update")
+def _forbid_propagation_update(_mapper: Mapper[Any], _conn: Any, _target: Any) -> None:
+    raise AppendOnlyViolation("change_propagations is append-only")
+
+
+@event.listens_for(ChangePropagation, "before_delete")
+def _forbid_propagation_delete(_mapper: Mapper[Any], _conn: Any, _target: Any) -> None:
+    raise AppendOnlyViolation("change_propagations is append-only")

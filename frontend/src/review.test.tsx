@@ -1,0 +1,151 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Comparison, FieldRow, ReviewQueue, RunRead, SignOffStatus } from "./api";
+import Review from "./pages/Review";
+
+const run: RunRead = {
+  id: "11111111-2222-3333-4444-555555555555",
+  status: "interrupted",
+  thread_id: "run:11111111-2222-3333-4444-555555555555",
+  document_ids: ["d1"],
+  manifest: null,
+  error: null,
+  created_at: "2026-12-15T10:00:00Z",
+  updated_at: "2026-12-15T10:00:05Z",
+  finished_at: null,
+};
+const base = `/api/runs/${run.id}`;
+
+const current: FieldRow = {
+  id: "f1", run_id: run.id, document_id: "d1", field_key: "issue.price_band_high", role: "canonical",
+  raw_value: "105", value_text: null, value_decimal: "105.0000000000", original_unit: "INR_per_share",
+  normalized_unit: "INR_per_share", period: null, accounting_basis: null, evidence_id: "ev_1", method: "native_text",
+  confidence: null, validation_status: "needs_review", entity: null, extractor: "ad-0.1", period_start: null,
+  period_end: null, period_months: null, original_value: "105", value_date: null, page_number: 1, source_priority: 1,
+  selected_candidate_id: null, details: null,
+};
+
+const conflict = {
+  id: "x1", run_id: run.id, kind: "source_conflict", severity: "critical" as const, status: "open" as const,
+  field_key: "issue.price_band_high", title: "Upper band disagrees", detail: "RHP says 105, the ad says 104.",
+  evidence_ids: ["ev_1"], candidate_ids: [], details: null, created_at: run.created_at, resolved_at: null,
+};
+
+const queue: ReviewQueue = {
+  run_id: run.id,
+  run_status: "interrupted",
+  gates: [{ category: "material_conflict", exception_id: "x1", kind: "source_conflict", severity: "critical",
+    field_key: "issue.price_band_high", rule_id: null, title: "Upper band disagrees" }],
+  counts: { status: { open: 1 }, severity: { critical: 1 }, gate: { material_conflict: 1 } },
+  items: [{ exception: conflict, gate: "material_conflict", current_field_id: "f1", events: [] }],
+};
+
+const comparison: Comparison = {
+  exception: conflict,
+  current: [current],
+  history: [current],
+  candidates: [{ ...current, id: "c2", role: "candidate", raw_value: "104", value_decimal: "104.0000000000" }],
+  evidence: [{ id: "ev_1", document_id: "d1", document_sha256: "a", page_number: 1, bbox: [0, 0, 1, 1],
+    text: "PRICE BAND ₹100 TO ₹105", method: "native_text", confidence: null, created_at: run.created_at }],
+  events: [],
+  policy_test: null,
+};
+
+const signoff: SignOffStatus = {
+  run_id: run.id, content_hash: "abcdef0123456789", maker: null, checker: null, release: null, history: [],
+  submit_blockers: ["the workflow is interrupted; it must complete its review gate"],
+  release_blockers: ["release is blocked until an authorised checker approves"],
+  can_submit: false, can_release: false, approval_valid: false, authorized_approvers_configured: true,
+  policies: [
+    { rule_id: "R05", criterion: "Bank holding below 1%", outcome: "fail", source: "reviewer", actor: "a", pending: false, failed: true },
+    { rule_id: "R07", criterion: "Stop-loss", outcome: "manual_review", source: "engine", actor: null, pending: true, failed: false },
+  ],
+  pending_policies: ["R07"], failed_policies: ["R05"],
+};
+
+const posted: { url: string; body: unknown }[] = [];
+
+function route() {
+  posted.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const path = url.replace(/\?.*$/, "");
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        posted.push({ url: path, body });
+        if (path === `${base}/review/facts`) {
+          return Response.json({
+            event: { id: "e1", run_id: run.id, exception_id: "x1", actor: body.actor, action: body.action,
+              target_type: "extracted_field", target_id: "f1", before: null, after: null, rationale: body.rationale,
+              created_at: "2026-12-15T11:00:00Z" },
+            field: { ...current, id: "f2" },
+            verification: { status: "valid", issues: [] },
+            exception: { ...conflict, status: "resolved" },
+            propagation: { id: "p1", trigger_event_id: "e1", changed_fields: ["issue.price_band_high"], created_at: "",
+              effects: { metrics: { affected: ["a"], changed: ["a", "b"] }, policies: { affected: ["R02"], changed: ["R02"] },
+                sections: { affected: ["s"], changed: ["s"] }, sign_offs_invalidated: [] } },
+          }, { status: 201 });
+        }
+        return Response.json({ detail: `unexpected POST ${url}` }, { status: 404 });
+      }
+      const table: Record<string, unknown> = {
+        [`${base}/review/queue`]: queue,
+        [`${base}/review/exceptions/x1`]: comparison,
+        [`${base}/signoff`]: signoff,
+        [`${base}/lineage`]: { run_id: run.id, focus: null, nodes: [], edges: [] },
+        [`${base}/checkpoint`]: { thread_id: run.thread_id, checkpoint_id: "c", next: ["await_review"], checkpoints: 12, review_rounds: 0, durable: true },
+      };
+      if (path in table) return Response.json(table[path]);
+      return Response.json({ detail: `unexpected ${url}` }, { status: 404 });
+    }),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+describe("Review", () => {
+  it("shows the paused workflow, the queue and every policy outcome, pending and failed included", async () => {
+    route();
+    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    expect(await screen.findByText(/paused for review/i)).toBeInTheDocument();
+    expect(await screen.findByText(/survives a restart/)).toBeInTheDocument();
+    const items = await screen.findByRole("list", { name: "Queue items" });
+    expect(within(items).getByText("Upper band disagrees")).toBeInTheDocument();
+    expect(within(items).getByText(/Material conflict/)).toBeInTheDocument();
+    const outcomes = await screen.findByRole("table", { name: "Policy outcomes" });
+    expect(within(outcomes).getByText("Pending")).toBeInTheDocument();
+    expect(within(outcomes).getByText("fail")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Release" })).toBeDisabled();
+  });
+
+  it("refuses a decision without a rationale, then records one against the exception", async () => {
+    route();
+    const user = userEvent.setup();
+    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    await user.type(screen.getByLabelText("Reviewer name"), "maker@bank");
+    await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
+    const panel = await screen.findByRole("region", { name: "Evidence comparison" });
+    expect(within(panel).getByText("104")).toBeInTheDocument(); // the competing reading is shown
+    expect(within(panel).getByAltText("Source region on page 1")).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Record decision" }));
+    expect(await within(panel).findByText(/rationale is required/i)).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+
+    await user.type(within(panel).getByLabelText(/Rationale/), "the ad is the later document");
+    await user.click(within(panel).getByRole("button", { name: "Record decision" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.body).toMatchObject({
+      actor: "maker@bank",
+      action: "confirm",
+      field_id: "f1",
+      exception_id: "x1",
+      rationale: "the ad is the later document",
+    });
+    expect(await within(panel).findByText(/Recomputed: 2 metric/)).toBeInTheDocument();
+  });
+});

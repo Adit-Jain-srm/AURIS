@@ -1,9 +1,13 @@
 # Policy rules R01–R07 (definitions and what is still unresolved)
 
-**Status: not evaluated.** The policy engine is Sprint 1 analytics work and is not built. The
-draft exports list these rules as NOT EVALUATED. No rule here has been confirmed against the
-approved Investment Policy, and **an unresolved rule must never pass**: until a definition below
-is confirmed by an authorised person, the rule's outcome can only be *Manual Review*.
+**Status: evaluated conservatively.** No rule here has been confirmed against the approved
+Investment Policy, and **an unresolved rule must never pass**: until a definition below is
+confirmed by an authorised person, the rule's outcome can only be *Manual Review*. The workflow
+(`backend/app/review/policy.py`) therefore records every rule as `manual_review`, with its inputs,
+threshold, the open definitions and an *indicative* comparison, and opens a critical
+`policy_uncertain` exception that interrupts the run. A reviewer records pass, fail or
+conditional (or defers the rule, which stays pending); a change to the rule's inputs makes that
+determination stale. See [review-orchestration.md](../review-orchestration.md).
 
 When built, every rule returns **Pass / Fail / Conditional / Manual Review** with the actual
 value, the policy clause, the threshold, the supporting evidence IDs and an explanation (the

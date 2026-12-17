@@ -81,9 +81,24 @@ class PolicyRow:
 
     @property
     def outcome(self) -> str:
-        return (
-            self.result.outcome.value.upper().replace("_", " ") if self.result else "NOT EVALUATED"
-        )
+        if self.result is None:
+            return "NOT EVALUATED"
+        outcome = self.result.outcome.value.upper().replace("_", " ")
+        # A superseded evaluation is kept for the audit trail, never shown as current.
+        if getattr(self.result, "freshness_status", "fresh") == "stale":
+            return f"{outcome} (STALE)"
+        return outcome
+
+
+def _current_first(tests: list[PolicyTest]) -> list[PolicyTest]:
+    """The outcome in force first (a fresh reviewer decision, else the latest fresh evaluation),
+    then the other fresh rows, then stale ones; each group oldest first."""
+    fresh = [t for t in tests if getattr(t, "freshness_status", "fresh") != "stale"]
+    reviewer = [t for t in fresh if getattr(t, "source", "engine") == "reviewer"]
+    current = (reviewer or fresh)[-1:] if fresh else []
+    rest = [t for t in fresh if t not in current]
+    stale = [t for t in tests if t not in fresh]
+    return [*current, *rest, *stale]
 
 
 def uses_v1_formula(metric: Metric) -> bool:
@@ -123,7 +138,7 @@ class ExportData:
         # Keep every recorded version, including any additional exposure checks.
         rows: list[PolicyRow] = []
         for rule, criterion, unresolved in POLICY_RULES:
-            results = [test for test in self.policy_tests if test.rule_id == rule]
+            results = _current_first([test for test in self.policy_tests if test.rule_id == rule])
             if results:
                 rows.extend(PolicyRow(rule, test.clause, test) for test in results)
             else:
@@ -205,9 +220,11 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
             .order_by(ExtractedField.field_key, ExtractedField.created_at, ExtractedField.id)
         )
     )
+    replaced = {row.supersedes_id for row in rows if row.supersedes_id is not None}
     facts: list[ExportFact] = []
     for row in rows:
-        if row.role != FieldRole.CANONICAL:
+        # Reports show the facts the run relies on now; superseded rows stay in the lineage.
+        if row.role != FieldRole.CANONICAL or row.id in replaced:
             continue
         try:
             spec = get_spec(row.field_key)

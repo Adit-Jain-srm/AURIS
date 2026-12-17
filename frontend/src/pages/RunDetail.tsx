@@ -5,8 +5,9 @@ import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../
 import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
 import { useLoad } from "../hooks";
 import Calculations from "./Calculations";
+import Review from "./Review";
 
-const tabs = { facts: "Facts", exceptions: "Exceptions", coverage: "Coverage", calculations: "Calculations" };
+const tabs = { review: "Review", facts: "Facts", exceptions: "Exceptions", coverage: "Coverage", calculations: "Calculations" };
 type Tab = keyof typeof tabs;
 
 function sourceLink(f: Pick<FieldRow, "document_id" | "page_number" | "evidence_id">): string | null {
@@ -293,7 +294,7 @@ function CoverageTab({ runId }: { runId: string }) {
 
 export default function RunDetail() {
   const { runId = "" } = useParams();
-  const [tab, setTab] = useState<Tab>("facts");
+  const [tab, setTab] = useState<Tab | null>(null);
   const run = useLoad(() => factsApi.run(runId), [runId], (r) => r.status === "created" || r.status === "running");
   const catalog = useLoad(factsApi.catalog, []);
   const coverage = useLoad(() => factsApi.coverage(runId), [runId, run.data?.status]);
@@ -302,7 +303,10 @@ export default function RunDetail() {
   if (run.error) return <ErrorNote message={run.error} onRetry={run.reload} />;
   if (!run.data || run.data.id !== runId) return <Loading what="run" />;
   const r = run.data;
-  const activeTab = tab === "calculations" && r.status !== "completed" ? "facts" : tab;
+  // A run that finished its workflow, or waits at its review gate, has results to work on.
+  const settled = r.status === "completed" || r.status === "interrupted";
+  const chosen: Tab = tab ?? (r.status === "interrupted" ? "review" : "facts");
+  const activeTab = (chosen === "calculations" || chosen === "review") && !settled ? "facts" : chosen;
   const open = coverage.data?.open_exceptions ?? {};
   const blocking = (open["blocking"] ?? 0) + (open["critical"] ?? 0);
 
@@ -316,7 +320,7 @@ export default function RunDetail() {
         subtitle={<>Started {formatDateTime(r.created_at)} · {r.document_ids.length} document(s) · extraction {r.manifest?.extraction?.extraction_version ?? "-"}</>}
         actions={
           <>
-            {r.status === "completed" && (
+            {settled && (
               <>
                 <a className="btn btn-small" href={api.exportUrl(r.id, "ipo-working")} download>
                   IPO Working (XLSX)
@@ -354,7 +358,7 @@ export default function RunDetail() {
           )}
           <div className="tabs" role="tablist">
             {(Object.keys(tabs) as Tab[]).map((t) => {
-              if (t === "calculations" && r.status !== "completed") return null;
+              if ((t === "calculations" || t === "review") && !settled) return null;
               return (
                 <button key={t} role="tab" aria-selected={activeTab === t} className={activeTab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
                   {tabs[t]}
@@ -362,6 +366,7 @@ export default function RunDetail() {
               );
             })}
           </div>
+          {activeTab === "review" && <Review run={r} specs={specs} onRunChanged={run.reload} />}
           {activeTab === "facts" && <Facts runId={r.id} specs={specs} />}
           {activeTab === "exceptions" && <Exceptions runId={r.id} />}
           {activeTab === "coverage" && <CoverageTab runId={r.id} />}

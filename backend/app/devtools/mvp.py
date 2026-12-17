@@ -256,8 +256,11 @@ def verify_run(
         and {m["id"] for m in lineage["metrics"]} == {m["id"] for m in metrics},
         "Metric history differs from API",
     )
+    # The workflow evaluates every rule conservatively: no rule definition is confirmed, so
+    # every recorded outcome must be manual review (never a pass), and nobody has reviewed yet.
     _require(
-        not lineage["policy_tests"] and not json.loads(files["review-events.json"]),
+        all(t["outcome"] == "manual_review" for t in lineage["policy_tests"])
+        and not json.loads(files["review-events.json"]),
         "Review demo assumptions about policy and review events",
     )
     canonical = [f for f in lineage["fields"] if f["role"] == "canonical"]
@@ -375,6 +378,8 @@ def main() -> None:
             ocr_engine="rapidocr",
             ocr_dpi=200,
             appraisal_as_of=None,
+            # A draft rehearsal: run straight through instead of pausing at the review gate.
+            review_interrupts=False,
             _env_file=None,
         )
         with TestClient(create_app(settings)) as client:
