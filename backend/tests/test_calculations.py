@@ -1336,6 +1336,58 @@ def test_roe_accepts_exact_stub_start_and_end_boundaries() -> None:
     assert result.value == Decimal("20.00")
 
 
+_FY26_NO_START = Period("FY", date(2026, 3, 31), 12)  # a year whose start was not recorded
+
+
+def test_roe_without_a_recorded_start_opens_on_the_previous_year_end() -> None:
+    # (17.2 + 19.7) / 2 = 18.45 ; 2.5 / 18.45 * 100 = 13.55
+    result = calculate_roe(
+        roe_item("fin.pat", "2.5", _FY26_NO_START),
+        roe_item("fin.total_equity", "17.2", as_at(date(2025, 3, 31))),
+        roe_item("fin.total_equity", "19.7", as_at(date(2026, 3, 31))),
+    )
+
+    assert result.status == CalculationStatus.COMPUTED
+    assert result.value == Decimal("13.55")
+
+
+@pytest.mark.parametrize(
+    "opening_date",
+    [date(2024, 3, 31), date(2025, 4, 1), date(2025, 6, 30), date(2026, 3, 31)],
+)
+def test_roe_without_a_recorded_start_rejects_any_other_opening_date(opening_date: date) -> None:
+    result = calculate_roe(
+        roe_item("fin.pat", "2.5", _FY26_NO_START),
+        roe_item("fin.total_equity", "17.2", as_at(opening_date)),
+        roe_item("fin.total_equity", "19.7", as_at(date(2026, 3, 31))),
+    )
+
+    assert result.status == CalculationStatus.BLOCKED
+    assert BlockingReason.PERIOD_INCOMPATIBLE in result.blocking_reasons
+
+
+def test_roe_without_a_recorded_start_never_guesses_for_a_stub() -> None:
+    stub_without_start = Period("STUB", date(2025, 6, 30), 3)
+    result = calculate_roe(
+        roe_item("fin.pat", "1", stub_without_start),
+        roe_item("fin.total_equity", "17.2", as_at(date(2025, 3, 31))),
+        roe_item("fin.total_equity", "19.7", as_at(date(2025, 6, 30))),
+    )
+
+    assert result.status == CalculationStatus.BLOCKED
+    assert BlockingReason.PERIOD_INCOMPATIBLE in result.blocking_reasons
+
+
+def test_roe_without_a_recorded_start_blocks_when_closing_equity_is_not_the_year_end() -> None:
+    result = calculate_roe(
+        roe_item("fin.pat", "2.5", _FY26_NO_START),
+        roe_item("fin.total_equity", "17.2", as_at(date(2025, 3, 31))),
+        roe_item("fin.total_equity", "20.0", as_at(date(2026, 6, 30))),
+    )
+
+    assert result.status == CalculationStatus.BLOCKED
+
+
 @pytest.mark.parametrize(
     "opening_date",
     [date(2024, 3, 31), date(2025, 3, 31), date(2025, 4, 2)],

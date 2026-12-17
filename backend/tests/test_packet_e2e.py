@@ -130,16 +130,14 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
         for r in summary["citations"]
         if r["field"].startswith("policy.")
     )
-    assert (
-        len(summary["blocked"]) == 4
-    )  # EBITDA margin, ROE (needs an explicit year start) and the two holding metrics
+    assert len(summary["blocked"]) == 3  # EBITDA margin and the two holding metrics
     assert summary["spreadsheet_checks"] is None
     # Every rule is evaluated, conservatively: manual review, never a pass.
     assert summary["approved"] is False and summary["policy_evaluations"] == 7
     assert summary["informational"] == ["placeholder", "redacted_value"]
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
         assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
-        assert len(summary["metric_inputs"]) == 11  # one per computed metric
+        assert len(summary["metric_inputs"]) == 12  # one per computed metric
         for inputs in summary["metric_inputs"].values():
             for fid in inputs:
                 assert summary["input_sources"][fid]["crop"] in bundle.namelist()
@@ -149,7 +147,7 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     workbook = load_workbook(path)
     checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
     # Every computed metric has an independent spreadsheet check.
-    assert len(checks) == len(summary["computed"]) == 11
+    assert len(checks) == len(summary["computed"]) == 12
     facts = workbook["Facts"]
     for row in checks:
         assert "Facts!N" in row[2].value and row[3].data_type == "f"

@@ -254,6 +254,9 @@ def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
             return f"=ROUND(({after}-{before})/{before}*100,2)"
         if key == "financial.pat_margin_total_income":
             return f"=ROUND({one('fin.pat')}*100/{one('fin.total_income')},2)"
+        if key == "financial.roe_average_equity":
+            opening, closing = pair("fin.total_equity")
+            return f"=ROUND({one('fin.pat')}*100/(({opening}+{closing})/2),2)"
         if key == "financial.debt_to_equity":
             debt = f"{one('fin.borrowings_long_term')}+{one('fin.borrowings_short_term')}"
             return f"=ROUND(({debt})/{one('fin.total_equity')},2)"
