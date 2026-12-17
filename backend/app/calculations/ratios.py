@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import TypeGuard
 
@@ -377,9 +378,27 @@ def _roe_periods_match(
         return False
     if opening_period.kind != "AS_AT" or closing_period.kind != "AS_AT":
         return False
-    if pat_period.start is None:
+    if closing_period.end != pat_period.end:
         return False
-    return opening_period.end == pat_period.start and closing_period.end == pat_period.end
+    if pat_period.start is None:
+        # No start date was recorded: only a full 12-month year may open on the same date a
+        # year earlier (31-Mar-2026 -> 31-Mar-2025). A stub or any other length stays blocked.
+        return opening_period.end == full_year_opening_date(pat_period)
+    return opening_period.end == pat_period.start
+
+
+def full_year_opening_date(period: Period) -> date | None:
+    """Opening balance-sheet date for a full 12-month financial year with no recorded start.
+
+    The same calendar date one year earlier. Anything that is not a 12-month year, or a
+    29 February year-end with no equivalent date, has no safe opening date.
+    """
+    if period.kind != "FY" or period.months != 12:
+        return None
+    try:
+        return period.end.replace(year=period.end.year - 1)
+    except ValueError:
+        return None
 
 
 def _same_periods(*items: CalculationInput) -> bool:

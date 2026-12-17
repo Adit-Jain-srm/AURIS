@@ -218,7 +218,7 @@ def _fact(
             original_unit="INR_crore",
             normalized_unit="INR_crore",
             period=period,
-            period_start=date(end.year - 1, 4, 1) if months == 12 else None,
+            period_start=None,  # extraction does not record a year's start date
             period_end=end,
             period_months=months,
             accounting_basis="consolidated_restated",
@@ -320,6 +320,25 @@ def test_a_chosen_year_that_does_not_exist_blocks_instead_of_guessing() -> None:
             _metric(results, "financial.pat_margin_total_income").status
             == CalculationStatus.BLOCKED
         )
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_roe_averages_the_previous_and_current_year_end_equity() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        for end, label, equity in (
+            (date(2025, 3, 31), "AS_AT_2025-03-31", "100"),
+            (date(2026, 3, 31), "AS_AT_2026-03-31", "300"),
+            (date(2026, 6, 30), "AS_AT_2026-06-30", "777"),
+        ):
+            _fact(session, run_id, "fin.total_equity", equity, label, end, None)
+        session.flush()
+        roe = _metric(run_calculations(session, run_id), "financial.roe_average_equity")
+        assert roe.status == CalculationStatus.COMPUTED
+        assert roe.value == Decimal("40")  # FY2026 PAT 80 / ((100 + 300) / 2)
     finally:
         session.close()
         engine.dispose()  # type: ignore[attr-defined]

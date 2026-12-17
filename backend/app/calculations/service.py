@@ -23,7 +23,11 @@ from app.calculations.contracts import (
 )
 from app.calculations.growth import calculate_pat_growth, calculate_revenue_growth
 from app.calculations.margins import calculate_ebitda_margin, calculate_pat_margin
-from app.calculations.ratios import calculate_debt_to_equity, calculate_roe
+from app.calculations.ratios import (
+    calculate_debt_to_equity,
+    calculate_roe,
+    full_year_opening_date,
+)
 from app.calculations.share_capital import (
     calculate_bank_holding,
     calculate_free_float,
@@ -507,7 +511,8 @@ def _roe_inputs(by_key: dict, adapted: dict) -> CalculationResult:
         )
     pat = adapted[pats[0].id][0]
     period = pat.period
-    if period is None or period.start is None:
+    opening_end = None if period is None else (period.start or full_year_opening_date(period))
+    if period is None or opening_end is None:
         return _blocked(
             "financial.roe_average_equity",
             "financial.roe_average_equity.v1",
@@ -516,7 +521,7 @@ def _roe_inputs(by_key: dict, adapted: dict) -> CalculationResult:
             "PAT period boundaries are insufficient to select opening equity",
         )
     equities = by_key.get("fin.total_equity", [])
-    opening_rows = [r for r in equities if r.period_end == period.start and r.period_months is None]
+    opening_rows = [r for r in equities if r.period_end == opening_end and r.period_months is None]
     closing_rows = [r for r in equities if r.period_end == period.end and r.period_months is None]
     opening = _one_from_rows(
         opening_rows,
