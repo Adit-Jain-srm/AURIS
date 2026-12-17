@@ -216,6 +216,16 @@ _f("holding.public_pre_shares", "Public shares, pre-offer", "capital", "decimal"
    "Shares held by the public before the offer.", tiers=((RHP,),),
    section="IPO Summary: Shareholding of Public")  # fmt: skip
 
+_f("holding.free_float_shares", "Post-issue free float shares", "capital", "decimal",
+   Unit.SHARES, "Eligible shares explicitly reported as free float after the issue.",
+   tiers=((NSE,),), section="IPO Summary: Post-issue free float")  # fmt: skip
+_f("holding.bank_existing_shares", "Bank existing shares", "capital", "decimal",
+   Unit.SHARES, "Bank shares already held in the issuer before this allotment.",
+   tiers=((CME,),), section="IC Note: Bank holding")  # fmt: skip
+_f("holding.bank_proposed_allotment_shares", "Bank proposed allotment shares", "capital",
+   "decimal", Unit.SHARES, "Shares proposed for allotment to the bank in this issue.",
+   tiers=((CME,),), section="IC Note: Bank holding")  # fmt: skip
+
 _f("issue.objects", "Objects of the offer", "issue", "text", Unit.TEXT,
    "The RHP's own statement of what the offer is for (source text, not a summary).",
    tiers=((RHP,),), section="IC Note: Objects of the Issue")  # fmt: skip

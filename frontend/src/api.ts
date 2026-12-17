@@ -245,6 +245,7 @@ export interface FieldRow {
   validation_status: ValidationStatus;
   entity: string | null;
   extractor: string | null;
+  period_start: string | null;
   period_end: string | null;
   period_months: number | null;
   original_value: string | null;

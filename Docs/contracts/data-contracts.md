@@ -13,15 +13,16 @@ in [`schemas/`](schemas).
 | **DocumentPage** (`document_pages`) | One physical page | `page_number` is the 1-based physical PDF page; the printed label (i, ii, 1…) is kept apart. Page kind (native / scanned / empty), text, chapter path, OCR status and engine, redacted regions. |
 | **Evidence** (`evidence`) | An immutable, citable region of a page | Stable ID (below), document hash, page, box in PDF points, text, method (`native_text`, `ocr`, `vision_llm`, `manual`), confidence (none for a native text layer), `origin` (`ingestion` = what the page says; `extraction` = a region cut out to cite a value), image crop. Never updated. |
 | **Run** (`runs`) | One pass of the workflow over chosen documents | LangGraph thread ID, document IDs, status, error, and a manifest: workflow / ingest / extraction versions, OCR engine, each document's SHA-256, issues. |
-| **ExtractedField** (`extracted_fields`) | A reading (`role = candidate`) or an agreed fact (`role = canonical`) | Value as printed (`raw_value`, `original_value`, `original_unit`) and normalised (`value_decimal` / `value_date` / `value_text`, `normalized_unit`); period, `period_end`, `period_months`; accounting basis; entity; document, page and evidence ID; method, confidence, extractor; validation status; source priority. A canonical row names the candidate it was taken from (`selected_candidate_id`). A correction is a **new** row pointing at the row it replaces (`supersedes_id`). |
-| **Metric** (`metrics`) | A calculated value (Sprint 1, not built) | Decimal value, unit, formula, input lineage (`field_id`, key, value), engine version, `computed` / `blocked` / `stale`. |
+| **ExtractedField** (`extracted_fields`) | A reading (`role = candidate`) or an agreed fact (`role = canonical`) | Value as printed (`raw_value`, `original_value`, `original_unit`) and normalised (`value_decimal` / `value_date` / `value_text`, `normalized_unit`); period, `period_start`, `period_end`, `period_months`; accounting basis; entity; document, page and evidence ID; method, confidence, extractor; validation status; source priority. A canonical row names the candidate it was taken from (`selected_candidate_id`). A correction is a **new** row pointing at the row it replaces (`supersedes_id`). |
+| **Metric** (`metrics`) | One versioned calculation result | Exact decimal string, unit, formula and engine versions, input lineage, validation issues, revision and snapshot hash. Status is `computed`, `blocked` or `stale`. |
 | **PolicyTest** (`policy_tests`) | One rule evaluated for one run (Sprint 1, not built) | Rule ID and version, clause, operator, threshold, actual value, outcome (`pass` / `fail` / `conditional` / `manual_review`), evidence and metric IDs, explanation. |
 | **Exception** (`exceptions`) | Something a person must look at | Kind, severity (`blocking` > `critical` > `conditional` > `informational`), status, field key, title, detail, evidence IDs, competing candidate IDs. |
 | **ReviewEvent** (`review_events`) | One human decision | Actor, action (`correct`, `confirm`, `waive`, `comment`, `approve`, `reject`), target, before / after, rationale. **Append-only**: an update or delete through the application raises an error (an ORM guard; a database-level trigger is not added yet). |
 
-**Database schema.** Created by Alembic migrations `0001` to `0003`; `alembic check` in CI
-confirms the models and migrations agree. Money is `NUMERIC(38,10)` read as Python `Decimal`,
-never float. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
+**Database schema.** Alembic migrations `0001` through `0005` create the schema. CI runs
+`alembic check` to detect model drift. New readings and results retain exact decimal strings
+(`value_decimal_exact`, `original_value_exact` and `exact_value`). Calculation inputs need both
+exact readings. Legacy `NUMERIC(38,10)` projections can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
 value needs no migration.
 
 ## Evidence IDs
@@ -96,6 +97,8 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `GET /evidence/{id}`, `GET /evidence/{id}/crop` | An evidence record and its image crop |
 | `POST /runs`, `GET /runs`, `GET /runs/{id}` | Start a run over `{"document_ids": [...]}` (202), list, read |
 | `POST /runs/{id}/resume` | Continue a failed or interrupted run from its checkpoint (202; 409 if running or nothing to resume) |
+| `POST /runs/{id}/calculations` | Calculate and store results for the run. Ambiguous inputs return blocked results with reasons. |
+| `GET /runs/{id}/metrics` | Read stored results, including prior revisions and their freshness status |
 | `GET /runs/{id}/fields` | Facts (filters: `role` = canonical or candidate, `key`, `group`, `status`, `document_id`, `limit`) |
 | `GET /runs/{id}/exceptions`, `GET /runs/{id}/coverage` | Exceptions; mandatory-field coverage |
 | `GET /fields/{id}` | One fact with the readings that agree and disagree |

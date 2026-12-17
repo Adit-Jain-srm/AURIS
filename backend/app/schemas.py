@@ -157,6 +157,7 @@ class ExtractedFieldRead(ORMModel):
     supersedes_id: uuid.UUID | None
     entity: str | None
     extractor: str | None
+    period_start: date | None
     period_end: date | None
     period_months: int | None
     original_value: Decimal | None
@@ -180,6 +181,18 @@ class MetricRead(ORMModel):
     blocked_reason: str | None
     engine_version: str
     computed_at: UtcDatetime
+    exact_value: str | None = None
+    formula_id: str | None = None
+    formula_version: str | None = None
+    calculation_status: str | None = None
+    freshness_status: str | None = None
+    snapshot_hash: str | None = None
+    revision: int | None = None
+    result_payload: dict[str, Any] | None = None
+    warnings: list[str] = Field(default_factory=list)
+    validation_issues: list[dict[str, Any]] = Field(default_factory=list)
+    blocking_reasons: list[str] = Field(default_factory=list)
+    lineage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PolicyTestRead(ORMModel):

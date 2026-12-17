@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import documents, evidence, exports, facts, runs, system
+from app.api import documents, evidence, exports, facts, metrics, runs, system
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
 from app.extraction.fallback import build_fallback
@@ -81,6 +81,7 @@ def create_app(
         evidence.router,
         runs.router,
         facts.router,
+        metrics.router,
         exports.router,
     ):
         app.include_router(router)

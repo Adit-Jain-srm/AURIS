@@ -14,6 +14,7 @@ from app.extraction.numbers import (
     parse_cell,
 )
 from app.extraction.periods import (
+    Period,
     as_at,
     columns_from_header,
     find_dates,
@@ -188,11 +189,33 @@ def test_unit_after_number() -> None:
 def test_fiscal_year_and_stub_periods() -> None:
     fy = fiscal_year(2026)
     assert (fy.label, fy.end, fy.months) == ("FY2026", date(2026, 3, 31), 12)
+    assert fy.start is None  # The FY label alone does not supply an explicit start.
     stub = stub_period(date(2026, 6, 30))
     assert (stub.label, stub.months) == ("3M_to_2026-06-30", 3)
+    assert stub.start is None
+    explicit_stub = stub_period(date(2026, 6, 30), start=date(2026, 4, 1))
+    assert explicit_stub.start == date(2026, 4, 1)
     assert stub_period(date(2026, 9, 30)).months == 6
     assert stub_period(date(2026, 12, 31)).months == 9
-    assert as_at(date(2026, 3, 31)).label == "AS_AT_2026-03-31"
+    point = as_at(date(2026, 3, 31))
+    assert point.label == "AS_AT_2026-03-31"
+    assert point.start is None
+
+
+def test_period_accepts_explicit_mid_month_boundaries() -> None:
+    period = Period("STUB", date(2026, 6, 15), 3, date(2026, 4, 15))
+    assert period.start == date(2026, 4, 15)
+    assert period.end == date(2026, 6, 15)
+    assert period.months == 3
+
+
+def test_period_rejects_invalid_explicit_boundaries() -> None:
+    with pytest.raises(ValueError, match="start must be before"):
+        Period("STUB", date(2026, 6, 30), 3, date(2026, 6, 30))
+    with pytest.raises(ValueError, match="start must be before"):
+        Period("STUB", date(2026, 6, 15), 3, date(2026, 6, 16))
+    with pytest.raises(ValueError, match="AS_AT"):
+        Period("AS_AT", date(2026, 3, 31), None, date(2026, 3, 30))
 
 
 def test_profit_and_loss_header_gives_a_stub_then_three_fiscal_years() -> None:

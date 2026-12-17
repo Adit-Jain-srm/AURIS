@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -60,8 +60,11 @@ from app.models import (
     ExtractedField,
     ExtractionMethod,
     FieldRole,
+    Metric,
+    MetricStatus,
     PageKind,
     ReviewException,
+    Run,
     Severity,
     ValidationStatus,
 )
@@ -202,6 +205,7 @@ def _field_row(
             else (value.isoformat() if isinstance(value, date | datetime) else None)
         ),
         value_decimal=value if isinstance(value, Decimal) else None,
+        value_decimal_exact=str(value) if isinstance(value, Decimal) else None,
         original_unit=c.unit.value,
         normalized_unit=unit.value,
         period=c.period.label if c.period else None,
@@ -212,9 +216,11 @@ def _field_row(
         validation_status=c.status,
         entity=c.entity,
         extractor=c.extractor,
+        period_start=c.period.start if c.period else None,
         period_end=c.period.end if c.period else None,
         period_months=c.period.months if c.period else None,
         original_value=c.value if isinstance(c.value, Decimal) else None,
+        original_value_exact=str(c.value) if isinstance(c.value, Decimal) else None,
         value_date=value if is_date else None,
         page_number=c.evidence.page,
         source_priority=spec.priority_of(c.source_type),
@@ -353,6 +359,14 @@ def aggregate_outputs(
     result = ExtractionResult()
     # Re-running a run replaces its derived facts. (Reviewer decisions live in review_events,
     # which are append-only and never touched here.)
+    # Lock in the same order as refresh_run_metrics so an in-flight calculation
+    # cannot publish a fresh result against rows this transaction replaces.
+    session.execute(select(Run.id).where(Run.id == run_id).with_for_update())
+    session.execute(
+        update(Metric)
+        .where(Metric.run_id == run_id, Metric.snapshot_hash.is_not(None))
+        .values(status=MetricStatus.STALE, freshness_status="stale")
+    )
     session.execute(delete(ReviewException).where(ReviewException.run_id == run_id))
     session.execute(
         delete(ExtractedField)

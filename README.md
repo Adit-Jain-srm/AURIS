@@ -9,7 +9,7 @@ papers. Every fact keeps its source file, page and on-page location. Nothing her
 investment decision. The sprint plan lives in
 [issue #1](https://github.com/Adit-Jain-srm/AURIS/issues/1); background is in [`Docs/`](Docs).
 
-## Status: Sprint 0 (foundation) + Sprint 1 extraction & verification
+## Status: extraction, deterministic calculations, verification and draft exports
 
 **Working and tested**
 
@@ -17,6 +17,9 @@ investment decision. The sprint plan lives in
 - Native PDF text with original page numbers and printed page labels; table-of-contents → chapter slicing (printed contents page when the PDF has no bookmarks).
 - Scanned-page detection, OpenCV clean-up, OCR with PaddleOCR models, redaction-box detection. PowerPoint (.pptx) decks are read as slides.
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
+- Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
+- A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
+- The run API returns 13 financial metrics with exact result snapshots, including diluted P/E, free float and the bank’s proposed post-issue holding. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
@@ -27,7 +30,7 @@ investment decision. The sprint plan lives in
 - Database schema (via migrations) for the full data model, including an append-only audit table.
 - Contracts: scope, records, API routes, evidence IDs, state transitions, fixture formats and the policy rules' open definitions, in [`Docs/contracts/`](Docs/contracts).
 
-**Not built yet**: the Decimal financial engine, the seven policy rules (definitions and what is still unresolved: [`policy-rules.md`](Docs/contracts/policy-rules.md)), the review and approval flow, and the exception and audit reports. The *Reports* page marks those as planned. They read the facts the extraction layer stores (see [`FIELD_CATALOGUE.md`](backend/app/extraction/FIELD_CATALOGUE.md)).
+**Not built yet**: policy evaluation, review/approval workflow, and exception/audit exports. Draft IPO Working and IC Note exports are available; calculated metrics are available through the run-scoped calculation API. Policy rules remain unresolved. See the field catalogue and policy-rules documentation.
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
 
@@ -114,10 +117,10 @@ frontend (React + TS)  ──/api──▶  backend (FastAPI)
 - **Evidence IDs are stable.** `ev_…` is a hash of document SHA-256 + page + box + method + text, so re-extracting the same file gives the same IDs, and a different OCR result gets a different ID instead of silently changing an old one.
 - **Page numbers are physical PDF pages** (what a viewer's page box shows). The printed label (i, ii, 1, 2 …) is stored separately.
 - **Scanned pages are never guessed.** If no OCR engine is installed, the page is marked "OCR not available: needs review" and has no text.
-- **Money is `Decimal`**, stored as `NUMERIC(38,10)`, never float (verified on PostgreSQL by `tests/test_postgres.py`).
+- **Money is `Decimal`**, never float. Newly extracted calculation values are retained as exact Decimal strings; `NUMERIC(38,10)` is a compatibility projection and is not treated as exact when precision exceeds its capacity.
 - **Audit events are append-only**: updating or deleting a `review_events` row raises an error.
 
-Main API routes: `POST/GET /api/documents`, `GET /api/documents/{id}`, `…/pages/{n}`, `…/pages/{n}/image`, `GET /api/evidence/{id}`, `…/crop`, `POST/GET /api/runs`, `POST /api/runs/{id}/resume`, `GET /api/runs/{id}/fields | exceptions | coverage`, `GET /api/runs/{id}/exports/ipo-working.xlsx | ic-note.docx`, `GET /api/fields/{id}`, `GET /api/catalog/fields | schema`, `GET /api/health`, `GET /api/stats`. All routes with their status codes: [`Docs/contracts/data-contracts.md`](Docs/contracts/data-contracts.md#api-routes); live at `/docs`.
+Main API routes include calculation submission (POST /api/runs/{id}/calculations), metrics retrieval (GET /api/runs/{id}/metrics), run resume (POST /api/runs/{id}/resume), and draft exports (GET /api/runs/{id}/exports/ipo-working.xlsx and /api/runs/{id}/exports/ic-note.docx), alongside document, evidence, fact, exception, coverage and catalogue routes. See the API contracts and live docs.
 
 ## Extraction layer (`backend/app/extraction/`)
 
@@ -133,7 +136,7 @@ document ──▶ extractor (one per document type) ──▶ CANDIDATES   one 
 
 - **Candidates vs canonical.** Every reading is kept. A canonical fact names the candidate it was taken from, and the other readings stay visible (agreeing or disagreeing) in the run page.
 - **Source hierarchy.** RHP > NSE sheet / price-band ad > anchor letter > policy > snapshots, per field (see the catalogue). Equal-tier disagreements are never settled by the machine: the fact becomes `needs_review` and an exception is raised.
-- **Units and periods.** Money is stored in INR crore with exact `Decimal`, and the printed value and unit are kept. Flow figures carry a period (FY or stub), balances an *as at* date; different period lengths are never mixed.
+- **Units and periods.** Money is normalized to INR crore; exact normalized and printed Decimal text is retained for new facts. Flow figures carry a period (FY or stub), balances an *as at* date; different period lengths are never mixed.
 - **Blank is not zero.** `[●]` and `NA` are recorded as placeholders. `Nil` is a real zero. An unreadable OCR cell is noted, never guessed.
 - **Exceptions.** Missing mandatory fields, conflicts, failed checks, blanks, low OCR confidence (< 0.90), out-of-sequence dates and stale snapshots, ranked blocking → critical → conditional → informational.
 - **Policy rules are always drafts.** They are `needs_review` until an authorised person validates them.
@@ -142,7 +145,9 @@ Run it by creating a run (UI, or `POST /api/runs`), then read `GET /api/runs/{id
 
 **Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It is AI-assisted, awaiting human verification, and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage. The synthetic packet's key (`fixtures/synthetic/packet/labels/`, 78 facts, true by construction) is scored in `tests/test_packet_e2e.py`. That shows the path works end to end, not accuracy on real documents, because the packet was written to match the extractors.
 
-**Known gaps.** Not extracted: the business description, management beyond the board table (designation and DIN), post-offer holdings (so free float cannot be computed yet), GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slides are read as text; slide images are not rendered, so the vision fallback cannot read a slide. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
+Free float and bank holding require [explicitly labelled share counts](Docs/financial-calculation-engine/formula-catalogue.md#holding-inputs). The bundled synthetic packet lacks these counts, so the two metrics stay blocked on that packet.
+
+**Known gaps.** Not extracted: the business description, management beyond the board table (designation and DIN), a full post-offer shareholding breakdown, GMP and subscription snapshots (the market file holds links only), and net worth (no source states it). OCR drops the ₹ sign, so amounts rely on the printed unit. Slides are read as text; slide images are not rendered, so the vision fallback cannot read a slide. The extractor-type guess and its patterns were tuned on eight real files; a different company's RHP may need new patterns.
 
 ## Vision-LLM fallback (`backend/app/extraction/fallback.py`)
 
@@ -156,7 +161,7 @@ The Anthropic provider is tested with a fake client only. It has not been run ag
 
 ## Draft exports (`backend/app/exports/`)
 
-`GET /api/runs/{id}/exports/ipo-working.xlsx` and `…/ic-note.docx` (also on the run page and *Reports*). Code fills every cell from the run's canonical facts, with the source file, page and evidence ID; there is no AI-written narrative. Both files are labelled **DRAFT**, and **SYNTHETIC** when any input was. Metrics are absent (the engine is not built), the seven policy rules are listed as **NOT EVALUATED**, and the recommendation fields are left blank for a person. The sheet and section layout is a proposed mapping that has not been checked against an approved sample template.
+`GET /api/runs/{id}/exports/ipo-working.xlsx` and `…/ic-note.docx` (also on the run page and *Reports*). Code fills every cell from the run's canonical facts, with the source file, page and evidence ID; there is no AI-written narrative. Both files are labelled **DRAFT**, and **SYNTHETIC** when any input was. Calculated metrics are not yet included in these exports; the seven policy rules are listed as **NOT EVALUATED**, and the recommendation fields are left blank for a person. The sheet and section layout is a proposed mapping that has not been checked against an approved sample template.
 
 ## OCR
 

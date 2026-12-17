@@ -48,8 +48,8 @@ class Period:
             return
         if type(self.months) is not int:
             raise ValueError(f"{self.kind} months must be a whole number, got {self.months!r}")
-        if self.start is not None and self.start > self.end:
-            raise ValueError(f"period starts {self.start} after it ends {self.end}")
+        if self.start is not None and self.start >= self.end:
+            raise ValueError("period start must be before period end")
         ends_fiscal_year = (self.end.month, self.end.day) == (3, 31)
         if self.kind == "FY":
             if not ends_fiscal_year or self.months != 12:

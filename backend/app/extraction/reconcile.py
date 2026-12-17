@@ -6,8 +6,6 @@ fact (same field, period, entity), applies the source hierarchy, and decides:
 * they agree        -> one canonical fact, citing all the sources that back it;
 * they disagree     -> the most authoritative reading is shown, marked NEEDS_REVIEW, and an
                        exception records every competing value. Nothing is silently chosen;
-* different stated start dates -> not the same period: one is shown, marked NEEDS_REVIEW,
-                       and the others are recorded as competing, even if the numbers match;
 * only blanks [●]   -> no value, and a PLACEHOLDER exception: another source is needed;
 * nothing           -> a missing-field exception if the field is mandatory.
 
@@ -25,7 +23,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
-from typing import Any
 
 from app.extraction.catalog import FieldSpec, all_specs, get_spec
 from app.extraction.findings import Finding
@@ -80,6 +77,8 @@ def _tolerance(c: Candidate) -> Decimal:
 
 
 def agree(a: Candidate, b: Candidate) -> bool:
+    if _period_metadata_conflicts(a, b):
+        return False
     va, vb = a.normalized()[0], b.normalized()[0]
     if isinstance(va, Decimal) and isinstance(vb, Decimal):
         return abs(va - vb) <= max(_tolerance(a), _tolerance(b))
@@ -88,8 +87,32 @@ def agree(a: Candidate, b: Candidate) -> bool:
     return bool(va == vb)
 
 
-def _start(c: Candidate) -> date | None:
-    return c.period.start if c.period else None
+def _period_metadata_conflicts(a: Candidate, b: Candidate) -> bool:
+    """Unknown starts are compatible. Never assume two different explicit starts agree."""
+    if get_spec(a.field_key).periodic not in {"flow", "point"}:
+        return False
+    left, right = a.period, b.period
+    if left is None or right is None:
+        return left != right
+    return (left.kind, left.end, left.months) != (right.kind, right.end, right.months) or (
+        left.start is not None and right.start is not None and left.start != right.start
+    )
+
+
+def _period_details(candidate: Candidate, index: int) -> dict[str, object]:
+    """JSON-safe period and source metadata identifying one candidate in a conflict."""
+    period = candidate.period
+    return {
+        "candidate_index": index,
+        "evidence_id": candidate.evidence.existing_id,
+        "evidence_page": candidate.evidence.page,
+        "source_type": candidate.source_type.value,
+        "document_ref": candidate.document_ref,
+        "kind": period.kind if period else None,
+        "start": period.start.isoformat() if period and period.start else None,
+        "end": period.end.isoformat() if period else None,
+        "months": period.months if period else None,
+    }
 
 
 def _describe(c: Candidate) -> str:
@@ -176,18 +199,29 @@ def _reconcile_group(
     )
     chosen = leaders[0]
     needs_review = candidates[chosen].status == ValidationStatus.NEEDS_REVIEW
-    # Sources that state different start dates are not reporting the same period. A source
-    # that states none is not contradicting anyone, and no date is assumed for it.
-    starts = sorted({d for i in valid if (d := _start(candidates[i])) is not None})
-    mixed_starts = len(starts) > 1
-
-    def same_period(i: int) -> bool:
-        return not mixed_starts or _start(candidates[i]) in (None, _start(candidates[chosen]))
-
+    # A leader with an unknown start must not bridge two incompatible dates.
+    starts = {
+        p.start for i in valid if (p := candidates[i].period) is not None and p.start is not None
+    }
+    lead_period = candidates[chosen].period
+    ambiguous_lead = (
+        spec.periodic in {"flow", "point"}
+        and len(starts) > 1
+        and (lead_period is None or lead_period.start is None)
+    )
+    period_conflicts = [
+        i
+        for i in valid
+        if i != chosen
+        and (
+            _period_metadata_conflicts(candidates[chosen], candidates[i])
+            or (ambiguous_lead and (p := candidates[i].period) is not None and p.start is not None)
+        )
+    ]
     supporting = [
         i
         for i in valid
-        if i != chosen and same_period(i) and agree(candidates[chosen], candidates[i])
+        if i != chosen and i not in period_conflicts and agree(candidates[chosen], candidates[i])
     ]
     competing = [i for i in valid if i != chosen and i not in supporting]
     status = (
@@ -199,33 +233,58 @@ def _reconcile_group(
         values = "; ".join(_describe(candidates[i]) for i in [chosen, *competing])
         lead = candidates[chosen]
         title = f"{spec.label}: sources disagree"
-        if mixed_starts:
-            title = f"{spec.label}: sources give different period start dates"
+        if period_conflicts:
+            title += (
+                " on reporting-period start dates"
+                if len(starts) > 1
+                else " on reporting-period metadata"
+            )
         if lead.entity:
             title += f" ({lead.entity})"
         if lead.period is not None:
             title += f" for {lead.period.label}"
         note = (
-            "equal-authority sources disagree"
-            if same_tier
-            else "a lower-authority source disagrees"
+            "reporting-period metadata differs"
+            if period_conflicts
+            else (
+                "equal-authority sources disagree"
+                if same_tier
+                else "a lower-authority source disagrees"
+            )
         )
-        data: dict[str, Any] = {"same_tier": same_tier}
-        if mixed_starts:
-            note = "sources give different period start dates"
-            stated = [d.isoformat() for d in starts]
-            data["period_starts"] = stated
-            values += f". Start dates stated: {', '.join(stated)}"
+        period_data = (
+            [_period_details(candidates[i], i) for i in [chosen, *period_conflicts]]
+            if period_conflicts
+            else []
+        )
+        period_starts = sorted(d.isoformat() for d in starts)
+        period_text = (
+            " Period metadata by candidate (kind/start/end/months): "
+            + "; ".join(
+                f"{item['candidate_index']}="
+                f"({item['kind']}, {item['start']}, {item['end']}, {item['months']})"
+                for item in period_data
+            )
+            + "."
+            if period_conflicts
+            else ""
+        )
         result.findings.append(
             Finding(
                 ExceptionKind.SOURCE_CONFLICT,
                 Severity.CRITICAL if spec.mandatory else Severity.CONDITIONAL,
                 title,
-                f"{values}. Shown: {_describe(candidates[chosen])} (the most authoritative reading); "
+                f"{values}.{period_text} Shown: {_describe(candidates[chosen])} "
+                "(the most authoritative reading); "
                 "a reviewer must confirm which is right.",
                 spec.key,
                 [chosen, *competing],
-                data,
+                {
+                    "same_tier": same_tier,
+                    "period_metadata_conflict": bool(period_conflicts),
+                    "period_metadata": period_data,
+                    "period_starts": period_starts,
+                },
             )
         )
     result.facts.append(
