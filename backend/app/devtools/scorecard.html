@@ -23,19 +23,19 @@ section,.stats div{background:white;padding:20px;border:1px solid #d4dedf;border
 section,.stats{margin-top:20px}section p,small,footer{color:#45626a}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .grid section{min-width:0} .pending{border-top:4px solid #c18439}
-.line,summary{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
-.line{padding:8px 0;border-top:1px solid #e2ebec;font-size:.93rem}
-.line b,summary b{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}
+.warning{font-weight:600;color:#8b461f;margin:7px 0;font-size:.93rem}
+summary{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
+summary b{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}
 input,select{font:inherit;padding:10px 12px;border-radius:6px;border:1px solid #839899;min-width:0}
 input{flex:auto}summary{cursor:pointer;padding:13px 6px}summary span:before{content:'+  ';color:#11645e}
 details[open] summary span:before{content:'−  '}details{border-top:1px solid #d4dedf;overflow-wrap:anywhere}
 details div{padding:8px 18px 22px;background:#f5f8f8}summary b{max-width:48%}
 details p{margin:7px 0}img{display:block;max-width:100%;margin:14px 0}
-#metrics summary{font-size:.93rem;padding:8px 0}
+#metrics summary,#blocked summary{font-size:.93rem;padding:8px 0}
 #metrics a{display:block;font-weight:500;margin:10px 0}
 footer{margin:24px 0 48px;overflow-wrap:anywhere}
 @media(max-width:760px){.grid{display:block}.stats{grid-template-columns:1fr 1fr}.stats div,section{padding:12px}
-summary{display:block}summary b{display:block;text-align:left;max-width:none}.line b{max-width:46%}}
+summary{display:block}summary b{display:block;text-align:left;max-width:none}}
 </style>
 <header><div class="wrap"><span class="brand">AURIS</span><span class="tag">SYNTHETIC · DRAFT</span>
 <h1>Example Optics Limited</h1>
@@ -46,13 +46,14 @@ summary{display:block}summary b{display:block;text-align:left;max-width:none}.li
 <noscript>Enable JavaScript to inspect this local scorecard or open scorecard.json.</noscript>
 <div class="stats" id="stats"></div>
 <div class="grid">
-<section><h2>Computed values</h2><div id="metrics"></div><p id="sheet"></p></section>
+<section><h2>Computed values</h2><div id="timing"></div><div id="metrics"></div><p id="sheet"></p></section>
 <section class="pending"><h2>Pending review</h2><p id="limits"></p><div id="blocked"></div></section>
 </div>
 <section><h2>Source evidence</h2><p id="coverage"></p>
 <div class="filters"><input type="search" id="query" aria-label="Search evidence" placeholder="Find a field, investor or source file">
 <select id="filter" aria-label="Limit visible facts"><option value="">All scored facts</option>
-<option value="mandatory">Mandatory subset</option><option value="ocr">Scanned pages</option>
+<option value="mandatory">Mandatory subset</option><option value="needs_review">Needs review</option>
+<option value="ocr">Scanned pages</option>
 <option value="supporting">Supporting sources</option></select></div>
 <p id="count" role="status"></p><div id="evidence"></div></section>
 <footer><a href="scorecard.json">View raw scorecard</a> · <span id="run"></span></footer>
@@ -86,17 +87,19 @@ const labels = {
   'valuation.pe_floor_diluted':['Diluted P/E at floor','×'],
   'valuation.pe_cap_diluted':['Diluted P/E at cap','×']
 }
-function line(group, name, value) {
-  const row = add(byId(group),'div')
-  row.className = 'line'
-  add(row,'span',name)
-  add(row,'b',value)
+function pending(doc) {
+  return data.market_retrieval_times[doc] === null
+}
+for (const [doc, time] of Object.entries(data.market_retrieval_times)) {
+  const message = time ? 'Retrieved ' + time : 'Retrieval time unavailable. Verify the snapshot before using its prices or lot size.'
+  add(byId('timing'),'p',doc + ' · ' + message).className = 'warning'
 }
 for (const [key, value] of Object.entries(data.computed)) {
   const [name, unit] = labels[key]
   const details = add(byId('metrics'),'details')
   const title = add(details,'summary')
-  add(title,'span',name)
+  const provisional = data.metric_inputs[key].some(id => pending(data.input_sources[id].document))
+  add(title,'span',name + (provisional ? ' · verify snapshot' : ''))
   add(title,'b',unit === '₹ crore' ? '₹' + value + ' crore' : value + ' ' + unit)
   const body = add(details,'div')
   add(body,'small','Open a calculation input or reconciliation check')
@@ -116,8 +119,11 @@ if (data.spreadsheet_checks) {
 } else byId('sheet').textContent = 'Spreadsheet recalculation was skipped.'
 byId('limits').textContent = 'Policy evaluations: ' + data.policy_evaluations + '. No approval. Informational exceptions: ' + data.exception_kinds.join(', ').replaceAll('_',' ') + '.'
 for (const [key, reason] of Object.entries(data.blocked)) {
-  const why = {invalid_fact:'Choose period',period_incompatible:'Choose periods',missing_input:'Missing input'}
-  line('blocked',key.split('.')[1].replaceAll('_',' '),why[reason] || reason.replaceAll('_',' '))
+  const row = add(byId('blocked'),'details')
+  const title = add(row,'summary')
+  add(title,'span',key.split('.')[1].replaceAll('_',' '))
+  add(title,'b',reason.replaceAll('_',' '))
+  add(row,'div',data.blocking_details[key].join(' · ') || reason)
 }
 byId('coverage').textContent = data.canonical + ' canonical facts. ' + data.pdf_crops + ' PDF crops and ' + (total-data.pdf_crops) + ' slide excerpts checked. ' + data.supporting_sources + ' answers use corroborating evidence from a different document than the selected source.'
 byId('run').textContent = 'Run ' + data.run_id
@@ -125,7 +131,7 @@ function show() {
   const term = byId('query').value.trim().toLowerCase()
   const filter = byId('filter').value
   const rows = data.citations.filter(r =>
-    (!filter || (filter === 'mandatory' ? r.mandatory : [r.method,r.source].includes(filter))) &&
+    (!filter || (filter === 'mandatory' ? r.mandatory : [r.method,r.source,r.validation_status].includes(filter))) &&
     [r.field,r.entity,r.document,r.selected_document,r.actual,r.period,r.excerpt].join(' ').toLowerCase().includes(term))
   byId('count').textContent = rows.length + ' of ' + total + ' facts'
   byId('evidence').replaceChildren()
@@ -133,8 +139,13 @@ function show() {
     const details = add(byId('evidence'),'details')
     const title = add(details,'summary')
     add(title,'span',[r.field,r.entity,r.period].filter(Boolean).join(' · '))
-    add(title,'b',r.actual)
+    const unit = r.unit && !['date','text','datetime'].includes(r.unit) ? ' ' + r.unit.replaceAll('_',' ') : ''
+    const display = unit ? r.actual.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1') : r.actual
+    add(title,'b',display + unit + ' · ' + r.validation_status.replaceAll('_',' '))
+    if (r.validation_status !== 'valid') title.className = 'warning'
     const body = add(details,'div')
+    if (pending(r.selected_document)) add(body,'p','Verify snapshot · retrieval time unavailable').className = 'warning'
+    add(body,'p','Selected field confidence: ' + (r.confidence ?? 'unavailable') + ' · Evidence confidence: ' + (r.evidence_confidence ?? 'unavailable'))
     add(body,'p','Answer key: ' + r.expected + ' · ' + r.document + ' · ' + (r.crop ? 'page ' : 'slide ') + r.page + ' · ' + r.method)
     if (r.source === 'supporting') add(body,'p','Supporting source shown. Selected source: ' + r.selected_document + ' p. ' + r.selected_page)
     if (r.crop) {

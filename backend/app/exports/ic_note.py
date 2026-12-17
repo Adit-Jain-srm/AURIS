@@ -11,8 +11,9 @@ import io
 from docx import Document as DocxDocument
 from docx.shared import Pt, RGBColor
 
-from app.calculations.anchor import ALLOCATION, CONCENTRATION
 from app.exports.data import (
+    ALLOCATION,
+    CONCENTRATION,
     TEMPLATE_VERSION,
     ExportData,
     ExportFact,
@@ -55,7 +56,7 @@ def build_ic_note(data: ExportData) -> bytes:
         f"Run {data.run.id} · generated {data.generated_at:%Y-%m-%d %H:%M} UTC · {TEMPLATE_VERSION}"
     ).font.size = Pt(8)
     doc.add_paragraph(
-        "This draft lists cited facts, recorded calculations and remaining gaps. "
+        "This draft contains no AI-written narrative. It lists cited facts, recorded calculations and remaining gaps. "
         "Use the audit package to inspect each calculation's inputs."
     )
 

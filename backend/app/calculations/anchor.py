@@ -24,10 +24,6 @@ AMOUNT = "anchor.letter_total_amount"
 ANCHOR_INPUTS = (TOTAL, INVESTOR, PRICE, AMOUNT)
 CONCENTRATION = "anchor.largest_allocation_pct"
 ALLOCATION = "anchor.allocation_crore"
-FORMULAS = {
-    CONCENTRATION: "Largest investor shares / total anchor shares × 100",
-    ALLOCATION: "Total anchor shares × allocation price / 10,000,000",
-}
 
 
 def _invalid(key: str, detail: str) -> ValidationIssue:

@@ -115,6 +115,13 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
         "issue.lot_size",
     }
     assert summary["pdf_crops"] == 74
+    assert summary["market_retrieval_times"] == {"nse_parameters.pdf": None}
+    assert all("unit" in r and "confidence" in r for r in summary["citations"])
+    assert all(
+        r["validation_status"] == "needs_review"
+        for r in summary["citations"]
+        if r["field"].startswith("policy.")
+    )
     assert len(summary["blocked"]) == 8
     assert summary["spreadsheet_checks"] is None
     assert summary["approved"] is False and summary["policy_evaluations"] == 0

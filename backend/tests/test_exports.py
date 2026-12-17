@@ -14,6 +14,7 @@ from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from app.exports.data import metric_display, metric_formula, uses_v1_formula
 from app.exports.workbook import SHEETS
 from app.models import (
     Metric,
@@ -25,6 +26,25 @@ from app.models import (
     Run,
     RunStatus,
 )
+
+
+def test_formula_labels_and_workbook_checks_follow_recorded_versions() -> None:
+    metric = Metric(
+        metric_key="anchor.allocation_crore",
+        formula_id="anchor.allocation_crore.v1",
+        formula_version="1",
+        status=MetricStatus.COMPUTED,
+        freshness_status="fresh",
+        exact_value="3.15",
+    )
+    assert uses_v1_formula(metric)
+    assert metric_formula(metric).startswith("anchor.allocation_crore.v1 · Total anchor shares")
+    metric.formula_id = "anchor.allocation_crore.v2"
+    metric.formula_version = "2"
+    assert not uses_v1_formula(metric)
+    assert metric_formula(metric) == "anchor.allocation_crore.v2"
+    metric.freshness_status = "stale"
+    assert metric_display(metric) == "STALE"
 
 
 def _completed_run(client: TestClient, rhp_pdf: bytes) -> str:

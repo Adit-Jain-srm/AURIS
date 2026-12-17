@@ -26,6 +26,8 @@ the downloads. No server is needed to view it.
 
 1. Filter to scanned pages and open an OCR crop. Search for `issuer.name` to compare native
    text. Filter to supporting sources to inspect why three answers use another document.
+   Seven policy readings match the answer key and still need review. The market snapshot has
+   no recorded retrieval time. Verify its price and lot data before relying on the figures.
 2. Expand **Largest anchor investor**. Gamma Life Insurance received 150,000 of 300,000
    shares, or 50.00%. Total anchor allocation was 300,000 × ₹105 = ₹3.15 crore. Inspect the
    source crops, then the independent checks under **Financials** in the recalculated copy.

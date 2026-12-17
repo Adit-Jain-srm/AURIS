@@ -46,7 +46,9 @@ def _require(ok: bool, detail: str) -> None:
         raise ValueError(detail)
 
 
-def verify_package(data: bytes, run_id: str, sources: dict[str, str]) -> dict[str, bytes]:
+def verify_package(
+    data: bytes, run_id: str, sources: dict[str, str]
+) -> tuple[dict[str, bytes], list[dict[str, Any]]]:
     """Read a fixed allowlist without extracting paths from the ZIP."""
     with ZipFile(io.BytesIO(data)) as archive:
         _require(
@@ -75,7 +77,7 @@ def verify_package(data: bytes, run_id: str, sources: dict[str, str]) -> dict[st
                 and hashlib.sha256(content).hexdigest() == entry["sha256"],
                 f"Checksum or size mismatch for {name}",
             )
-        return files
+        return files, docs
 
 
 def _evidence(
@@ -103,6 +105,7 @@ def _evidence(
         "page": evidence["page_number"],
         "evidence_id": eid,
         "method": evidence["method"],
+        "evidence_confidence": evidence.get("confidence"),
         "crop": crop,
         "excerpt": evidence["text"],
     }
@@ -141,6 +144,9 @@ def _citations(
                 "period": result.period,
                 "expected": result.expected,
                 "actual": result.actual,
+                "unit": field.get("normalized_unit"),
+                "validation_status": field["validation_status"],
+                "confidence": field.get("confidence"),
                 "mandatory": result.mandatory,
                 "selected_document": doc,
                 "selected_page": result.page_actual,
@@ -243,7 +249,7 @@ def verify_run(
     active = {m["metric_key"]: m["exact_value"] for m in metrics if m["status"] == "computed"}
     _require(active == EXPECTED, f"Review packet calculations: {active}")
     archive = client.get(root + "/exports/audit.zip").raise_for_status().content
-    files = verify_package(archive, run_id, sources)
+    files, documents = verify_package(archive, run_id, sources)
     lineage = json.loads(files["lineage.json"])
     _require(
         lineage["run_id"] == run_id
@@ -255,6 +261,18 @@ def verify_run(
         "Review demo assumptions about policy and review events",
     )
     canonical = [f for f in lineage["fields"] if f["role"] == "canonical"]
+    snapshots = {}
+    for document in documents:
+        if document["doc_type"] == "market_snapshot":
+            timestamps = [
+                f["value_text"]
+                for f in canonical
+                if f["document_id"] == document["id"]
+                and f["field_key"] == "snapshot.retrieved_at"
+                and f["validation_status"] == "valid"
+                and f.get("value_text")
+            ]
+            snapshots[document["filename"]] = timestamps[0] if len(timestamps) == 1 else None
     target = out / run_id
     (target / "evidence").mkdir(parents=True)
     summary = _citations(client, canonical, ids, target)
@@ -299,8 +317,18 @@ def verify_run(
             "computed": active,
             "metric_inputs": links,
             "input_sources": inputs,
+            "market_retrieval_times": snapshots,
             "blocked": {
                 m["metric_key"]: m["blocked_reason"] for m in metrics if m["status"] == "blocked"
+            },
+            "blocking_details": {
+                m["metric_key"]: list(
+                    dict.fromkeys(
+                        issue["detail"] for issue in m["validation_issues"] if issue.get("detail")
+                    )
+                )
+                for m in metrics
+                if m["status"] == "blocked"
             },
             "exception_kinds": sorted(e["kind"] for e in lineage["exceptions"]),
             "policy_evaluations": len(lineage["policy_tests"]),

@@ -10,7 +10,6 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.calculations.anchor import FORMULAS
 from app.extraction.catalog import FieldSpec, get_spec
 from app.models import (
     Document,
@@ -26,6 +25,14 @@ from app.models import (
 )
 
 TEMPLATE_VERSION = "templates-0.3.0 (draft, mapping pending approved samples)"
+
+# Presentation is tied to the stored formula revision, independent of the live engine.
+CONCENTRATION = "anchor.largest_allocation_pct"
+ALLOCATION = "anchor.allocation_crore"
+_FORMULA_LABELS = {
+    "anchor.largest_allocation_pct.v1": "Largest investor shares / total anchor shares × 100",
+    "anchor.allocation_crore.v1": "Total anchor shares × allocation price / 10,000,000",
+}
 
 # The seven policy rules from the sprint plan. Definitions still to be confirmed against the
 # approved Investment Policy are flagged. Only stored evaluations supply outcomes.
@@ -79,12 +86,20 @@ class PolicyRow:
         )
 
 
+def uses_v1_formula(metric: Metric) -> bool:
+    return metric.formula_version == "1" and metric.formula_id == f"{metric.metric_key}.v1"
+
+
 def metric_formula(metric: Metric) -> str:
-    return FORMULAS.get(metric.metric_key, metric.formula)
+    recorded = metric.formula_id or metric.formula
+    label = _FORMULA_LABELS.get(recorded) if uses_v1_formula(metric) else None
+    return f"{recorded} · {label}" if label else recorded
 
 
 def metric_display(metric: Metric) -> str:
     """Never present a stale or blocked calculation as a usable value."""
+    if metric.freshness_status == "stale":
+        return "STALE"
     if metric.status != MetricStatus.COMPUTED:
         return metric.status.value.upper()
     value = getattr(metric, "exact_value", None) or metric.value

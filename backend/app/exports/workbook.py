@@ -13,17 +13,22 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.calculations.anchor import ALLOCATION, CONCENTRATION, INVESTOR, PRICE, TOTAL
 from app.exports.data import (
+    ALLOCATION,
+    CONCENTRATION,
     TEMPLATE_VERSION,
     ExportData,
     ExportFact,
     metric_display,
     metric_formula,
+    uses_v1_formula,
 )
 from app.models import MetricStatus
 
 SHEETS = ("Summary", "Facts", "Financials", "Policy & Limits", "Exceptions & Sources")
+INVESTOR = "anchor.investor_shares"
+PRICE = "anchor.allocation_price"
+TOTAL = "anchor.total_shares"
 _BOLD = Font(bold=True)
 _BANNER = Font(bold=True, color="B91C1C")
 _HEADER_FILL = PatternFill("solid", fgColor="E5E7EB")
@@ -279,7 +284,7 @@ def _checks(wb: Workbook, data: ExportData) -> dict[str, str]:
                 break
             refs[key].append(match[0])
         else:
-            formula = _comparison(m.metric_key, refs)
+            formula = _comparison(m.metric_key, refs) if uses_v1_formula(m) else None
             if formula and recorded is not None:
                 ws.append([m.metric_key, recorded, None, None, m.unit])
                 r = ws.max_row
