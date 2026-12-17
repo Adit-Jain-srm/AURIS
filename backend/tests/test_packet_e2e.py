@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -143,13 +144,33 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     path = target / "ipo-working.xlsx"
     workbook = load_workbook(path)
     checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
-    # Seven metrics have an independent Excel check. The period-dependent metrics (growth,
-    # PAT margin, debt/equity) are computed and listed, but show "No Excel check" for now.
-    assert len(checks) == 7 and len(summary["computed"]) == 11
+    # Every computed metric has an independent spreadsheet check.
+    assert len(checks) == len(summary["computed"]) == 11
+    facts = workbook["Facts"]
     for row in checks:
         assert "Facts!N" in row[2].value and row[3].data_type == "f"
+        # Evaluate the Excel formula here, on the cited Facts cells, and compare it with the
+        # Decimal result the engine recorded. This is a separate code path from the engine.
+        assert _evaluate_check(row[2].value, facts) == Decimal(str(row[1].value)), row[0].value
     with pytest.raises(ValueError, match="spreadsheet check"):
         verify_excel(path)  # An uncalculated workbook cannot count as reconciled.
+
+
+def _evaluate_check(formula: str, facts) -> Decimal:  # type: ignore[no-untyped-def]
+    """Evaluate the small ROUND/MAX arithmetic used by the checks, on Decimal values."""
+    import re
+    from decimal import ROUND_HALF_UP
+
+    def cell(match: re.Match[str]) -> str:
+        return f"Decimal('{facts[match.group(1)].value}')"
+
+    def rnd(value: Decimal, places: int) -> Decimal:
+        return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+
+    expression = re.sub(r"Facts!(N\d+)", cell, formula.lstrip("="))
+    expression = re.sub(r"(?<![\w.])(\d+)(?![\w.']*')", r"Decimal('\1')", expression)
+    expression = expression.replace("ROUND(", "rnd(").replace("MAX(", "max(")
+    return eval(expression, {"Decimal": Decimal, "rnd": rnd, "max": max, "__builtins__": {}})
 
 
 def test_conflicts_and_superseded_versions_are_raised_not_resolved(ocr_client: TestClient) -> None:
