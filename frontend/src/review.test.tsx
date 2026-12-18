@@ -271,7 +271,7 @@ describe("Review", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({
       url: `${base}/narrative/business/accept`,
-      body: { actor: "maker@bank", rationale: "matches the RHP" },
+      body: { actor: "maker@bank", rationale: "matches the RHP", section_id: "n1" },
     });
   });
 

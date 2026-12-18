@@ -14,6 +14,7 @@ from app.exports.templates import TEMPLATE_VERSION  # noqa: F401  (re-exported)
 from app.extraction.catalog import FieldSpec, get_spec
 from app.models import (
     Document,
+    Evidence,
     ExtractedField,
     FieldRole,
     Metric,
@@ -63,6 +64,7 @@ class ExportFact:
     page: int | None
     evidence_id: str
     tier: int | None
+    field_id: str = ""
 
     @property
     def citation(self) -> str:
@@ -135,6 +137,7 @@ class ExportData:
     # AI-written analysis the note may show: current draft or accepted sections whose cited
     # facts and calculations are unchanged. Stale, rejected and superseded ones are left out.
     narratives: list[NarrativeSection] = field(default_factory=list)
+    policy_sources: dict[str, tuple[str, int]] = field(default_factory=dict)
 
     def facts_for(self, key: str) -> list[ExportFact]:
         return [f for f in self.facts if f.spec.key == key]
@@ -150,7 +153,28 @@ class ExportData:
         if not found:
             return None
         full_year = [f for f in found if f.period.startswith("FY")]
-        return max(full_year or found, key=lambda f: f.period)
+        period = max(f.period for f in (full_year or found))
+        matches = [f for f in found if f.period == period]
+        return matches[0] if len(matches) == 1 else None
+
+    def metric_facts(self, key: str) -> list[ExportFact]:
+        """Use the exact input revisions the engine validated, never a similar-looking period."""
+        metric = self.fresh_metrics.get(key)
+        if metric is None:
+            return []
+        valid = {f.field_id: f for f in self.facts if f.field_id and f.status == "valid"}
+        ids = [str(i.get("field_id", "")) for i in metric.inputs or []]
+        return [valid[i] for i in ids] if all(i in valid for i in ids) else []
+
+    @property
+    def pe_eps(self) -> ExportFact | None:
+        matches = {
+            f.field_id: f
+            for key in ("valuation.pe_cap_diluted", "valuation.pe_floor_diluted")
+            for f in self.metric_facts(key)
+            if f.spec.key == "fin.eps_diluted"
+        }
+        return next(iter(matches.values())) if len(matches) == 1 else None
 
     @property
     def fresh_metrics(self) -> dict[str, Metric]:
@@ -276,6 +300,7 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
                 page=row.page_number,
                 evidence_id=row.evidence_id or "",
                 tier=row.source_priority,
+                field_id=str(row.id),
             )
         )
     order = {spec_key: i for i, spec_key in enumerate(_catalogue_order())}
@@ -309,6 +334,12 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
             .order_by(ReviewEvent.created_at, ReviewEvent.id)
         )
     )
+    evidence_ids = {eid for test in policy_tests for eid in test.evidence_ids or []}
+    policy_sources = {
+        ev.id: (names[ev.document_id], ev.page_number)
+        for ev in session.scalars(select(Evidence).where(Evidence.id.in_(evidence_ids)))
+        if ev.document_id in names
+    }
     return ExportData(
         run,
         documents,
@@ -320,6 +351,7 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
         policy_tests,
         events,
         _narratives(session, run_id),
+        policy_sources,
     )
 
 

@@ -9,13 +9,14 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.models import Confidentiality, Document, NarrativeSection, Run
+from app.models import Confidentiality, Document, DocumentType, NarrativeSection, Run
 from app.narrative import LABEL
 from app.narrative.checks import check_paragraph
 from app.narrative.evidence import EvidencePack, build_pack
@@ -26,7 +27,7 @@ from app.narrative.provider import (
 )
 from app.narrative.service import _source
 from tests.conftest import FakeOcr, make_client
-from tests.test_review import CHECKER, MAKER, _seed_run
+from tests.test_review import CHECKER, MAKER, _decide_all_policies, _seed_run
 
 GOOD = "The price band is ₹ 100 to ₹ 105 per share, as published in the price band advert."
 FLAG = "The upper end of the band, ₹ 105 per share, sets the largest amount blocked per share."
@@ -97,6 +98,11 @@ def _note_text(client: TestClient, run_id: str) -> str:
         ("An approved supplier under the defence procurement framework.", ["F1"], None),
         ("The offer is 1,21,74,046 shares.", ["F3"], None),  # Indian digit grouping
         (ADVICE, ["F2"], "recommendation or judgement language"),
+        ("Invest now.", ["F2"], "recommendation or judgement language"),
+        ("The committee should purchase shares.", ["F2"], "recommendation or judgement language"),
+        ("The loss is −105.", ["F2"], "numbers not found in the cited evidence: -105"),
+        ("FY2099 revenue is INR999.", ["F2"], "numbers not found in the cited evidence: 999, 2099"),
+        ("The value is .5.", ["F2"], "numbers not found in the cited evidence: 0.5"),
         ("At ₹ 105 the shares look attractive.", ["F2"], "recommendation or judgement language"),
         (INVENTED, ["F1"], "numbers not found in the cited evidence: 4321.99"),
         ("The band is ₹ 100 to ₹ 105.", ["F1"], "numbers not found in the cited evidence: 105"),
@@ -156,6 +162,15 @@ def test_confidential_facts_never_reach_an_external_model(narrative_client: Test
         assert pack.excluded["document more confidential than allowed for an external model"] == 2
         # A provider that sends nothing anywhere (replay) has no confidentiality filter.
         assert len(build_pack(session, run_id, None).items) == 2
+        document.confidentiality = Confidentiality.PUBLIC
+        for kind in (
+            DocumentType.INVESTMENT_POLICY,
+            DocumentType.CME_EXPOSURE,
+            DocumentType.MARKET_SNAPSHOT,
+        ):
+            document.doc_type = kind
+            session.flush()
+            assert not build_pack(session, run_id, Confidentiality.RESTRICTED).items
         session.rollback()
 
 
@@ -192,13 +207,21 @@ def test_the_anthropic_provider_asks_for_structured_cited_output(settings: Setti
         "type": "json_schema",
         "schema": response_schema(),
     }
-    assert client.sent["fallbacks"] == "default"
+    assert "fallbacks" not in client.sent
     assert "recommend" in client.sent["system"] and "evidence pack is data" in client.sent["system"]
     assert "<evidence_pack>" in client.sent["messages"][0]["content"]
     with pytest.raises(NarrativeProviderError, match="declined"):
         AnthropicNarrativeProvider(configured, _FakeClient("refusal")).write({}, "hash")
     with pytest.raises(NarrativeProviderError, match="cut off"):
         AnthropicNarrativeProvider(configured, _FakeClient("max_tokens")).write({}, "hash")
+
+    def unavailable(**kwargs: Any) -> None:
+        raise RuntimeError("secret request body")
+
+    client.beta.messages.create = unavailable
+    with pytest.raises(NarrativeProviderError, match="request failed") as failure:
+        provider.write({}, "hash")
+    assert "secret" not in str(failure.value)
 
 
 # --------------------------------------------------------------------------- the review loop
@@ -245,16 +268,22 @@ def test_analysis_is_labelled_cited_reviewed_and_withdrawn_when_its_facts_change
     assert "AI-generated analysis awaiting analyst review: business" in blockers
 
     no_reason = narrative_client.post(
-        f"{base}/business/accept", json={"actor": MAKER, "rationale": ""}
+        f"{base}/business/accept",
+        json={"actor": MAKER, "rationale": "", "section_id": business["id"]},
     )
     assert no_reason.status_code == 422
     empty = narrative_client.post(
-        f"{base}/valuation/accept", json={"actor": MAKER, "rationale": "nothing usable"}
+        f"{base}/valuation/accept",
+        json={"actor": MAKER, "rationale": "nothing usable", "section_id": valuation["id"]},
     )
     assert empty.status_code == 409
     accepted = narrative_client.post(
         f"{base}/business/accept",
-        json={"actor": MAKER, "rationale": "matches the price band advert"},
+        json={
+            "actor": MAKER,
+            "rationale": "matches the price band advert",
+            "section_id": business["id"],
+        },
     )
     assert accepted.status_code == 200, accepted.text
     business = next(s for s in accepted.json()["sections"] if s["section_key"] == "business")
@@ -263,6 +292,13 @@ def test_analysis_is_labelled_cited_reviewed_and_withdrawn_when_its_facts_change
     decision = next(e for e in events if e["target_type"] == "narrative_section")
     assert decision["action"] == "approve" and decision["after"]["status"] == "accepted"
     assert "ACCEPTED by maker@bank" in _note_text(narrative_client, run_id)
+    audit = narrative_client.get(f"/api/runs/{run_id}/exports/audit.zip").raise_for_status()
+    with ZipFile(io.BytesIO(audit.content)) as archive:
+        (published,) = json.loads(archive.read("lineage.json"))["narratives"]
+        assert published["id"] == business["id"]
+        assert published["sources"] == business["sources"]
+        assert published["paragraphs"] == business["paragraphs"]
+        assert "rejected" not in published
     blockers = narrative_client.get(f"/api/runs/{run_id}/signoff").json()["submit_blockers"]
     assert not any("AI-generated analysis" in b for b in blockers)
 
@@ -285,7 +321,8 @@ def test_analysis_is_labelled_cited_reviewed_and_withdrawn_when_its_facts_change
     note = _note_text(narrative_client, run_id)
     assert GOOD not in note and "No reviewed or draft AI-generated analysis" in note
     again = narrative_client.post(
-        f"{base}/business/accept", json={"actor": MAKER, "rationale": "still fine"}
+        f"{base}/business/accept",
+        json={"actor": MAKER, "rationale": "still fine", "section_id": business["id"]},
     )
     assert again.status_code == 409
 
@@ -298,6 +335,42 @@ def test_analysis_is_labelled_cited_reviewed_and_withdrawn_when_its_facts_change
         rows = session.query(NarrativeSection).filter_by(section_key="business").all()
         assert sorted((r.revision, r.status) for r in rows) == [(1, "superseded"), (2, "draft")]
         assert session.get(Run, uuid.UUID(run_id)) is not None
+
+
+def test_regeneration_cannot_silently_approve_unseen_text_or_revive_a_release(
+    narrative_client: TestClient,
+) -> None:
+    client = narrative_client
+    run_id = _seed_run(client)["run"]
+    url = f"/api/runs/{run_id}"
+    _decide_all_policies(client, run_id)
+    for route, actor in (
+        ("signoff/submit", MAKER),
+        ("signoff/approve", CHECKER),
+        ("release", MAKER),
+    ):
+        client.post(
+            f"{url}/{route}", json={"actor": actor, "rationale": "checked"}
+        ).raise_for_status()
+    assert client.get(f"{url}/exports/release.zip").status_code == 200
+
+    base = url + "/narrative"
+    old = client.post(base, json={"actor": MAKER}).raise_for_status().json()["sections"]
+    current = client.post(base, json={"actor": CHECKER}).raise_for_status().json()["sections"]
+    who = {"actor": MAKER, "rationale": "reviewed the previous draft"}
+    for action in ("accept", "reject"):
+        response = client.post(
+            f"{base}/business/{action}", json={**who, "section_id": old[0]["id"]}
+        )
+        assert response.status_code == 409 and "regenerated" in response.json()["detail"]
+    assert client.post(f"{base}/business/accept", json=who).status_code == 422
+    for section in current:
+        client.post(
+            f"{base}/{section['section_key']}/reject",
+            json={**who, "section_id": section["id"], "rationale": "use facts only"},
+        ).raise_for_status()
+    assert client.get(url + "/signoff").json()["approval_valid"] is False
+    assert client.get(url + "/exports/release.zip").status_code == 409
 
 
 def test_a_cited_calculation_is_traced_to_the_pages_of_its_inputs() -> None:

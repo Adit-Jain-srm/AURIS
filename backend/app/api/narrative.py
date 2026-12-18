@@ -38,6 +38,10 @@ class GenerateRequest(BaseModel):
     actor: str = Field(min_length=1, max_length=128)
 
 
+class NarrativeDecision(Decision):
+    section_id: uuid.UUID
+
+
 def _state(db: Session, services: Any, run_id: uuid.UUID) -> dict[str, Any]:
     settings = services.settings
     reason = None
@@ -100,17 +104,35 @@ def narrative_generate(
 
 @router.post("/{section_key}/accept")
 def narrative_accept(
-    run_id: uuid.UUID, section_key: str, body: Decision, db: DbSession, services: ServicesDep
+    run_id: uuid.UUID,
+    section_key: str,
+    body: NarrativeDecision,
+    db: DbSession,
+    services: ServicesDep,
 ) -> dict[str, Any]:
     run = _run(db, run_id, lock=True)
-    _decide(db, lambda: decide(db, run, section_key, body.actor, body.rationale, accept=True))
+    _decide(
+        db,
+        lambda: decide(
+            db, run, section_key, body.section_id, body.actor, body.rationale, accept=True
+        ),
+    )
     return _state(db, services, run_id)
 
 
 @router.post("/{section_key}/reject")
 def narrative_reject(
-    run_id: uuid.UUID, section_key: str, body: Decision, db: DbSession, services: ServicesDep
+    run_id: uuid.UUID,
+    section_key: str,
+    body: NarrativeDecision,
+    db: DbSession,
+    services: ServicesDep,
 ) -> dict[str, Any]:
     run = _run(db, run_id, lock=True)
-    _decide(db, lambda: decide(db, run, section_key, body.actor, body.rationale, accept=False))
+    _decide(
+        db,
+        lambda: decide(
+            db, run, section_key, body.section_id, body.actor, body.rationale, accept=False
+        ),
+    )
     return _state(db, services, run_id)

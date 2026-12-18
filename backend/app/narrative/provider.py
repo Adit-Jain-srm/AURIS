@@ -96,15 +96,21 @@ class ReplayNarrativeProvider:
         if not isinstance(data, dict) or data.get("format") != REPLAY_FORMAT:
             raise ValueError(f"{path} is not a {REPLAY_FORMAT} file")
         self.name = f"replay:{Path(path).name}"
-        self._responses = {str(r.get("inputs_hash", "*")): r for r in data.get("responses", [])}
+        try:
+            self._responses = {str(r.get("inputs_hash", "*")): r for r in data["responses"]}
+        except (TypeError, KeyError, AttributeError) as exc:
+            raise NarrativeProviderError("invalid replay responses") from exc
 
     def write(self, pack: dict[str, Any], inputs_hash: str) -> NarrativeAnswer:
         found = self._responses.get(inputs_hash) or self._responses.get("*")
         if found is None:
             raise NarrativeProviderError("the replay file has no answer for this evidence pack")
-        return NarrativeAnswer.model_validate(
-            {"sections": found["sections"], "served_by": self.name}
-        )
+        try:
+            return NarrativeAnswer.model_validate(
+                {"sections": found["sections"], "served_by": self.name}
+            )
+        except (KeyError, ValidationError) as exc:
+            raise NarrativeProviderError("invalid replay sections") from exc
 
 
 SYSTEM = """\
@@ -156,7 +162,10 @@ class AnthropicNarrativeProvider:
                 raise NarrativeProviderError(
                     "the anthropic package is not installed (pip install -e '.[vision]')"
                 ) from exc
-            client = anthropic.Anthropic()
+            try:
+                client = anthropic.Anthropic()
+            except Exception as exc:
+                raise NarrativeProviderError("could not initialise the approved model") from exc
         self._client = client
 
     def prompt(self, pack: dict[str, Any]) -> str:
@@ -169,20 +178,21 @@ class AnthropicNarrativeProvider:
         )
 
     def write(self, pack: dict[str, Any], inputs_hash: str) -> NarrativeAnswer:
-        response = self._client.beta.messages.create(
-            model=self.model,
-            max_tokens=16000,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": self.prompt(pack)}],
-            output_config={
-                "effort": self.effort,
-                "format": {"type": "json_schema", "schema": response_schema()},
-            },
-            # If the model declines for policy reasons, let the API retry on its default
-            # substitute; the answering model is recorded with the section.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        )
+        # Only the configured model is approved. Do not opt into provider substitutions.
+        try:
+            response = self._client.beta.messages.create(
+                model=self.model,
+                max_tokens=16000,
+                system=SYSTEM,
+                messages=[{"role": "user", "content": self.prompt(pack)}],
+                output_config={
+                    "effort": self.effort,
+                    "format": {"type": "json_schema", "schema": response_schema()},
+                },
+            )
+        except Exception as exc:
+            # SDK errors can contain the request body. Keep them out of the HTTP response.
+            raise NarrativeProviderError("the approved model request failed") from exc
         if response.stop_reason == "refusal":
             raise NarrativeProviderError("the model declined to write this analysis")
         if response.stop_reason == "max_tokens":
@@ -192,8 +202,8 @@ class AnthropicNarrativeProvider:
             raise NarrativeProviderError("the model returned no answer")
         try:
             return NarrativeAnswer.model_validate({**json.loads(text), "served_by": response.model})
-        except (ValueError, ValidationError) as exc:
-            raise NarrativeProviderError(f"the answer did not match the schema: {exc}") from exc
+        except (TypeError, ValueError) as exc:
+            raise NarrativeProviderError("the answer did not match the schema") from exc
 
 
 def build_narrative_provider(settings: Settings) -> NarrativeProvider | None:

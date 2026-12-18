@@ -9,7 +9,7 @@ labels only, never their values.
 
 | Area | Sample | AURIS (`templates-1.0.0`) |
 |---|---|---|
-| Sheet names | `IPO Summary`, `IPO working` | Same two sheets first, then the five supporting sheets (Facts, Financials, Policy Checks, Exceptions, Lineage) |
+| Sheet names | `IPO Summary`, `IPO working` | Same two sheets first, then Summary, Facts, Financials, Policy & Limits, Exceptions & Sources |
 | IPO Summary layout | Labels in A, values in B | Same; C unit or period, D a plain note, E the source citation (additions) |
 | Summary labels | Issue details, price band, lot, EPS and P/E, category table, application, policy table, limits | All present with the sample's wording and order, including its spelling ("Lisiting Date") |
 | Derived cells | Spreadsheet formulas | Formulas for P/E, category % and amount, extra shares, full book size, application and allotment, available limit, cost of funds and the scenario table (subscription times 50–200) |
@@ -36,10 +36,11 @@ and exits 1 on any miss. The packet end-to-end test runs the same check on gener
 
 ## Result (2026-12-18)
 
-On the synthetic packet run: 146 mapped labels all found in the samples; no sheet, label, heading
-or table label missing from the generated workbook or note; headings in the sample order; header
-matches. The figures in the samples were not compared, because AURIS fills values only from the
-run's own sources.
+The original sample comparison reported all 146 mapped labels. The current checker also tests
+each workbook sheet separately and checks row order. CI uses the synthetic output to verify
+the mapping and deliberately moves, removes and reorders labels to test for regressions.
+The confidential samples are unavailable in CI. Rerun the command above with the originals
+to verify them under the stricter checks. All figures in an export come from its own run.
 
 ## Still for people to confirm
 

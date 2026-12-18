@@ -611,8 +611,8 @@ export const reviewApi = {
   releaseUrl: (runId: string) => `/api/runs/${runId}/exports/release.zip`,
   narrative: (runId: string) => request<NarrativeState>(`/runs/${runId}/narrative`),
   generateNarrative: (runId: string, actor: string) => post<NarrativeState>(`/runs/${runId}/narrative`, { actor }),
-  acceptNarrative: (runId: string, section: string, who: Who) =>
+  acceptNarrative: (runId: string, section: string, who: Who & { section_id: string }) =>
     post<NarrativeState>(`/runs/${runId}/narrative/${section}/accept`, who),
-  rejectNarrative: (runId: string, section: string, who: Who) =>
+  rejectNarrative: (runId: string, section: string, who: Who & { section_id: string }) =>
     post<NarrativeState>(`/runs/${runId}/narrative/${section}/reject`, who),
 };

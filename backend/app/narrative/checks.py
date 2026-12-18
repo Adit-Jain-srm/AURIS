@@ -22,7 +22,8 @@ _FORBIDDEN = re.compile(
     r"\b("
     r"recommend\w*|we advise|advisable|advise (?:the|investors?|you)|we suggest|"
     r"suggests? (?:that )?(?:the )?(?:bank|committee|investors?)|"
-    r"subscribe|should (?:invest|apply|bid|subscribe|consider)|"
+    r"subscribe|invest|purchase|should (?:apply|bid|consider)|"
+    r"approve|reject|fairly (?:priced|valued)|(?:valuation|price) (?:is |looks )?fair|"
     r"apply (?:for|in|to) the (?:issue|ipo)|"
     r"invest(?:ing)? in (?:the )?(?:issue|ipo|company|shares)|buy|sell|hold rating|avoid|"
     r"(?:we|the committee|the bank) (?:should |may )?(?:approve|reject)|"
@@ -33,7 +34,9 @@ _FORBIDDEN = re.compile(
     r")\b",
     re.IGNORECASE,
 )
-_NUMBER = re.compile(r"(?<![\w.])[-−]?\d[\d,]*(?:\.\d+)?")
+# Currency and period prefixes may touch the digits (INR105, FY2026). A dash
+# between two numbers denotes a range. A leading minus is part of the value.
+_NUMBER = re.compile(r"(?:(?<!\d)[−-]\s*)?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)")
 
 
 @dataclass
@@ -45,7 +48,7 @@ class Checked:
 
 def _number(text: str) -> Decimal | None:
     try:
-        return Decimal(text.replace(",", "").replace("−", "-"))
+        return Decimal("".join(text.split()).replace(",", "").replace("−", "-"))
     except InvalidOperation:
         return None
 
@@ -55,7 +58,7 @@ def _numbers_in(text: str) -> set[Decimal]:
     for match in _NUMBER.findall(text):
         value = _number(match)
         if value is not None:
-            found.add(abs(value))
+            found.add(value)
     return found
 
 

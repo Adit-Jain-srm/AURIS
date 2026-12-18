@@ -146,7 +146,12 @@ def _header_footer(doc: DocxDoc) -> None:
 
 def _metric(data: ExportData, key: str) -> str | None:
     metric = data.fresh_metrics.get(key)
-    return metric_display(metric) if metric is not None else None
+    inputs = data.metric_facts(key)
+    if not metric or not inputs:
+        return None
+    return f"{metric_display(metric)} (AURIS calculation)\n" + source_line(
+        (f.document, f.page) for f in inputs
+    )
 
 
 # --------------------------------------------------------------------------- AI analysis
@@ -216,13 +221,7 @@ def _memo(doc: DocxDoc, data: ExportData) -> None:
 
 def _executive_summary(doc: DocxDoc, data: ExportData) -> None:
     doc.add_heading(tpl.EXECUTIVE_SUMMARY, level=1)
-    eps = data.latest("fin.eps_diluted")
-    pe = [
-        f"P/E at upper band: {_metric(data, 'valuation.pe_cap_diluted')} (AURIS calculation)"
-        if _metric(data, "valuation.pe_cap_diluted") else None,
-        f"P/E at lower band: {_metric(data, 'valuation.pe_floor_diluted')} (AURIS calculation)"
-        if _metric(data, "valuation.pe_floor_diluted") else None,
-    ]  # fmt: skip
+    eps = data.pe_eps
     issue_keys = (
         "issue.fresh_issue_shares", "issue.ofs_shares", "issue.total_shares",
         "issue.offer_size_cap", "issue.price_band_low", "issue.price_band_high",
@@ -252,8 +251,10 @@ def _executive_summary(doc: DocxDoc, data: ExportData) -> None:
         cells[0].text = label
         _fill(cells[1], facts, labelled=labelled)
         if label.startswith("EPS"):
-            for line in filter(None, pe):
-                cells[1].add_paragraph(line)
+            for side, band in (("cap", "upper"), ("floor", "lower")):
+                result = _metric(data, f"valuation.pe_{side}_diluted")
+                if result:
+                    cells[1].add_paragraph(f"P/E at {band} band: {result}")
         if label.startswith("Sector"):
             cells[1].add_paragraph(
                 "Sector / industry: analyst to complete (not a catalogued field)"
@@ -387,6 +388,7 @@ def _policy(doc: DocxDoc, data: ExportData) -> None:
         cells = table.add_row().cells
         cells[0].text = row.rule_id
         cells[1].text = row.criterion
+        cells[2].text = row.outcome
         if row.result:
             test = row.result
             cells[1].add_paragraph(
@@ -394,7 +396,12 @@ def _policy(doc: DocxDoc, data: ExportData) -> None:
                 f"{test.operator} {test.threshold}\n{test.explanation}\n"
                 + ", ".join(test.evidence_ids)
             )
-        cells[2].text = row.outcome
+            pages = [data.policy_sources[e] for e in test.evidence_ids if e in data.policy_sources]
+            origin = (
+                source_line(pages) if pages else f"Source: {test.rule_id} · {test.rule_version}"
+            )
+            _small(cells[1], origin)
+            _small(cells[2], origin)
     _heading(doc, "Deviation")
     deviations = [r for r in data.policy_rows if r.outcome != "PASS"]
     if not deviations:
@@ -459,6 +466,7 @@ def _annexure(doc: DocxDoc, data: ExportData) -> None:
         for fact in directors:
             cells = table.add_row().cells
             cells[0].text = fact.entity or "(name not extracted)"
+            _small(cells[0], source_line([(fact.document, fact.page)]))
             _fill(cells[1], [fact])
     else:
         _placeholder(doc, "board of directors")
@@ -472,21 +480,19 @@ def _annexure(doc: DocxDoc, data: ExportData) -> None:
     )
     if periods:
         table = _table(doc, ("Particulars", *periods), len(periods) + 1)
-        cited: list[ExportFact] = []
         for label, facts in rows:
             cells = table.add_row().cells
             cells[0].text = label
-            by_period = {f.period: f for f in facts if not f.entity}
             for cell, period in zip(cells[1:], periods, strict=True):
-                found = by_period.get(period)
-                if found is None:
-                    cell.text = "–"
-                    continue
-                cited.append(found)
-                shown = found.number if found.number is not None else found.value
-                cell.text = f"{shown}{'*' if found.status == 'needs_review' else ''}"
-        _small(doc, source_line((f.document, f.page) for f in cited)
-               + ". * needs review. – not in the sources.")  # fmt: skip
+                matches = [f for f in facts if not f.entity and f.period == period]
+                if len(matches) <= 1:
+                    _fill(cell, matches)
+                else:
+                    # Multiple bases for a period must not overwrite each other.
+                    for i, fact in enumerate(matches):
+                        line = cell.add_paragraph() if i else cell.paragraphs[0]
+                        line.text = f"{fact.basis or 'Unspecified basis'}: {_value(fact)}"
+                        _small(cell, source_line([(fact.document, fact.page)]))
     else:
         _placeholder(doc, "restated financial statements")
 
@@ -507,16 +513,14 @@ def _annexure(doc: DocxDoc, data: ExportData) -> None:
     doc.add_paragraph(f"Post-Issue promoter and public holding: {tpl.UNAVAILABLE}.")
 
     doc.add_paragraph().add_run("Post Issue P/E").bold = True
-    eps = data.latest("fin.eps_diluted")
+    eps = data.pe_eps
     table = _table(doc, ("Share Capital: (Post Issue)", "EPS", "P/E"), 3)
     for label, key in (("at Upper End of the Price", "valuation.pe_cap_diluted"),
                        ("at Lower End of the Price", "valuation.pe_floor_diluted")):  # fmt: skip
         cells = table.add_row().cells
         cells[0].text = label
-        cells[1].text = _value(eps) if eps else tpl.UNAVAILABLE
-        cells[2].text = _metric(data, key) or "Not calculated"
-    if eps:
-        _small(doc, f"EPS: {eps.citation}. P/E: AURIS calculation (price band / diluted EPS).")
+        _fill(cells[1], [eps] if eps else [])
+        cells[2].text = _metric(data, key) or tpl.UNAVAILABLE
 
     doc.add_paragraph().add_run("Peer Comparison").bold = True
     peers = sorted(
@@ -524,31 +528,24 @@ def _annexure(doc: DocxDoc, data: ExportData) -> None:
     )
     table = _table(doc, tpl.PEER_COLUMNS, 6)
     issuer_row = table.add_row().cells
-    issuer_row[0].text = data.issuer
-    issuer_values: tuple[tuple[_Cell, ExportFact | None, str | None], ...] = (
-        (issuer_row[1], data.fact("issue.face_value"), None),
-        (issuer_row[2], eps, None),
-        (issuer_row[3], None, _metric(data, "valuation.pe_cap_diluted")),
-        (issuer_row[4], data.latest("kpi.ronw"), None),
-        (issuer_row[5], data.latest("kpi.nav_per_share"), None),
-    )
-    for cell, value, fallback in issuer_values:
-        cell.text = _value(value) if value else (fallback or "–")
-    peer_facts: list[ExportFact] = []
+    _fill(issuer_row[0], data.facts_for("issuer.name"))
+    _fill(issuer_row[1], data.facts_for("issue.face_value"))
+    _fill(issuer_row[2], [eps] if eps else [])
+    issuer_row[3].text = _metric(data, "valuation.pe_cap_diluted") or tpl.UNAVAILABLE
+    for index, metric_key in ((4, "kpi.ronw"), (5, "kpi.nav_per_share")):
+        latest = data.latest(metric_key)
+        _fill(issuer_row[index], [latest] if latest else [])
     for peer in peers:
         cells = table.add_row().cells
         cells[0].text = peer
+        peer_facts = [f for f in data.group("valuation") if f.entity == peer]
+        _small(cells[0], source_line((f.document, f.page) for f in peer_facts))
         for cell, key in zip(
             cells[1:],
             ("peer.face_value", "peer.eps_diluted", "peer.pe", "peer.ronw", "peer.nav_per_share"),
             strict=True,
         ):
-            peer_fact = data.fact(key, peer)
-            cell.text = _value(peer_fact) if peer_fact else "–"
-            if peer_fact:
-                peer_facts.append(peer_fact)
-    if peer_facts:
-        _small(doc, source_line((f.document, f.page) for f in peer_facts))
+            _fill(cell, [f for f in peer_facts if f.spec.key == key])
 
 
 def build_ic_note(data: ExportData) -> bytes:

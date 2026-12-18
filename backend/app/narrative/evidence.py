@@ -22,6 +22,7 @@ from app.extraction.catalog import get_spec
 from app.models import (
     Confidentiality,
     Document,
+    DocumentType,
     ExtractedField,
     Metric,
     MetricStatus,
@@ -41,6 +42,11 @@ CONFIDENTIALITY_ORDER = (
 # They stay in the policy tables and are never sent for narrative.
 _EXCLUDED_GROUPS = {"policy", "exposure", "market"}
 _EXCLUDED_PREFIXES = ("holding.bank_", "snapshot.")
+_PRIVATE_SOURCES = {
+    DocumentType.INVESTMENT_POLICY,
+    DocumentType.CME_EXPOSURE,
+    DocumentType.MARKET_SNAPSHOT,
+}
 
 # Which pack items each section is mainly about (a hint for the model; any item may be cited).
 SECTION_GROUPS: dict[str, tuple[str, ...]] = {
@@ -78,7 +84,7 @@ def allowed(document: Document | None, max_level: Confidentiality | None) -> boo
     """May facts from this document go to the provider? None: nothing leaves the deployment."""
     if max_level is None:
         return True
-    if document is None:
+    if document is None or document.doc_type in _PRIVATE_SOURCES:
         return False
     if document.is_synthetic:
         return True
@@ -109,7 +115,6 @@ def build_pack(
         pack.excluded[reason] = pack.excluded.get(reason, 0) + 1
 
     included: dict[str, str] = {}  # field id -> item id
-    blocked_fields: set[str] = set()
     order = {key: i for i, key in enumerate(_catalogue_order())}
     rows = sorted(
         active_fields(session, run_id),
@@ -123,15 +128,12 @@ def build_pack(
         document = documents.get(row.document_id) if row.document_id else None
         if spec.group in _EXCLUDED_GROUPS or row.field_key.startswith(_EXCLUDED_PREFIXES):
             skip("bank policy, exposure or market data (not about the issuer)")
-            blocked_fields.add(str(row.id))
             continue
         if row.validation_status != ValidationStatus.VALID:
             skip(f"not verified ({row.validation_status.value})")
-            blocked_fields.add(str(row.id))
             continue
         if not allowed(document, max_level):
             skip("document more confidential than allowed for an external model")
-            blocked_fields.add(str(row.id))
             continue
         value, number = _display(row)
         item_id = f"F{len(included) + 1}"
@@ -160,7 +162,7 @@ def build_pack(
         if metric.status != MetricStatus.COMPUTED or not (metric.exact_value or metric.value):
             continue
         inputs = [str(i.get("field_id", "")) for i in metric.inputs or []]
-        if any(i in blocked_fields or (i and i not in included) for i in inputs):
+        if not inputs or any(i not in included for i in inputs):
             skip("calculation uses an input that is not in the pack")
             continue
         item_id = f"C{sum(1 for i in pack.items if i['type'] == 'calculation') + 1}"

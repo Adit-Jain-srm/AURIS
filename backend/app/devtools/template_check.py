@@ -35,21 +35,33 @@ def norm(text: object) -> str:
     return re.sub(r"\s+", " ", str(text)).strip().rstrip(":").strip().casefold()
 
 
-def _found(label: str, texts: Iterable[str]) -> bool:
-    """A label is present when a text equals it or starts with it (units and periods follow)."""
-    wanted = norm(label)
-    return any(t == wanted or t.startswith(wanted) for t in texts)
+def _matches(wanted: str, text: str) -> bool:
+    """Allow known units and variable headings, never a generic prefix match."""
+    if text == wanted:
+        return True
+    if wanted == "eps annualized for":
+        return text.startswith(wanted + " ")
+    if wanted == "approved by":
+        return text.startswith(wanted + " _")
+    if wanted == "market cap":
+        return text.startswith(wanted + " (post issue market cap")
+    if wanted == "free float of equity shares":
+        return text == wanted + " (% of post issue)"
+    return text in {
+        wanted + " (" + unit + ")"
+        for unit in ("in crs", "in rs crores", "upper band", "%", "% p.a.", "days")
+    }
 
 
-def workbook_texts(path: Path) -> dict[str, set[str]]:
+def workbook_texts(path: Path) -> dict[str, list[str]]:
     wb = load_workbook(path)
     return {
-        norm(ws.title): {
+        norm(ws.title): [
             norm(c.value)
             for row in ws.iter_rows()
             for c in row
             if isinstance(c.value, str) and not c.value.startswith("=")
-        }
+        ]
         for ws in wb.worksheets
     }
 
@@ -64,7 +76,7 @@ def document_texts(path: Path) -> tuple[list[str], set[str], str]:
 
 def _missing(labels: Iterable[str], texts: Iterable[str]) -> list[str]:
     pool = list(texts)
-    return [label for label in labels if not _found(label, pool)]
+    return [label for label in labels if not any(_matches(norm(label), t) for t in pool)]
 
 
 def _in_order(labels: Iterable[str], paragraphs: list[str]) -> list[str]:
@@ -72,7 +84,7 @@ def _in_order(labels: Iterable[str], paragraphs: list[str]) -> list[str]:
     position, late = -1, []
     for label in labels:
         wanted = norm(label)
-        hits = [i for i, p in enumerate(paragraphs) if p == wanted or p.startswith(wanted)]
+        hits = [i for i, p in enumerate(paragraphs) if _matches(wanted, p)]
         after = [i for i in hits if i > position]
         if hits and not after:
             late.append(label)
@@ -96,17 +108,20 @@ def check(
     report: dict[str, Any] = {"template_version": tpl.TEMPLATE_VERSION}
 
     sheets = workbook_texts(sample_xlsx)
-    s_summary = sheets.get(norm(tpl.SUMMARY_SHEET), set())
-    s_working = sheets.get(norm(tpl.WORKING_SHEET), set())
+    s_summary = sheets.get(norm(tpl.SUMMARY_SHEET), [])
+    s_working = sheets.get(norm(tpl.WORKING_SHEET), [])
     paragraphs, cells, header = document_texts(sample_docx)
     report["spec_vs_sample"] = {
         "sheets_missing": [
             s for s in (tpl.SUMMARY_SHEET, tpl.WORKING_SHEET) if norm(s) not in sheets
         ],
-        "summary_labels_missing": _missing(summary_labels, s_summary | s_working),
-        "working_labels_missing": _missing(tpl.WORKING_LABELS, s_working | s_summary),
+        "summary_labels_missing": _missing(summary_labels, s_summary),
+        "working_labels_missing": _missing(tpl.WORKING_LABELS, s_working),
+        "summary_out_of_order": _in_order(tpl.SUMMARY_LABELS, s_summary),
+        "working_out_of_order": _in_order(tpl.WORKING_LABELS, s_working),
         "note_header_matches": header == norm(tpl.NOTE_HEADER),
         "note_headings_missing": _missing(tpl.NOTE_HEADINGS, paragraphs),
+        "note_headings_out_of_order": _in_order(tpl.NOTE_HEADINGS, paragraphs),
         "note_table_labels_missing": _missing(note_tables, cells),
         "labels_checked": len(summary_labels) + len(tpl.WORKING_LABELS) + len(tpl.NOTE_HEADINGS)
         + len(note_tables),
@@ -114,14 +129,15 @@ def check(
 
     if xlsx is not None:
         out = workbook_texts(xlsx)
+        summary = out.get(norm(tpl.SUMMARY_SHEET), [])
+        working = out.get(norm(tpl.WORKING_SHEET), [])
         report["workbook_vs_spec"] = {
             "sheets_missing": [s for s in tpl.SHEETS if norm(s) not in out],
-            "summary_labels_missing": _missing(
-                summary_labels, out.get(norm(tpl.SUMMARY_SHEET), set())
-            ),
-            "working_labels_missing": _missing(
-                tpl.WORKING_LABELS, out.get(norm(tpl.WORKING_SHEET), set())
-            ),
+            "sheets_out_of_order": _in_order(tpl.SHEETS, list(out)),
+            "summary_labels_missing": _missing(summary_labels, summary),
+            "working_labels_missing": _missing(tpl.WORKING_LABELS, working),
+            "summary_out_of_order": _in_order(tpl.SUMMARY_LABELS, summary),
+            "working_out_of_order": _in_order(tpl.WORKING_LABELS, working),
         }
     if docx is not None:
         o_paragraphs, o_cells, o_header = document_texts(docx)

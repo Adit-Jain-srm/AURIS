@@ -88,7 +88,19 @@ def content_hash(session: Session, run_id: uuid.UUID) -> str:
     # AI-written analysis the note would show. Only added when there is any, so runs without
     # narrative keep the content hash they were signed off with.
     narrative = sorted(
-        [s.section_key, s.revision, s.status]
+        [
+            s.section_key,
+            s.revision,
+            s.status,
+            s.inputs_hash,
+            s.paragraphs,
+            s.sources,
+            s.provider,
+            s.model,
+            s.prompt_version,
+            s.reviewed_by,
+            s.review_rationale,
+        ]
         for s in current_sections(session, run_id)
         if s.status in {"draft", "accepted"}
     )

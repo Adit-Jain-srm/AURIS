@@ -82,13 +82,18 @@ def test_the_workbook_follows_the_approved_layout_and_says_what_it_is(
     for label in tpl.SUMMARY_LABELS:
         assert any(text.startswith(label) for text in labels), label
     by_label = {str(row[0].value): row for row in summary.iter_rows() if row[0].value}
-    pe = by_label["P/E at Upper Band"][1]
-    assert pe.data_type == "f" and "ISNUMBER" in str(pe.value)
+    # This RHP-only run has no verified price / EPS calculation.
+    for label in ("P/E at Upper Band", "P/E at Lower Band"):
+        assert by_label[label][1].value is None
+        assert "unavailable" in by_label[label][3].value
     assert str(by_label["Company"][3].value).startswith(("Extracted fact", tpl.UNAVAILABLE))
     symbol = by_label["Symbol"]
     assert symbol[1].value is None and symbol[3].value == tpl.REVIEWER_INPUT
     assert symbol[1].fill.fgColor.rgb.endswith("FEF3C7")
     working = wb[tpl.WORKING_SHEET]
+    for label in ("Appln for", "Issue Price", "Lot Size", "Time to Listing"):
+        link = next(r[1] for r in working.rows if str(r[0].value).startswith(label))
+        assert link.data_type == "f" and "ISNUMBER('IPO Summary'!" in link.value
     texts = [str(c.value) for row in working.iter_rows() for c in row if c.value is not None]
     for label in tpl.WORKING_LABELS:
         assert any(text.startswith(label.strip()) for text in texts), label
@@ -161,7 +166,10 @@ def test_the_ic_note_cites_every_fact_and_leaves_the_recommendation_to_a_person(
     for fact in cited:
         assert f"[{fact['evidence_id']}]" in text, fact["field_key"]
     rules = policy_table(doc)
-    assert [row.cells[2].text for row in rows_after_header(rules)] == ["MANUAL REVIEW"] * 7
+    assert [row.cells[2].paragraphs[0].text for row in rows_after_header(rules)] == [
+        "MANUAL REVIEW"
+    ] * 7
+    assert all("Source: " in row.cells[2].text for row in rows_after_header(rules))
 
 
 def policy_table(doc):  # type: ignore[no-untyped-def]
@@ -320,7 +328,9 @@ def test_audit_contains_one_runs_exact_outputs_and_review_history(
                 row[0] == "R02" and row[2] == "FAIL" and "Section 4" in row for row in sheet.values
             )
         note = DocxDocument(io.BytesIO(archive.read("ic-note.docx")))
-        assert policy_table(note).rows[2].cells[2].text == "FAIL"
+        outcome = policy_table(note).rows[2].cells[2]
+        assert outcome.paragraphs[0].text == "FAIL"
+        assert "Source: " in outcome.text
 
 
 def test_review_report_distinguishes_stale_revisions_from_computed_zero(client: TestClient) -> None:

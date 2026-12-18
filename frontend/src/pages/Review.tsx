@@ -770,22 +770,23 @@ function NarrativePanel({ runId, actor, version, onChanged }: { runId: string; a
     setBusy(true);
     try {
       await action();
-      state.reload();
       onChanged();
     } catch (err) {
       setError(errorText(err));
+      state.reload();
     } finally {
       setBusy(false);
     }
   }
 
-  function decide(section: string, accept: boolean) {
-    const why = (rationale[section] ?? "").trim();
+  function decide(row: NarrativeSectionRow, accept: boolean) {
+    const why = (rationale[row.id] ?? "").trim();
     if (why.length < 3) return setError("A rationale is required to accept or reject analysis.");
     void run(async () => {
-      const who = { actor, rationale: why };
-      await (accept ? reviewApi.acceptNarrative(runId, section, who) : reviewApi.rejectNarrative(runId, section, who));
-      setRationale((r) => ({ ...r, [section]: "" }));
+      const who = { actor, rationale: why, section_id: row.id };
+      const submit = accept ? reviewApi.acceptNarrative : reviewApi.rejectNarrative;
+      await submit(runId, row.section_key, who);
+      setRationale((r) => ({ ...r, [row.id]: "" }));
     });
   }
 
@@ -844,19 +845,19 @@ function NarrativePanel({ runId, actor, version, onChanged }: { runId: string; a
           {(row.status === "draft" || row.status === "accepted") && (
             <>
               <Rationale
-                value={rationale[row.section_key] ?? ""}
-                onChange={(v) => setRationale((r) => ({ ...r, [row.section_key]: v }))}
+                value={rationale[row.id] ?? ""}
+                onChange={(v) => setRationale((r) => ({ ...r, [row.id]: v }))}
                 label="Review rationale (required)"
               />
               <div className="toolbar">
                 <button
                   className="btn btn-primary"
                   disabled={busy || row.status !== "draft" || row.paragraphs.length === 0}
-                  onClick={() => decide(row.section_key, true)}
+                  onClick={() => decide(row, true)}
                 >
                   Accept
                 </button>
-                <button className="btn" disabled={busy} onClick={() => decide(row.section_key, false)}>
+                <button className="btn" disabled={busy} onClick={() => decide(row, false)}>
                   Reject
                 </button>
               </div>
