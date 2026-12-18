@@ -18,12 +18,13 @@ from app.config import Settings
 from app.models import Confidentiality, Document, NarrativeSection, Run
 from app.narrative import LABEL
 from app.narrative.checks import check_paragraph
-from app.narrative.evidence import build_pack
+from app.narrative.evidence import EvidencePack, build_pack
 from app.narrative.provider import (
     AnthropicNarrativeProvider,
     NarrativeProviderError,
     response_schema,
 )
+from app.narrative.service import _source
 from tests.conftest import FakeOcr, make_client
 from tests.test_review import CHECKER, MAKER, _seed_run
 
@@ -297,3 +298,41 @@ def test_analysis_is_labelled_cited_reviewed_and_withdrawn_when_its_facts_change
         rows = session.query(NarrativeSection).filter_by(section_key="business").all()
         assert sorted((r.revision, r.status) for r in rows) == [(1, "superseded"), (2, "draft")]
         assert session.get(Run, uuid.UUID(run_id)) is not None
+
+
+def test_a_cited_calculation_is_traced_to_the_pages_of_its_inputs() -> None:
+    pack = EvidencePack(
+        run_id=uuid.uuid4(),
+        items=[
+            {"id": "F1", "type": "fact", "citation": "rhp.pdf p.142"},
+            {"id": "F2", "type": "fact", "citation": "rhp.pdf p.144"},
+            {
+                "id": "C1",
+                "type": "calculation",
+                "inputs": ["F1", "F2"],
+                "citation": "AURIS calculation from F1, F2",
+            },
+        ],
+        sources={
+            "F1": {
+                "type": "field",
+                "key": "fin.revenue_from_operations",
+                "document": "rhp.pdf",
+                "page": 142,
+            },
+            "F2": {
+                "type": "field",
+                "key": "fin.revenue_from_operations",
+                "document": "rhp.pdf",
+                "page": 144,
+            },
+            "C1": {"type": "metric", "key": "financial.revenue_growth", "snapshot_hash": "h"},
+        },
+    )
+    source = _source(pack, "C1")
+    assert source["documents"] == [
+        {"document": "rhp.pdf", "page": 142},
+        {"document": "rhp.pdf", "page": 144},
+    ]
+    assert source["snapshot_hash"] == "h" and source["citation"] == "AURIS calculation from F1, F2"
+    assert "documents" not in _source(pack, "F1")

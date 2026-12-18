@@ -177,8 +177,14 @@ def _narrative(doc: DocxDoc, data: ExportData, key: str) -> bool:
             doc.add_paragraph(f"Risk flag: {text}", style="List Bullet")
         else:
             doc.add_paragraph(text)
+        # A calculation is traced to the pages of its inputs, so every line names its pages.
         documents = [
             (s.get("document", ""), s.get("page")) for s in cited if s.get("type") == "field"
+        ] + [
+            (d.get("document", ""), d.get("page"))
+            for s in cited
+            if s.get("type") == "metric"
+            for d in s.get("documents", [])
         ]
         calculations = sorted({s.get("key", "") for s in cited if s.get("type") == "metric"})
         line = source_line(documents) if documents else ""

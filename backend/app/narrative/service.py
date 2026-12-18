@@ -159,6 +159,21 @@ def pending_review(session: Session, run_id: uuid.UUID) -> list[str]:
     return [r.section_key for r in drafts if stale_reason(r, active, metrics) is None]
 
 
+def _source(pack: EvidencePack, item_id: str) -> dict[str, Any]:
+    """What a citation points at. A calculation also records the pages of its inputs, so the
+    note can say which document pages a calculated figure ultimately comes from."""
+    item = pack.by_id[item_id]
+    source: dict[str, Any] = {**pack.sources[item_id], "citation": item["citation"]}
+    if source.get("type") == "metric":
+        inputs = [pack.sources[i] for i in item.get("inputs", []) if i in pack.sources]
+        source["documents"] = [
+            {"document": i.get("document", ""), "page": i.get("page")}
+            for i in inputs
+            if i.get("type") == "field"
+        ]
+    return source
+
+
 def generate(
     session: Session,
     settings: Settings,
@@ -207,9 +222,7 @@ def generate(
             inputs_hash=pack.inputs_hash,
             paragraphs=paragraphs,
             rejected=checked.rejected,
-            sources={
-                c: {**pack.sources[c], "citation": items[c]["citation"]} for c in sorted(cited)
-            },
+            sources={c: _source(pack, c) for c in sorted(cited)},
             requested_by=actor,
         )
         session.add(row)

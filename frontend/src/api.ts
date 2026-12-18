@@ -528,6 +528,8 @@ export interface NarrativeSource {
   citation?: string;
   document?: string;
   page?: number | null;
+  /** For a calculation: the pages its inputs come from. */
+  documents?: { document: string; page: number | null }[];
 }
 
 export interface NarrativeSectionRow {

@@ -691,7 +691,9 @@ function sourceText(row: NarrativeSectionRow, citations: string[]): string {
     .map((c) => {
       const s = row.sources[c];
       if (!s) return c;
-      return `${c}: ${s.type === "metric" ? `AURIS calculation ${s.key}` : s.citation ?? s.key}`;
+      if (s.type !== "metric") return `${c}: ${s.citation ?? s.key}`;
+      const pages = (s.documents ?? []).map((d) => `${d.document} p.${d.page ?? "?"}`);
+      return `${c}: AURIS calculation ${s.key}${pages.length ? ` from ${pages.join(", ")}` : ""}`;
     })
     .join("; ");
 }
