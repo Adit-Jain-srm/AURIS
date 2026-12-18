@@ -148,11 +148,9 @@ function describe(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-// The fallback sample is always read-only.
+// Only an explicit sample request bypasses sessions. Old snapshot=auto links must retry live access.
 export const hasSnapshot = import.meta.env.MODE === "demo";
-const snapshot = new URLSearchParams(window.location.search).get("snapshot");
-export const staticOnly = hasSnapshot && snapshot === "auto";
-export const demo = staticOnly || (hasSnapshot && snapshot === "1");
+export const demo = hasSnapshot && new URLSearchParams(window.location.search).get("snapshot") === "1";
 
 function demoPath(path: string) {
   const [route, query] = path.split("?");
