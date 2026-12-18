@@ -10,17 +10,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.config import Settings
-from app.devtools import packet
+from app.devtools import packet, template_check
 from app.devtools.mvp import verify_excel, verify_run
+from app.exports import templates as tpl
 from app.extraction.evaluate import format_report, score
 from app.ingestion.ocr import load_ocr_engine
 from tests.conftest import _client
@@ -147,6 +150,49 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
         assert "Facts!N" in row[2].value and row[3].data_type == "f"
     with pytest.raises(ValueError, match="spreadsheet check"):
         verify_excel(path)  # An uncalculated workbook cannot count as reconciled.
+
+    # The template sheets are filled from the cited facts, with formulas over them.
+    summary_sheet = {str(r[0].value): r for r in workbook[tpl.SUMMARY_SHEET].rows if r[0].value}
+    assert summary_sheet["Upper Band"][1].value == 105
+    assert re.fullmatch(r"\S+\.pdf p\.\d+ \[ev_\w+\]", summary_sheet["Upper Band"][4].value)
+    assert summary_sheet["P/E at Upper Band"][1].data_type == "f"
+    assert "ISNUMBER" in summary_sheet["P/E at Upper Band"][1].value
+    assert summary_sheet["EPS Annualized For FY2026"][1].value == 5
+    # The IC Note's executive summary cites each value in its cell.
+    note = DocxDocument(target / "ic-note.docx")
+    executive = note.tables[1]
+    issue = next(r for r in executive.rows if r.cells[0].text.startswith("Present Issue"))
+    assert "Price band cap (INR per share): ₹ 105 per share" in issue.cells[1].text
+    assert re.search(r"Source: \S+\.pdf, pages? \d", issue.cells[1].text)
+    underwritten = next(r for r in executive.rows if r.cells[0].text == "Underwritten by")
+    assert underwritten.cells[1].text == tpl.UNAVAILABLE
+    pe = next(r for r in executive.rows if "P/E Ratio" in r.cells[0].text)
+    assert "P/E at upper band" in pe.cells[1].text
+    for line, side in zip(pe.cells[1].paragraphs[-2:], ("cap", "floor"), strict=True):
+        for fid in summary["metric_inputs"][f"valuation.pe_{side}_diluted"]:
+            source = summary["input_sources"][fid]
+            assert f"{source['document']}, page {source['page']}" in line.text
+    financials = next(t for t in note.tables if any(r.cells[0].text == "PAT" for r in t.rows))
+    for row in financials.rows[1:]:
+        for cell in row.cells[1:]:
+            assert "Source:" in cell.text or cell.text == tpl.UNAVAILABLE
+    # The template check passes on the generated pair (the CI has no access to the samples,
+    # which are confidential, so the outputs stand in for them here).
+    report = template_check.check(path, target / "ic-note.docx", path, target / "ic-note.docx")
+    assert report["ok"], report
+    # The right label on the wrong sheet, a prefix and a reordered pair must all fail.
+    summary_sheet["Upper Band"][0].value = "Lower Band"
+    summary_sheet["Lower Band"][0].value = "Upper Band"
+    working = workbook[tpl.WORKING_SHEET]
+    next(c for row in working.rows for c in row if c.value == "Expected Return").value = None
+    workbook[tpl.SUMMARY_SHEET]["H1"] = "Expected Return"
+    broken = tmp_path / "broken.xlsx"
+    workbook.save(broken)
+    bad = template_check.check(broken, target / "ic-note.docx", broken, None)
+    assert not bad["ok"]
+    for result in (bad["spec_vs_sample"], bad["workbook_vs_spec"]):
+        assert "Expected Return" in result["working_labels_missing"]
+        assert "Upper Band" in result["summary_out_of_order"]
 
 
 def test_conflicts_and_superseded_versions_are_raised_not_resolved(ocr_client: TestClient) -> None:

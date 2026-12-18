@@ -27,7 +27,7 @@ const DELIVERABLES: Deliverable[] = [
     name: "IPO Working (XLSX)",
     kind: "ipo-working",
     format: "XLSX",
-    contents: "Five sheets with issue details, cited figures, financials, policy checks and exceptions.",
+    contents: "IPO Summary and IPO working, plus five sheets covering sources, financials and policy checks.",
   },
   {
     name: "Draft IC Note (DOCX)",

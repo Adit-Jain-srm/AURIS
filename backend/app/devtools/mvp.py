@@ -23,6 +23,7 @@ from openpyxl import load_workbook
 from app.config import Settings
 from app.db import Base
 from app.devtools.packet import DOCUMENTS
+from app.exports import templates as tpl
 from app.extraction.evaluate import score
 from app.main import create_app
 
@@ -166,7 +167,8 @@ def _citations(
 
 def verify_excel(workbook: Path) -> dict[str, str]:
     """Check actual formula caches after a separate spreadsheet recalculation."""
-    sheet = load_workbook(workbook, data_only=True)["Financials"]
+    values = load_workbook(workbook, data_only=True)
+    sheet = values["Financials"]
     formulas = load_workbook(workbook)["Financials"]
     results = {}
     for index, (key, recorded, actual, difference, *_) in enumerate(sheet.values, 1):
@@ -182,6 +184,23 @@ def verify_excel(workbook: Path) -> dict[str, str]:
             _require(key not in results, f"Duplicate comparison for {key}")
             results[key] = str(actual)
     _require(results.keys() == EXPECTED.keys(), "Missing spreadsheet comparisons")
+    summary = {r[0]: r[1] for r in values[tpl.SUMMARY_SHEET].values}
+    for band, side in (("Upper", "cap"), ("Lower", "floor")):
+        _require(
+            summary[f"P/E at {band} Band"] == Decimal(EXPECTED[f"valuation.pe_{side}_diluted"]),
+            f"Incorrect spreadsheet check for {band} P/E",
+        )
+    rows = list(values[tpl.WORKING_SHEET].values)
+    for label in ("Appln for (In Crs)", "Time to Listing (days)", "Cost of Funds (In Crs)"):
+        _require(
+            any(row[0] == label and row[1] is None for row in rows),
+            f"Missing reviewer assumptions must leave {label} blank",
+        )
+    for times in tpl.SCENARIO_TIMES:
+        _require(
+            any(row[0] == times and all(v is None for v in row[1:7]) for row in rows),
+            f"Scenario {times} must stay blank until reviewer assumptions are present",
+        )
     return results
 
 

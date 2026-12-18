@@ -555,6 +555,44 @@ class ReportSection(Base):
     )
 
 
+class NarrativeSection(Base):
+    """One revision of AI-generated analysis for one IC Note section. Never a recommendation.
+
+    Every paragraph cites evidence-pack items and passed the code checks in app/narrative.
+    Status moves draft -> accepted | rejected by a reviewer, or -> stale when a cited fact,
+    calculation or the inputs it was written from change. Accept and reject decisions are also
+    written to review_events, which is append-only.
+    """
+
+    __tablename__ = "narrative_sections"
+    __table_args__ = (
+        UniqueConstraint("run_id", "section_key", "revision", name="uq_narrative_sections_rev"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"))
+    section_key: Mapped[str] = mapped_column(String(64))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    # draft | accepted | rejected | stale | superseded
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    provider: Mapped[str] = mapped_column(String(128))
+    model: Mapped[str | None] = mapped_column(String(128))
+    prompt_version: Mapped[str] = mapped_column(String(32))
+    inputs_hash: Mapped[str] = mapped_column(String(64))
+    # [{"text": ..., "citations": ["F3", ...], "risk_flags": [...]}] (only checked paragraphs)
+    paragraphs: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    # [{"text": ..., "reasons": [...]}]: what the checks refused, kept for audit
+    rejected: Mapped[list[dict[str, Any]]] = mapped_column(JSONType, default=list)
+    # {"F3": {"type": "field", "id": ..., "key": ..., "value": ..., "document": ..., "page": ...}}
+    sources: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    requested_by: Mapped[str] = mapped_column(String(128))
+    reviewed_by: Mapped[str | None] = mapped_column(String(128))
+    review_rationale: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stale_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ChangePropagation(Base):
     """What one reviewer change invalidated and recomputed. Written once, never updated."""
 

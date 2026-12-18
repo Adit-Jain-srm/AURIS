@@ -3,28 +3,29 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.exports.templates import TEMPLATE_VERSION  # noqa: F401  (re-exported)
 from app.extraction.catalog import FieldSpec, get_spec
 from app.models import (
     Document,
+    Evidence,
     ExtractedField,
     FieldRole,
     Metric,
     MetricStatus,
+    NarrativeSection,
     PolicyTest,
     ReviewEvent,
     ReviewException,
     Run,
     Severity,
 )
-
-TEMPLATE_VERSION = "templates-0.3.0 (draft, mapping pending approved samples)"
 
 # Presentation is tied to the stored formula revision, independent of the live engine.
 CONCENTRATION = "anchor.largest_allocation_pct"
@@ -63,6 +64,7 @@ class ExportFact:
     page: int | None
     evidence_id: str
     tier: int | None
+    field_id: str = ""
 
     @property
     def citation(self) -> str:
@@ -132,6 +134,55 @@ class ExportData:
     metrics: list[Metric]
     policy_tests: list[PolicyTest]
     events: list[ReviewEvent]
+    # AI-written analysis the note may show: current draft or accepted sections whose cited
+    # facts and calculations are unchanged. Stale, rejected and superseded ones are left out.
+    narratives: list[NarrativeSection] = field(default_factory=list)
+    policy_sources: dict[str, tuple[str, int]] = field(default_factory=dict)
+
+    def facts_for(self, key: str) -> list[ExportFact]:
+        return [f for f in self.facts if f.spec.key == key]
+
+    def fact(self, key: str, entity: str = "") -> ExportFact | None:
+        """The fact for a key with no period (or the first one), for one entity."""
+        found = [f for f in self.facts_for(key) if f.entity == entity]
+        return found[0] if found else None
+
+    def latest(self, key: str) -> ExportFact | None:
+        """The most recent full-year value of a period field (else the latest period)."""
+        found = [f for f in self.facts_for(key) if not f.entity]
+        if not found:
+            return None
+        full_year = [f for f in found if f.period.startswith("FY")]
+        period = max(f.period for f in (full_year or found))
+        matches = [f for f in found if f.period == period]
+        return matches[0] if len(matches) == 1 else None
+
+    def metric_facts(self, key: str) -> list[ExportFact]:
+        """Use the exact input revisions the engine validated, never a similar-looking period."""
+        metric = self.fresh_metrics.get(key)
+        if metric is None:
+            return []
+        valid = {f.field_id: f for f in self.facts if f.field_id and f.status == "valid"}
+        ids = [str(i.get("field_id", "")) for i in metric.inputs or []]
+        return [valid[i] for i in ids] if all(i in valid for i in ids) else []
+
+    @property
+    def pe_eps(self) -> ExportFact | None:
+        matches = {
+            f.field_id: f
+            for key in ("valuation.pe_cap_diluted", "valuation.pe_floor_diluted")
+            for f in self.metric_facts(key)
+            if f.spec.key == "fin.eps_diluted"
+        }
+        return next(iter(matches.values())) if len(matches) == 1 else None
+
+    @property
+    def fresh_metrics(self) -> dict[str, Metric]:
+        latest: dict[str, Metric] = {}
+        for m in self.metrics:
+            if m.status == MetricStatus.COMPUTED and m.freshness_status != "stale":
+                latest[m.metric_key] = m
+        return latest
 
     @property
     def policy_rows(self) -> list[PolicyRow]:
@@ -172,9 +223,13 @@ class ExportData:
         if self.synthetic:
             lines.append("Contains SYNTHETIC test documents: NOT Tonbo data, NOT a Tonbo result.")
         lines.append(
-            "Template mapping is proposed, not verified: it has not been checked against an "
-            "approved sample template."
+            "Layout follows the approved sample templates. Blank yellow cells and fields marked "
+            "'analyst to complete' are for the reviewer; nothing in them comes from a source."
         )
+        if self.narratives:
+            lines.append(
+                "Contains AI-generated analysis, labelled as such and subject to analyst review."
+            )
         return lines
 
 
@@ -245,6 +300,7 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
                 page=row.page_number,
                 evidence_id=row.evidence_id or "",
                 tier=row.source_priority,
+                field_id=str(row.id),
             )
         )
     order = {spec_key: i for i, spec_key in enumerate(_catalogue_order())}
@@ -278,9 +334,39 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
             .order_by(ReviewEvent.created_at, ReviewEvent.id)
         )
     )
+    evidence_ids = {eid for test in policy_tests for eid in test.evidence_ids or []}
+    policy_sources = {
+        ev.id: (names[ev.document_id], ev.page_number)
+        for ev in session.scalars(select(Evidence).where(Evidence.id.in_(evidence_ids)))
+        if ev.document_id in names
+    }
     return ExportData(
-        run, documents, facts, exceptions, datetime.now(UTC), rows, metrics, policy_tests, events
+        run,
+        documents,
+        facts,
+        exceptions,
+        datetime.now(UTC),
+        rows,
+        metrics,
+        policy_tests,
+        events,
+        _narratives(session, run_id),
+        policy_sources,
     )
+
+
+def _narratives(session: Session, run_id: uuid.UUID) -> list[NarrativeSection]:
+    from app.narrative.service import _live_inputs, current_sections, stale_reason
+
+    rows = [
+        r
+        for r in current_sections(session, run_id)
+        if r.status in {"draft", "accepted"} and r.paragraphs
+    ]
+    if not rows:
+        return []
+    active, metrics = _live_inputs(session, run_id)
+    return [r for r in rows if stale_reason(r, active, metrics) is None]
 
 
 def _catalogue_order() -> list[str]:

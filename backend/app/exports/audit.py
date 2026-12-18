@@ -58,6 +58,23 @@ def build_audit(data: ExportData, release: Mapping[str, Any] | None = None) -> b
             PolicyTestRead.model_validate(t).model_dump(mode="json") for t in data.policy_tests
         ],
     }
+    if data.narratives:
+        # Only the paragraphs actually exported, never rejected provider text.
+        lineage["narratives"] = [
+            {
+                "id": str(row.id),
+                "section": row.section_key,
+                "revision": row.revision,
+                "status": row.status,
+                "provider": row.provider,
+                "model": row.model,
+                "prompt_version": row.prompt_version,
+                "inputs_hash": row.inputs_hash,
+                "paragraphs": row.paragraphs,
+                "sources": row.sources,
+            }
+            for row in data.narratives
+        ]
     events = [ReviewEventRead.model_validate(e).model_dump(mode="json") for e in data.events]
     outputs = {
         "ipo-working.xlsx": build_workbook(data),

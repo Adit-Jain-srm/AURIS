@@ -222,6 +222,10 @@ def propagate_change(
 
     # 4. Recompute report sections; bump revisions where what they show changed.
     section_report = refresh_sections(session, run_id)
+    # AI-written analysis that cites a changed fact or calculation is withdrawn from the note.
+    from app.narrative.service import refresh_staleness
+
+    narrative_stale = refresh_staleness(session, run_id)
 
     # 5. Approval covers the content it saw: any change to a fact invalidates it.
     invalidated = invalidate_sign_offs(session, run_id, reason) if changed_fields else []
@@ -239,6 +243,7 @@ def propagate_change(
                 "changed": section_report["recomputed"],
             },
             "sign_offs_invalidated": invalidated,
+            "narrative_stale": narrative_stale,
         },
     )
     session.add(record)

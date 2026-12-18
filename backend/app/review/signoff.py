@@ -83,13 +83,36 @@ def content_hash(session: Session, run_id: uuid.UUID) -> str:
         [s.section_key, s.revision, s.status]
         for s in session.scalars(select(ReportSection).where(ReportSection.run_id == run_id))
     )
-    payload = {
+    from app.narrative.service import current_sections
+
+    # AI-written analysis the note would show. Only added when there is any, so runs without
+    # narrative keep the content hash they were signed off with.
+    narrative = sorted(
+        [
+            s.section_key,
+            s.revision,
+            s.status,
+            s.inputs_hash,
+            s.paragraphs,
+            s.sources,
+            s.provider,
+            s.model,
+            s.prompt_version,
+            s.reviewed_by,
+            s.review_rationale,
+        ]
+        for s in current_sections(session, run_id)
+        if s.status in {"draft", "accepted"}
+    )
+    payload: dict[str, Any] = {
         "facts": facts,
         "metrics": metrics,
         "policies": policies,
         "exceptions": exceptions,
         "sections": sections,
     }
+    if narrative:
+        payload["narrative"] = narrative
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode()).hexdigest()
 
@@ -146,6 +169,11 @@ def blockers(session: Session, run: Run) -> list[str]:
     )
     if missing:
         reasons.append("missing or stale policy evaluations: " + ", ".join(sorted(missing)))
+    from app.narrative.service import pending_review
+
+    unreviewed = pending_review(session, run.id)
+    if unreviewed:
+        reasons.append("AI-generated analysis awaiting analyst review: " + ", ".join(unreviewed))
     unverified = {
         f.field_key
         for f in active_fields(session, run.id)

@@ -1,4 +1,10 @@
-"""IPO Working workbook (XLSX), draft template: five sheets filled from a run's cited facts."""
+"""IPO Working workbook (XLSX) in the approved layout, filled from a run's cited facts.
+
+The first two sheets follow the bank's sample ("IPO Summary", "IPO working"): the same labels,
+with extracted facts in column B, spreadsheet formulas for what the sample derives, and yellow
+reviewer-input cells for what no source gives (proposal amount, funding rates, scenarios).
+Columns C-E say what each value is and where it came from. Supporting sheets follow.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +19,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.exports import templates as tpl
 from app.exports.data import (
     ALLOCATION,
     CONCENTRATION,
@@ -25,13 +32,16 @@ from app.exports.data import (
 )
 from app.models import MetricStatus
 
-SHEETS = ("Summary", "Facts", "Financials", "Policy & Limits", "Exceptions & Sources")
+SHEETS = tpl.SHEETS
+Formulas = dict[str, dict[str, str]]  # sheet -> cell -> formula (written after sanitising)
 INVESTOR = "anchor.investor_shares"
 PRICE = "anchor.allocation_price"
 TOTAL = "anchor.total_shares"
 _BOLD = Font(bold=True)
 _BANNER = Font(bold=True, color="B91C1C")
 _HEADER_FILL = PatternFill("solid", fgColor="E5E7EB")
+_INPUT_FILL = PatternFill("solid", fgColor="FEF3C7")
+_CALC_FONT = Font(color="1D4ED8")
 _FACT_COLUMNS = (
     ("Group", 12), ("Field", 34), ("Label", 40), ("Value", 30), ("Unit", 14), ("Period", 22),
     ("Basis", 22), ("Entity", 26), ("Status", 14), ("Source document", 26), ("Page", 6),
@@ -242,7 +252,7 @@ def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
     return None
 
 
-def _checks(wb: Workbook, data: ExportData) -> dict[str, str]:
+def _checks(wb: Workbook, data: ExportData) -> Formulas:
     """Independent spreadsheet checks of recorded Decimal results in the draft."""
     ws = wb["Financials"]
     if not data.metrics:
@@ -292,34 +302,339 @@ def _checks(wb: Workbook, data: ExportData) -> dict[str, str]:
                 formulas[f"D{r}"] = f"=ROUND(C{r}-B{r},10)"
                 continue
         ws.append([m.metric_key, metric_display(m), "No Excel check"])
-    return formulas
+    return {"Financials": formulas}
 
 
-def _save(wb: Workbook, checks: dict[str, str] | None = None) -> bytes:
+def _save(wb: Workbook, formulas: Formulas | None = None) -> bytes:
     # Source text, file names and reviewer input are data, even when they begin with "=".
     for sheet in wb:
         for row in sheet:
             for cell in row:
                 if cell.data_type in {"f", "e"}:
                     cell.data_type = "s"
-    for cell_name, formula in (checks or {}).items():
-        wb["Financials"][cell_name] = formula
+    for sheet, cells in (formulas or {}).items():
+        for cell_name, formula in cells.items():
+            wb[sheet][cell_name] = formula
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
+# --------------------------------------------------------------------------- approved layout
+
+_KIND = {
+    "fact": "Extracted fact",
+    "calc": "Spreadsheet formula",
+    "input": tpl.REVIEWER_INPUT,
+    "none": tpl.UNAVAILABLE,
+}
+
+
+def _num(*refs: str) -> str:
+    return "AND(" + ",".join(f"ISNUMBER({r})" for r in refs) + ")"
+
+
+def _guarded(expr: str, refs: dict[str, str]) -> str:
+    """A formula that stays blank until every input it uses is a number."""
+    used = sorted({k for k in refs if "{" + k + "}" in expr})
+    body = expr.format(**refs)
+    return f'=IFERROR(IF({_num(*(refs[k] for k in used))},{body},""),"")'
+
+
+def _fact_value(fact: ExportFact) -> object:
+    if fact.status != "valid":
+        return f"{fact.value} [{fact.status.replace('_', ' ').upper()}]"
+    number = _excel_number(fact.number) if fact.number is not None else None
+    return number if number is not None else fact.value
+
+
+def _describe(ws: Worksheet, row: int, kind: str, fact: ExportFact | None, note: str = "") -> None:
+    if fact is not None:
+        ws.cell(row=row, column=3, value=" ".join(filter(None, (fact.unit, fact.period))))
+        status = _KIND["fact"] + (" (NEEDS REVIEW)" if fact.status == "needs_review" else "")
+        ws.cell(row=row, column=4, value=status)
+        ws.cell(row=row, column=5, value=fact.citation)
+        return
+    ws.cell(row=row, column=4, value=note or _KIND[kind])
+    if kind == "input":
+        ws.cell(row=row, column=2).fill = _INPUT_FILL
+
+
+def _ipo_summary(ws: Worksheet, data: ExportData, formulas: Formulas) -> dict[str, str]:
+    """The sample's IPO Summary: facts, formulas and reviewer inputs, each labelled."""
+    cells: dict[str, str] = {}
+    sheet = formulas.setdefault(ws.title, {})
+    start = _banner(ws, data, f"IPO Summary: {data.issuer}")
+    _header(ws, start, (("Particulars", 44), ("Value", 22), ("Unit / period", 22),
+                        ("What this is", 30), ("Source", 48), ("", 14)))  # fmt: skip
+    eps = data.pe_eps
+    eps_label = "EPS Annualized For " + (eps.period if eps and eps.period else "latest year")
+    main: list[tuple[str, str, str, object]] = [
+        ("company", "Company", "fact", data.fact("issuer.name")),
+        ("symbol", "Symbol", "input", None),
+        ("issue_size", "Issue Size (In Crs)", "fact", data.fact("issue.offer_size_cap")),
+        ("issue_size_calc", "Issue Size (In Crs): total offer shares × Upper Band", "calc",
+         "ROUND({total_shares}*{upper}/10000000,2)"),
+        ("fresh", "Fresh Issue (In Crs)", "calc", "ROUND({fresh_shares}*{upper}/10000000,2)"),
+        ("ofs", "OFS (In Crs)", "calc", "ROUND({ofs_shares}*{upper}/10000000,2)"),
+        ("employee_discount", "Employee Discount", "fact", data.fact("issue.employee_discount")),
+        ("open", "Issue Opening Day", "fact", data.fact("issue.date_open")),
+        ("close", "Issue Closing Day", "fact", data.fact("issue.date_close")),
+        ("listing", "Lisiting Date", "input", None),
+        ("days", "Money Blocked for No. of Days", "input", None),
+        ("lower", "Lower Band", "fact", data.fact("issue.price_band_low")),
+        ("upper", "Upper Band", "fact", data.fact("issue.price_band_high")),
+        ("eps", eps_label, "fact", eps),
+        ("pe_upper", "P/E at Upper Band", "calc", "ROUND({upper}/{eps},2)"),
+        ("pe_lower", "P/E at Lower Band", "calc", "ROUND({lower}/{eps},2)"),
+        ("fv", "Face Value", "fact", data.fact("issue.face_value")),
+        ("lot", "Lot Size", "fact", data.fact("issue.lot_size")),
+        ("gmp", "Grey Market Premium", "input", None),
+        ("networth", "Networth", "fact", data.latest("fin.total_equity")),
+        ("ptb", "Price to Book", "calc", "ROUND({mcap}/{networth},2)"),
+        ("mcap", "Market Cap (Post Issue Market Cap (In Crs) at Upper Band)", "calc",
+         "ROUND({post_shares}*{upper}/10000000,2)"),
+        ("full_book_title", "Full Book Calculation", "heading", None),
+        ("pre_shares", "Pre Issue Equity Shares", "fact", data.fact("capital.pre_offer_shares")),
+        ("post_shares", "Post Issue Equity Shares", "fact", data.fact("capital.post_offer_shares")),
+        ("pre_capital", "Pre issue Share Capital (In Crs)", "calc",
+         "ROUND({pre_shares}*{fv}/10000000,2)"),
+        ("post_capital", "Post issue Share Capital (In Crs)", "calc",
+         "ROUND({post_shares}*{fv}/10000000,2)"),
+        ("mcap_upper", "Post Issue Market Cap (In Crs)", "calc",
+         "ROUND({post_shares}*{upper}/10000000,2)"),
+        ("mcap_lower", "Post Issue Market Cap (In Crs) at Lower Band", "calc",
+         "ROUND({post_shares}*{lower}/10000000,2)"),
+        ("full_book", "Full Book Size (In Crs)", "calc", "{issue_size_calc}"),
+        ("free_float_shares", "Post-issue free float (shares)", "fact",
+         data.fact("holding.free_float_shares")),
+        ("free_float", "Free Float of Equity Shares (% of post issue)", "calc",
+         "ROUND({free_float_shares}*100/{post_shares},2)"),
+        ("promoter_pre", "Shareholding of Promoters, Pre Issue (%)", "fact",
+         data.fact("holding.promoter_pre_pct")),
+        ("public_pre", "Shareholding of Public, Pre Issue (%)", "fact",
+         data.fact("holding.public_pre_pct")),
+    ]  # fmt: skip
+    categories = (
+        ("QIB", "issue.qib_shares"), ("Anchor", "issue.anchor_shares"), ("NIB", "issue.nib_shares"),
+        (tpl.SUMMARY_CATEGORIES[3], "issue.nib_large_shares"),
+        (tpl.SUMMARY_CATEGORIES[4], "issue.nib_small_shares"),
+        ("Retail", "issue.retail_shares"), ("Employee", "issue.employee_reservation_shares"),
+    )  # fmt: skip
+    extra = (
+        ("total_shares", "Total offer (shares)", "issue.total_shares"),
+        ("fresh_shares", "Fresh issue (shares)", "issue.fresh_issue_shares"),
+        ("ofs_shares", "Offer for Sale (shares)", "issue.ofs_shares"),
+    )
+    # Lay out every row first, so formulas can point to rows further down.
+    row = start + 1
+    for key, *_ in main:
+        cells[key] = f"B{row}"
+        row += 1
+    cat_title = row + 1
+    row = cat_title + 2
+    for label, _ in categories:
+        cells[label] = f"B{row}"
+        row += 1
+    for key, *_ in extra:
+        cells[key] = f"B{row}"
+        row += 1
+
+    for key, label, kind, payload in main:
+        r = int(cells[key][1:])
+        ws.cell(row=r, column=1, value=label)
+        if kind == "heading":
+            ws.cell(row=r, column=1).font = _BOLD
+        elif kind == "fact":
+            fact = payload if isinstance(payload, ExportFact) else None
+            if fact is None:
+                _describe(ws, r, "none", None)
+            else:
+                ws.cell(row=r, column=2, value=_fact_value(fact))
+                _describe(ws, r, kind, fact)
+        elif kind == "calc":
+            if key in {"pe_upper", "pe_lower"}:
+                side = "cap" if key == "pe_upper" else "floor"
+                price = data.fact(f"issue.price_band_{'high' if key == 'pe_upper' else 'low'}")
+                inputs = data.metric_facts(f"valuation.pe_{side}_diluted")
+                if eps not in inputs or price not in inputs:
+                    _describe(ws, r, "none", None, "P/E unavailable. Check the Financials sheet.")
+                    continue
+            sheet[cells[key]] = _guarded(str(payload), cells)
+            ws.cell(row=r, column=2).font = _CALC_FONT
+            _describe(ws, r, kind, None, f"{_KIND['calc']}: {payload}")
+        else:
+            _describe(ws, r, kind, None)
+
+    ws.cell(row=cat_title, column=1, value="Offer allocation").font = _BOLD
+    for col, name in enumerate((*tpl.CATEGORY_COLUMNS, "Source"), start=1):
+        cell = ws.cell(row=cat_title + 1, column=col, value=name)
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    for label, key in categories:
+        r = int(cells[label][1:])
+        ws.cell(row=r, column=1, value=label)
+        fact = data.fact(key)
+        if fact is None:
+            ws.cell(row=r, column=5, value=tpl.UNAVAILABLE)
+            continue
+        ws.cell(row=r, column=2, value=_fact_value(fact))
+        sheet[f"C{r}"] = _guarded("ROUND({this}*100/{total_shares},2)", {**cells, "this": f"B{r}"})
+        sheet[f"D{r}"] = _guarded("ROUND({this}*{upper}/10000000,2)", {**cells, "this": f"B{r}"})
+        ws.cell(row=r, column=5, value=fact.citation)
+    for key, label, spec_key in extra:
+        r = int(cells[key][1:])
+        ws.cell(row=r, column=1, value=label)
+        fact = data.fact(spec_key)
+        if fact is None:
+            ws.cell(row=r, column=5, value=tpl.UNAVAILABLE)
+        else:
+            ws.cell(row=r, column=2, value=_fact_value(fact))
+            ws.cell(row=r, column=5, value=fact.citation)
+    r += 2
+    ws.cell(row=r, column=1, value="Investment Policy guidelines").font = _BOLD
+    r += 1
+    for col, name in enumerate((*tpl.POLICY_COLUMNS, data.issuer, "Outcome"), start=1):
+        cell = ws.cell(row=r, column=col, value=name)
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    for policy in data.policy_rows:
+        r += 1
+        ws.cell(row=r, column=1, value=policy.rule_id)
+        ws.cell(row=r, column=2, value=policy.criterion)
+        actual = policy.result.actual_value if policy.result else None
+        ws.cell(row=r, column=3, value=actual or "Unavailable")
+        ws.cell(row=r, column=4, value=policy.outcome)
+
+    r += 2
+    ws.cell(row=r, column=1, value="Limits").font = _BOLD
+    r += 1
+    for col, name in enumerate(tpl.LIMIT_COLUMNS, start=1):
+        cell = ws.cell(row=r, column=col, value=name)
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    current = data.fact("exposure.capital_market_total")
+    limits = [
+        f
+        for k in ("exposure.limit_regulatory_pct_networth", "exposure.limit_internal_pct_networth")
+        for f in data.facts_for(k)
+    ]
+    limit_rows: list[ExportFact | None] = list(limits) or [None]
+    limit_start = r + 1
+    for fact in limit_rows:
+        r += 1
+        ws.cell(row=r, column=1, value=fact.spec.label if fact else "Capital market exposure")
+        ws.cell(
+            row=r, column=2, value=f"{fact.value} ({fact.citation})" if fact else tpl.UNAVAILABLE
+        )
+        ws.cell(row=r, column=3).fill = _INPUT_FILL
+        if current is not None:
+            ws.cell(row=r, column=4, value=_fact_value(current))
+        sheet[f"E{r}"] = _guarded("ROUND({amt}-{cur},2)", {"amt": f"C{r}", "cur": f"D{r}"})
+    limit_end = r
+    r += 1
+    ws.cell(row=r, column=1, value="Amt (In Crs): reviewer input. Current exposure: "
+            + (current.citation if current else tpl.UNAVAILABLE)).font = Font(italic=True)  # fmt: skip
+
+    app_title = r + 2
+    cells["proposal"] = f"B{app_title + 1}"
+    for limit_row in range(limit_start, limit_end + 1):
+        sheet[f"F{limit_row}"] = _guarded("{proposal}", cells)
+    ws.cell(row=app_title, column=1, value="Application").font = _BOLD
+    r = app_title + 1
+    ws.cell(row=r, column=1, value="Present Investment proposal (In Crs)")
+    _describe(ws, r, "input", None)
+    r += 1
+    for col, name in enumerate(("Expected Subscription Times", "Expected Allotment (In Crs)"), 1):
+        cell = ws.cell(row=r, column=col, value=name)
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    for times in tpl.APPLICATION_TIMES:
+        r += 1
+        ws.cell(row=r, column=1, value=times).fill = _INPUT_FILL
+        sheet[f"B{r}"] = _guarded("ROUND({proposal}/{times},2)", {**cells, "times": f"A{r}"})
+        ws.cell(row=r, column=4, value="Scenario (editable) and formula")
+
+    return {key: f"'{ws.title}'!${ref[0]}${ref[1:]}" for key, ref in cells.items()}
+
+
+def _ipo_working(
+    ws: Worksheet, data: ExportData, summary: dict[str, str], formulas: Formulas
+) -> None:
+    """The sample's IPO working: application scenarios from reviewer inputs and IPO Summary."""
+    sheet = formulas.setdefault(ws.title, {})
+    start = _banner(ws, data, f"IPO working: {data.issuer}")
+    ws.cell(row=start, column=1, value="Work-Sheet: ").font = _BOLD
+    sheet[f"B{start}"] = f'=IF(ISBLANK({summary["company"]}),"",{summary["company"]})'
+    rows: list[tuple[str, str, str, str]] = [
+        ("appln", "Appln for (In Crs)", "calc", _guarded("{proposal}", summary)),
+        ("price", "Issue Price (Upper Band)", "calc", _guarded("{upper}", summary)),
+        ("lot", "Lot Size", "calc", _guarded("{lot}", summary)),
+        ("margin", "Bid Margin (%)", "input", ""),
+        ("treps", "Cost of Borrowing through TREPS (% p.a.)", "input", ""),
+        ("fd", "Less  Interest Rate of Bank FD for 7 days (% p.a.)", "input", ""),
+        ("days", "Time to Listing (days)", "calc", _guarded("{days}", summary)),
+        ("premium", "Expected Listing Premium (% of Issue Price)", "input", ""),
+        ("cof", "Cost of Funds (In Crs)", "calc", ""),
+    ]
+    refs: dict[str, str] = {}
+    for offset, (key, *_rest) in enumerate(rows, start=1):
+        refs[key] = f"B{start + offset}"
+    for key, label, kind, formula in rows:
+        r = int(refs[key][1:])
+        ws.cell(row=r, column=1, value=label)
+        if kind == "input":
+            _describe(ws, r, "input", None)
+            continue
+        sheet[refs[key]] = formula or _guarded(
+            "ROUND({appln}*{margin}/100*({treps}-{fd})/100*{days}/365,4)", refs
+        )
+        ws.cell(row=r, column=2).font = _CALC_FONT
+        _describe(ws, r, "calc", None, "From IPO Summary" if formula else _KIND["calc"])
+    ws.column_dimensions["A"].width = 46
+    for letter in "BCDEFG":
+        ws.column_dimensions[letter].width = 22
+    r = start + len(rows) + 2
+    headers = ("Expected Subscription Times", "Pro Rata Allot. (Amt)",
+               "Pro Rata Allot. (No of Shares)", "Expected Listing Premium",
+               "Expected Return", "Expected Return (Net of cost)", "% Return(Annld.)")  # fmt: skip
+    for col, name in enumerate(headers, start=1):
+        cell = ws.cell(row=r, column=col, value=name)
+        cell.font, cell.fill = _BOLD, _HEADER_FILL
+    for times in tpl.SCENARIO_TIMES:
+        r += 1
+        ws.cell(row=r, column=1, value=times).fill = _INPUT_FILL
+        row_refs = {**refs, "times": f"A{r}", "amt": f"B{r}", "shares": f"C{r}",
+                    "prem": f"D{r}", "ret": f"E{r}", "net": f"F{r}"}  # fmt: skip
+        sheet[f"B{r}"] = _guarded("ROUND({appln}/{times},4)", row_refs)
+        sheet[f"C{r}"] = _guarded("ROUNDDOWN({amt}*10000000/{price}/{lot},0)*{lot}", row_refs)
+        sheet[f"D{r}"] = _guarded("ROUND({price}*{premium}/100,2)", row_refs)
+        sheet[f"E{r}"] = _guarded("ROUND({shares}*{prem}/10000000,4)", row_refs)
+        sheet[f"F{r}"] = _guarded("ROUND({ret}-{cof},4)", row_refs)
+        sheet[f"G{r}"] = _guarded("ROUND({net}/{appln}*365/{days}*100,2)", row_refs)
+    r += 2
+    for note in (
+        "Units: Amt, Return and Cost of Funds in INR crore; Expected Listing Premium in INR per "
+        "share; % Return annualised over the days to listing.",
+        "Yellow cells are reviewer inputs (assumptions, not from any source). Every other value "
+        "is a formula over them and the cited facts on IPO Summary.",
+    ):
+        ws.cell(row=r, column=1, value=note).font = Font(italic=True)
+        r += 1
+
+
 def build_workbook(data: ExportData) -> bytes:
     wb = Workbook()
+    formulas: Formulas = {}
+    summary = wb.active
+    assert summary is not None
+    summary.title = tpl.SUMMARY_SHEET
+    refs = _ipo_summary(summary, data, formulas)
+    _ipo_working(wb.create_sheet(tpl.WORKING_SHEET), data, refs, formulas)
     builders = (_summary, _facts, _financials, _policy, _exceptions)
-    for index, (name, build) in enumerate(zip(SHEETS, builders, strict=True)):
-        ws = wb.active if index == 0 else wb.create_sheet()
-        assert ws is not None
-        ws.title = name
+    for name, build in zip(tpl.SUPPORTING_SHEETS, builders, strict=True):
+        ws = wb.create_sheet(name)
         build(ws, data)
     wb.properties.title = f"IPO Working (DRAFT): {data.issuer}"
     wb.properties.keywords = "DRAFT" + (" SYNTHETIC" if data.synthetic else "")
-    return _save(wb, _checks(wb, data))
+    formulas.update(_checks(wb, data))
+    return _save(wb, formulas)
 
 
 def _timestamp(value: datetime | None) -> str | None:

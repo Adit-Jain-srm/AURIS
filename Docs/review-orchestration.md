@@ -140,8 +140,13 @@ maker submits ─▶ authorised checker (≠ maker) approves ─▶ release
   including deferred rules) and `failed_policies`. Release does not turn them into passes.
 
 Drafts (`…/exports/*.xlsx|docx|zip`) are available for completed runs and for runs waiting at
-the review gate; they say DRAFT. The report layouts themselves are still drafts until compared
-with the approved templates, even inside a released package.
+the review gate; they say DRAFT. Their layouts follow the approved sample templates
+([template-verification.md](template-verification.md)).
+
+- **AI-generated analysis is reviewed like a fact**: each section is accepted or rejected with a
+  rationale (a `ReviewEvent` on `narrative_section`), drafts block submission, the current
+  sections are part of the sign-off content hash, and a correction to any cited fact marks the
+  section stale (`narrative_stale` in the propagation effects), removing it from the note.
 
 ## Limits
 

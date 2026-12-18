@@ -363,3 +363,18 @@
     padding-inline: 12px;
   }
 }
+.narrative {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.narrative h4 {
+  margin: 0 0 12px;
+}
+.narrative-paragraph p {
+  margin: 4px 0;
+}
+.narrative-paragraph + .narrative-paragraph {
+  margin-top: 14px;
+}

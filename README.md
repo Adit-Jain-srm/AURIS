@@ -214,7 +214,26 @@ Stored calculations and policy outcomes appear when available (the current outco
 superseded ones are marked STALE). Missing checks read **NOT EVALUATED**. Drafts are also
 available while a run waits for review. After maker-checker release, `release.zip` adds
 `release.json` with who submitted, approved and released it. Recommendation and sign-off fields stay blank for human review.
-The layout still needs comparison with approved sample templates.
+The IPO Working and IC Note follow the approved sample templates (sheet names, labels, heading
+order, tables and the sample's spreadsheet formulas); see
+[template verification](Docs/template-verification.md) and the
+[mapping contract](Docs/contracts/data-contracts.md#template-mapping).
+
+## AI-generated analysis (`backend/app/narrative/`)
+
+On the *Review* tab an analyst can generate commentary for five IC Note sections from the run's
+verified facts and system calculations. Each paragraph cites its sources, and code rejects any
+paragraph with an uncited number or recommendation language before anyone sees it. Shown text
+appears in the IC Note labelled **AI-generated analysis — subject to analyst review**, as DRAFT
+until an analyst accepts it with a rationale. A correction to a cited fact withdraws it. The
+recommendation and all approvals stay with people.
+
+It is off by default (`AURIS_NARRATIVE_PROVIDER=none`). `replay` answers from a recorded file
+(local). `anthropic` calls the Claude API and needs the `vision` extra, the approved model ID in
+`AURIS_NARRATIVE_MODEL`, `AURIS_NARRATIVE_APPROVED=true`, and credentials: `ant auth login` on
+a developer machine, or `ANTHROPIC_API_KEY` from your secret store elsewhere. Only facts from
+synthetic documents or documents at or below `AURIS_NARRATIVE_MAX_CONFIDENTIALITY` (default
+`public`) are sent. The Anthropic provider is tested with a fake client only.
 
 ## OCR
 
