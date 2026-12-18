@@ -13,7 +13,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 | Traceability | 15% | 100% of material facts cited | **114 / 114** key facts cite the expected page; a source crop was reviewed for **109 / 114** (the other 5 are slide text) | Partly measured: all-facts coverage on the real packet not yet counted |
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
 | Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
-| Productivity | 10% | ≥ 60% time saved | None | **Not measured** |
+| Productivity | 10% | ≥ 60% time saved | Machine side measured on the real packet: **2.69 min** from first upload to the five drafts. Human review time and the manual baseline are not yet measured (see `Docs/time-measurement.md`) | **Partly measured**; no saving is claimed |
 | Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end | Demonstrated; no login or roles yet |
 
 ## Extraction
@@ -79,7 +79,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 1. **Development set, not held-out.** The extractors were tuned on these same documents, so
    100% here is not a forecast for unseen documents. No second company's documents exist.
 2. **One reviewer** verified the answer key.
-3. **No productivity result.** A like-for-like manual versus assisted timing has not been run.
+3. **No time-saved result.** The machine side is measured (2.69 min); a like-for-like manual versus assisted timing, with the reviewer's stopwatch time, has not been run.
 4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
 5. **No login or roles**: sign-off uses a typed name and an approver list.
 6. LibreOffice recalculation, IC Note section-population percentage, all-facts citation
