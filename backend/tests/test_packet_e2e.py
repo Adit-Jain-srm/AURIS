@@ -136,18 +136,36 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     assert summary["approved"] is False and summary["policy_evaluations"] == 7
     assert summary["informational"] == ["placeholder", "redacted_value"]
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
-        assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
-        assert len(summary["metric_inputs"]) == 12  # one per computed metric
+        # One crop file per PDF-sourced input; slide-deck inputs (the exposure figures) have none.
+        pdf_inputs = [src for src in summary["input_sources"].values() if src["crop"]]
+        assert len(bundle.namelist()) == 80 + len(pdf_inputs)
+        assert len(summary["metric_inputs"]) == 16  # one per computed metric
         for inputs in summary["metric_inputs"].values():
             for fid in inputs:
-                assert summary["input_sources"][fid]["crop"] in bundle.namelist()
+                source = summary["input_sources"][fid]
+                if source["document"].endswith(".pdf"):
+                    assert source["crop"] in bundle.namelist()
+                else:  # a slide deck: cited by slide and excerpt, there is no page image
+                    assert source["crop"] is None and source["excerpt"].strip()
         assert b"<!--DATA-->" not in bundle.read("index.html")
         assert bundle.read("audit.zip") == (target / "audit.zip").read_bytes()
+    # The note's limits table carries the headroom the engine calculated from the deck's figures.
+    limits = next(
+        t
+        for t in DocxDocument(target / "ic-note.docx").tables
+        if t.rows[0].cells[0].text == "Limits"
+    )
+    room = {row.cells[0].text: row.cells[4].text for row in limits.rows[1:]}
+    internal = next(v for k, v in room.items() if "internal" in k.lower())
+    regulatory = next(v for k, v in room.items() if "regulatory" in k.lower())
+    assert "1214.89" in internal and "8.50 percentage points" in internal
+    assert "5216.89" in regulatory and "36.50 percentage points" in regulatory
+    assert "LIMIT EXCEEDED" not in internal + regulatory
     path = target / "ipo-working.xlsx"
     workbook = load_workbook(path)
     checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
     # Every computed metric has an independent spreadsheet check.
-    assert len(checks) == len(summary["computed"]) == 12
+    assert len(checks) == len(summary["computed"]) == 16
     facts = workbook["Facts"]
     for row in checks:
         assert "Facts!N" in row[2].value and row[3].data_type == "f"

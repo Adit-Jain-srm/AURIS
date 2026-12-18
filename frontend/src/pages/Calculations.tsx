@@ -10,6 +10,10 @@ const labels: Record<string, string> = {
   "holding.bank_post_issue_pct": "Proposed bank holding",
   "capital.post_issue_shares": "Post-issue shares",
   "financial.debt_to_equity": "Debt to equity",
+  "exposure.headroom_internal_pct": "Internal limit headroom (points of net worth)",
+  "exposure.headroom_regulatory_pct": "Regulatory limit headroom (points of net worth)",
+  "exposure.headroom_internal_crore": "Internal limit headroom",
+  "exposure.headroom_regulatory_crore": "Regulatory limit headroom",
   "financial.ebitda_margin": "EBITDA margin",
   "financial.pat_growth": "PAT growth",
   "financial.pat_margin_total_income": "PAT margin on total income",
@@ -39,6 +43,7 @@ const warningText: Record<string, string> = {
     "Years chosen by the default rule: the latest full financial year (growth compares it with the year before).",
   negative_revenue: "Revenue is negative.",
   negative_total_income: "Total income is negative.",
+  limit_exceeded: "The exposure already exceeds this limit, so the headroom is negative.",
 };
 
 function notes(metric: MetricRead): string {

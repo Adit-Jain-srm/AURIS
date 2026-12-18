@@ -38,7 +38,7 @@ def test_run_service_returns_all_calculations_as_structured_blocks_when_facts_mi
         session.add(run)
         session.flush()
         results = run_calculations(session, run.id)
-        assert len(results) == 15
+        assert len(results) == 19
         assert all(result.status == CalculationStatus.BLOCKED for result in results)
         assert all(result.blocking_reasons for result in results)
         assert {result.metric_key for result in results} >= {

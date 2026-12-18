@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 from collections import defaultdict
 from collections.abc import Iterable
+from decimal import Decimal
 
 from docx import Document as DocxDocument
 from docx.document import Document as DocxDoc
@@ -152,6 +153,39 @@ def _metric(data: ExportData, key: str) -> str | None:
     return f"{metric_display(metric)} (AURIS calculation)\n" + source_line(
         (f.document, f.page) for f in inputs
     )
+
+
+_HEADROOM = {
+    "exposure.limit_regulatory_pct_networth": (
+        "exposure.headroom_regulatory_crore",
+        "exposure.headroom_regulatory_pct",
+    ),
+    "exposure.limit_internal_pct_networth": (
+        "exposure.headroom_internal_crore",
+        "exposure.headroom_internal_pct",
+    ),
+}
+
+
+def _headroom(data: ExportData, limit_key: str) -> str | None:
+    """The room left under a limit, from the recorded calculations, with its sources."""
+    keys = _HEADROOM.get(limit_key)
+    if keys is None:
+        return None
+    crore, points = (data.fresh_metrics.get(k) for k in keys)
+    if crore is None or points is None or crore.status != MetricStatus.COMPUTED:
+        return None
+    if points.status != MetricStatus.COMPUTED:
+        return None
+    amount = getattr(crore, "exact_value", None) or crore.value
+    pct = getattr(points, "exact_value", None) or points.value
+    lines = [f"₹ {amount} crore ({pct} percentage points of net worth) (AURIS calculation)"]
+    if Decimal(str(amount)) < 0:
+        lines.insert(0, "LIMIT EXCEEDED")
+    inputs = data.metric_facts(keys[0])
+    if inputs:
+        lines.append(source_line((f.document, f.page) for f in inputs))
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- AI analysis
@@ -355,7 +389,9 @@ def _limits(doc: DocxDoc, data: ExportData) -> None:
         _fill(cells[1], [fact] if fact else [])
         cells[2].text = tpl.REVIEWER_INPUT
         _fill(cells[3], [current] if current else [])
-        cells[4].text = cells[5].text = tpl.REVIEWER_INPUT
+        room = _headroom(data, fact.spec.key) if fact else None
+        cells[4].text = room or tpl.REVIEWER_INPUT
+        cells[5].text = tpl.REVIEWER_INPUT
     _heading(doc, "Current Exposure Summary")
     exposure = data.group("exposure")
     if not exposure:
