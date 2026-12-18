@@ -1,0 +1,258 @@
+.access {
+  min-height: 100svh;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 85% 10%, #e8e3fc, transparent 52%), var(--bg);
+  padding: 25px clamp(18px, 6vw, 96px) 56px;
+}
+.access header,
+.access header a,
+.access-kicker,
+.scenario-list b,
+.access summary,
+.desk-tools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.access header {
+  justify-content: space-between;
+}
+.access header a:not(.identity),
+.fallback-link {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--brand);
+}
+.access main {
+  margin: clamp(36px, 7vh, 95px) auto 0;
+  max-width: 900px;
+}
+.access-kicker {
+  font-size: 14px;
+  font-weight: 720;
+  color: var(--brand);
+}
+.access h1 {
+  margin: 12px 0 10px;
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 780;
+  line-height: 1.12;
+  letter-spacing: -0.055em;
+}
+.access p,
+.scenario-list span,
+.session-actions p,
+.actor-guide p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0;
+}
+.scenario-list {
+  margin-block: 30px 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.scenario-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 6px 38px -15px #341e5024;
+  padding: clamp(22px, 3vw, 34px);
+  border-radius: 22px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.scenario-list button:hover,
+.scenario-list button:focus-visible {
+  border-color: var(--brand);
+  box-shadow: 0 10px 35px -16px #341e5050;
+}
+.scenario-list button:disabled {
+  cursor: progress;
+}
+.scenario-list button > svg {
+  color: var(--brand);
+}
+.scenario-list .contours {
+  position: absolute;
+  pointer-events: none;
+  inset: -22px -2px auto auto;
+  width: 70%;
+  height: 112px;
+  opacity: 0.16;
+  mask-image: linear-gradient(105deg, transparent 16%, black);
+}
+.scenario-list button:last-child > svg {
+  color: #147760;
+}
+.scenario-list strong {
+  font-weight: 780;
+  font-size: clamp(22px, 2.3vw, 28px);
+  letter-spacing: -0.035em;
+}
+.scenario-list span {
+  font-size: 15px;
+  margin-bottom: 12px;
+}
+.scenario-list b {
+  margin-top: auto;
+  color: var(--brand);
+}
+.scenario-list button:last-child b {
+  color: #12604e;
+}
+.access .access-note,
+.actor-guide p,
+.exercise-progress,
+.session-actions p {
+  font-size: 14px;
+}
+.access details {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+}
+.access summary {
+  padding: 18px 0;
+  font-weight: 740;
+  cursor: pointer;
+}
+.access form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 15px;
+  align-items: flex-end;
+}
+.access label {
+  display: grid;
+  flex: 1 1 230px;
+  gap: 6px;
+  font-size: 14px;
+}
+.access input {
+  min-height: 44px;
+  min-width: 0;
+}
+.access [role="alert"],
+.session-actions [role="alert"] {
+  color: var(--bad);
+  margin-block: 10px;
+}
+.fallback-link {
+  display: inline-block;
+  margin-top: 20px;
+}
+#account-menu {
+  background: var(--panel);
+  color: var(--ink);
+  width: min(340px, 92vw);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 0;
+  inset: 70px max(4vw, (100% - 1344px) / 2) auto auto;
+  box-shadow: 0 16px 40px #31244d26;
+  overflow-wrap: anywhere;
+}
+#account-menu:popover-open {
+  display: grid;
+  gap: 12px;
+}
+.connection-state {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--brand);
+}
+.actor-guide {
+  overflow-wrap: anywhere;
+}
+.actor-guide p {
+  margin-top: 5px;
+}
+.exercise-progress {
+  padding: 14px 16px;
+  background: var(--info-bg);
+  border-radius: 12px;
+}
+#signoff .table :is(th, td):first-child {
+  white-space: nowrap;
+}
+@media (max-width: 740px) {
+  #signoff .table {
+    min-width: 0;
+  }
+  #signoff thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #signoff tbody,
+  #signoff .table {
+    display: block;
+  }
+  #signoff tr {
+    display: grid;
+    grid-template-columns: min-content minmax(0, 1fr);
+    gap: 6px 12px;
+    align-items: start;
+    padding: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  #signoff .table td {
+    padding: 0;
+    border: none;
+  }
+  #signoff td:first-child {
+    color: var(--muted);
+    font: 13px/1.6 var(--mono);
+  }
+  #signoff td:nth-child(2) {
+    font-weight: 700;
+  }
+  #signoff td:nth-child(n + 3) {
+    grid-column: 2;
+  }
+  #signoff td:last-child {
+    color: var(--muted);
+    font-size: 12px;
+  }
+}
+.decision-log {
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .scenario-list {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 20px;
+  }
+  .scenario-list button {
+    gap: 8px;
+  }
+  .scenario-list span {
+    margin-bottom: 6px;
+  }
+  .access header .identity {
+    font-size: 24px;
+  }
+  .access header .identity img {
+    width: 28px;
+    height: auto;
+  }
+  .desk-tools {
+    font-size: 12px;
+  }
+}

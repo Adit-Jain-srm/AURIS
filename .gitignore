@@ -22,6 +22,8 @@ backend/var/
 
 # Node
 node_modules/
+/frontend/_server/
+.vercel/
 dist/
 
 # OS / editor

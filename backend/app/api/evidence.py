@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import pymupdf
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 from app.api.deps import DbSession, ServicesDep
-from app.ingestion.imaging import crop_png, render_page_rgb
 from app.ingestion.pdf import open_pdf
 from app.models import Document, Evidence
 from app.schemas import EvidenceRead
@@ -49,9 +49,16 @@ def evidence_crop(evidence_id: str, services: ServicesDep, db: DbSession) -> Res
                 status_code=415, detail="no image is available for this kind of document"
             )
         with open_pdf(store.get(document.storage_key)) as pdf:
-            rgb = render_page_rgb(pdf[evidence.page_number - 1], CROP_DPI)
-        bbox = (evidence.bbox[0], evidence.bbox[1], evidence.bbox[2], evidence.bbox[3])
-        png = crop_png(rgb, bbox, CROP_DPI)
+            page = pdf[evidence.page_number - 1]
+            if services.settings.evaluation_only:
+                clip = pymupdf.Rect(evidence.bbox)
+                clip += (-6, -6, 6, 6)
+                png = page.get_pixmap(dpi=CROP_DPI, clip=clip).tobytes("png")
+            else:
+                from app.ingestion.imaging import crop_png, render_page_rgb
+
+                bbox = (evidence.bbox[0], evidence.bbox[1], evidence.bbox[2], evidence.bbox[3])
+                png = crop_png(render_page_rgb(page, CROP_DPI), bbox, CROP_DPI)
         key = crop_key(evidence.document_sha256, evidence.id)
         store.put(key, png, "image/png")
         evidence.crop_key = key

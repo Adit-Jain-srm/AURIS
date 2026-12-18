@@ -11,7 +11,7 @@ from app.config import Settings
 from app.db import Base
 from app.devtools.synthetic import build_synthetic_price_band_ad, build_synthetic_rhp
 from app.ingestion.ocr import OcrLine, load_ocr_engine
-from app.main import create_app
+from app.main import create_fixture_app as create_app
 
 
 class FakeOcr:

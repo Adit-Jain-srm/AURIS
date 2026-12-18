@@ -19,6 +19,7 @@ import {
 } from "../api";
 import { Badge, EmptyState, ErrorNote, Loading } from "../components";
 import { formatDateTime, formatValue, SEVERITY_LABELS } from "../format";
+import { useIdentity } from "../Session";
 import { useLoad } from "../hooks";
 
 export const GATE_LABELS: Record<GateCategory, string> = {
@@ -29,8 +30,6 @@ export const GATE_LABELS: Record<GateCategory, string> = {
   blocking_exception: "Blocking exception",
 };
 
-const ACTOR_KEY = "auris.reviewer";
-
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -39,31 +38,13 @@ function severityTone(severity: string): "bad" | "warn" | "neutral" {
   return severity === "blocking" || severity === "critical" ? "bad" : severity === "conditional" ? "warn" : "neutral";
 }
 
-/** Who is acting. There is no login yet, so the name is self-declared and kept in this browser. */
-function useActor(): [string, (value: string) => void] {
-  const [actor, setActor] = useState(() => {
-    try {
-      return localStorage.getItem(ACTOR_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  });
-  const update = (value: string) => {
-    setActor(value);
-    try {
-      localStorage.setItem(ACTOR_KEY, value);
-    } catch {
-      /* private mode: keep it in memory only */
-    }
-  };
-  return [actor, update];
-}
-
-function Rationale({ value, onChange, label = "Rationale (required)" }: { value: string; onChange: (v: string) => void; label?: string }) {
+function Rationale({ value, onChange, label = "Rationale (required)", disabled = false }: {
+  value: string; onChange: (v: string) => void; label?: string; disabled?: boolean;
+}) {
   return (
     <label className="stack">
       {label}
-      <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={2} aria-required="true" placeholder="Why? This is recorded in the audit trail." />
+      <textarea disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} rows={2} aria-required="true" placeholder="Why? This is recorded in the audit trail." />
     </label>
   );
 }
@@ -116,6 +97,8 @@ function ComparisonPanel({
   onReturn: () => void;
   panel: React.RefObject<HTMLElement | null>;
 }) {
+  const identity = useIdentity();
+  const exercise = identity?.evaluation;
   const e = item.exception;
   const runId = run.id;
   const slides = new Set(run.manifest?.documents.filter(d => /\.pptx$/i.test(d.filename)).map(d => d.document_id));
@@ -161,7 +144,7 @@ function ComparisonPanel({
     event.preventDefault();
     setError(null);
     if (busy || searching) return;
-    if (!actor.trim()) return setError("Enter your name as the reviewer first.");
+    if (!actor.trim()) return setError("Sign in again to record a decision.");
     if (rationale.trim().length < 3) return setError("A rationale is required for every decision.");
     if ((action === "correct" || action === "confirm") && c.current.length > 1 && !current) {
       return setError("Choose the fact you are reviewing.");
@@ -306,6 +289,10 @@ function ComparisonPanel({
 
       {demo ? (
         <p className="muted">Decisions are disabled in this read-only example.</p>
+      ) : identity?.role === "reviewer" ? (
+        <p className="muted">Check this evidence against the submitted draft, then record your decision in sign-off.</p>
+      ) : exercise && !item.gate && !closed ? (
+        <p className="muted">This notice is for information only. It does not block submission.</p>
       ) : closed ? (
         <p className="muted">This item is {e.status === "open" ? c.exception.status : e.status}. Its history is kept above.</p>
       ) : (
@@ -318,13 +305,13 @@ function ComparisonPanel({
                   <label className="check">
                     <input type="radio" name="decision" checked={action === "determine"} onChange={() => update({ action: "determine" })} /> Record outcome
                   </label>
-                  <label className="check">
+                  {!exercise && <label className="check">
                     <input type="radio" name="decision" checked={action === "waive"} onChange={() => update({ action: "waive" })} /> Defer (stays pending)
-                  </label>
+                  </label>}
                 </>
               ) : (
                 <>
-                  {c.current.length > 0 && (
+                  {!exercise && c.current.length > 0 && (
                     <label className="check">
                       <input type="radio" name="decision" checked={action === "confirm"} onChange={() => update({ action: "confirm" })} /> Confirm current
                     </label>
@@ -332,7 +319,7 @@ function ComparisonPanel({
                   <label className="check">
                     <input type="radio" name="decision" checked={action === "correct"} onChange={() => update({ action: "correct" })} /> Correct
                   </label>
-                  {e.severity !== "blocking" && (
+                  {!exercise && e.severity !== "blocking" && (
                     <label className="check">
                       <input type="radio" name="decision" checked={action === "waive"} onChange={() => update({ action: "waive" })} /> Waive
                     </label>
@@ -376,7 +363,7 @@ function ComparisonPanel({
                   <label>
                     Adopt a reading
                     <select value={candidateId} onChange={(ev) => update({ candidateId: ev.target.value, evidenceId: "" })}>
-                      <option value="">— type a value instead —</option>
+                      <option value="">{exercise ? "Choose the cited price" : "— type a value instead —"}</option>
                       {candidates.map((row) => (
                         <option key={row.id} value={row.id}>
                           {row.raw_value} ({row.period ?? "no period"}, p.{row.page_number ?? "?"})
@@ -385,7 +372,7 @@ function ComparisonPanel({
                     </select>
                   </label>
                 )}
-                {!candidateId && (
+                {!exercise && !candidateId && (
                   <>
                     <label>
                       Value
@@ -406,7 +393,7 @@ function ComparisonPanel({
               </div>
             )}
 
-            {((action === "correct" && !candidateId) || action === "confirm") && (
+            {!exercise && ((action === "correct" && !candidateId) || action === "confirm") && (
               <>
               <div className="toolbar">
                 <label>
@@ -463,6 +450,7 @@ function Queue({
   specs: Map<string, FieldSpecInfo>;
   onChanged: () => void;
 }) {
+  const identity = useIdentity();
   const queue = useLoad(() => reviewApi.queue(run.id), [run.id]);
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "open";
@@ -507,6 +495,12 @@ function Queue({
 
   return (
     <section aria-label="Exception queue">
+      {identity?.evaluation && identity.role === "analyst" && (
+        <p className="exercise-progress" role="status">
+          {queue.data.gates.length ? <><strong>{queue.data.gates.length} of 2 checks remaining</strong> · Select a required item to compare the evidence. Informational notices can stay open.</>
+            : <><strong>Both checks complete.</strong> <a href="#signoff">Check the policy outcomes and submit your draft</a>.</>}
+        </p>
+      )}
       <div className="toolbar">
         <label>
           Status
@@ -589,7 +583,7 @@ function Queue({
               />
             ) : (
               <EmptyState title="Choose an item">
-                {demo ? "Pick an exception to inspect its sources." : "Pick an exception to compare its sources and record a decision."}
+                {demo || identity?.role === "reviewer" ? "Pick an exception to inspect its sources." : "Pick an exception to compare its sources and record a decision."}
               </EmptyState>
             )}
           </div>
@@ -601,47 +595,87 @@ function Queue({
 
 // ------------------------------------------------------------------ sign-off
 
+function DecisionLog({ runId, version }: { runId: string; version: string }) {
+  const events = useLoad(() => reviewApi.events(runId), [runId, version]);
+  if (events.error) return <ErrorNote message={events.error} onRetry={events.reload} />;
+  if (!events.data?.length) return null;
+  return (
+    <details className="decision-log">
+      <summary>Decision history ({events.data.length})</summary>
+      <ol className="audit">
+        {[...events.data].reverse().map(event => (
+          <li key={event.id}>
+            <strong>{event.action}</strong> by {event.actor} · {formatDateTime(event.created_at)}
+            <div>{event.rationale}</div>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 function SignOff({ runId, actor, version }: { runId: string; actor: string; version: string }) {
+  const identity = useIdentity();
+  const reviewer = identity?.role === "reviewer";
   const status = useLoad(() => reviewApi.signoff(runId), [runId, version]);
-  const [rationale, setRationale] = useState("");
+  const [note, setNote] = useState({ forVersion: "", text: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (status.error) return <ErrorNote message={status.error} onRetry={status.reload} />;
   if (!status.data) return <Loading what="sign-off" />;
   const s = status.data;
+  const expected = s.decision_version;
+  const stale = !!note.text && note.forVersion !== expected;
+  const rationale = stale ? "" : note.text;
+  const setRationale = (text: string) => setNote({ forVersion: expected, text });
+  const lastSubmission = s.maker ?? s.history.filter(h => h.stage === "maker").at(-1);
+  const rejected = lastSubmission?.status === "rejected";
+  const showDecision = reviewer ? Boolean(s.maker && !s.approval_valid) : !s.maker;
+  const showRelease = reviewer && !identity.evaluation && !s.release;
 
   async function act(kind: "submit" | "approve" | "reject" | "release") {
     setError(null);
-    if (!actor.trim()) return setError("Enter your name as the reviewer first.");
+    if (!actor.trim()) return setError("Sign in again to record a decision.");
     if (rationale.trim().length < 3) return setError("A rationale is required for every sign-off decision.");
     setBusy(true);
     try {
-      await reviewApi[kind](runId, { actor, rationale });
+      await reviewApi[kind](runId, { actor, rationale, expected_version: expected });
       setRationale("");
       status.reload();
     } catch (err) {
       setError(errorText(err));
+      status.reload();
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="card" aria-label="Maker-checker sign-off">
+    <section className="card" id="signoff" aria-label="Maker-checker sign-off">
       <h3>Maker-checker sign-off</h3>
+      {(s.maker || rejected) && (
+        <p className={rejected ? "note note-warn" : "note note-good"} role="status">
+          {rejected ? "Rejected. The analyst must revise and resubmit." :
+            s.release ? "Released." : s.approval_valid ? "Approved by the reviewer." :
+              reviewer ? "Awaiting your decision." : "Submitted for independent review."}
+          {identity?.evaluation && (rejected || s.approval_valid || !reviewer) &&
+            " Download the audit or use the role menu to start a new case."}
+        </p>
+      )}
+      {reviewer && s.maker && <p><strong>Analyst’s note</strong> · {s.maker.rationale}</p>}
       <p className="small muted">
         Covers content <code>{s.content_hash.slice(0, 12)}</code>. Any change to a fact, metric, policy outcome or exception
         invalidates it.
       </p>
       <dl className="signoff">
         <dt>Maker</dt>
-        <dd>{s.maker ? `${s.maker.actor} · ${formatDateTime(s.maker.created_at)}` : "not submitted"}</dd>
+        <dd>{lastSubmission ? `${lastSubmission.actor} · ${formatDateTime(lastSubmission.created_at)}` : "not submitted"}</dd>
         <dt>Checker</dt>
         <dd>{s.checker ? `${s.checker.actor} · ${formatDateTime(s.checker.created_at)}` : "not approved"}</dd>
         <dt>Release</dt>
         <dd>
-          {s.release ? (
+          {identity?.evaluation ? "Disabled for this exercise" : s.release ? (
             <>
               released by {s.release.actor} · {formatDateTime(s.release.created_at)} ·{" "}
               <a href={reviewApi.releaseUrl(runId)} download>
@@ -649,7 +683,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
               </a>
             </>
           ) : (
-            "blocked until an authorised checker approves"
+            s.approval_valid ? "Approved for release" : "blocked until an authorised checker approves"
           )}
         </dd>
       </dl>
@@ -681,7 +715,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
         </table>
       </div>
 
-      {!s.authorized_approvers_configured && (
+      {!identity?.evaluation && !s.authorized_approvers_configured && (
         <div className="note note-warn">No authorised approvers are configured (AURIS_AUTHORIZED_APPROVERS), so nothing can be approved.</div>
       )}
       {s.submit_blockers.length > 0 && (
@@ -696,26 +730,33 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
           </div>
         </div>
       )}
-      {!demo && (
+      {stale && <p role="alert" className="note note-warn">The submission changed while you were writing. Review the new version before entering a reason.</p>}
+      {!demo && (showDecision || showRelease) && (
         <>
-          <Rationale value={rationale} onChange={setRationale} label="Sign-off rationale (required)" />
+          <Rationale value={rationale} onChange={setRationale} label="Sign-off rationale (required)"
+            disabled={busy || (reviewer ? !showDecision && !s.can_release : !s.can_submit)} />
           <div className="toolbar">
-            <button className="btn" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
-              Submit as maker
-            </button>
-            <button className="btn btn-primary" disabled={busy || !s.maker || s.approval_valid} onClick={() => act("approve")}>
-              Approve as checker
-            </button>
-            <button className="btn" disabled={busy || !s.maker} onClick={() => act("reject")}>
-              Reject
-            </button>
-            <button className="btn btn-primary" disabled={busy || !s.can_release} onClick={() => act("release")}>
-              Release
-            </button>
+            {!reviewer && (
+              <button className="btn btn-primary" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
+                Submit as maker
+              </button>
+            )}
+            {reviewer && showDecision && <>
+              <button className="btn btn-primary" disabled={busy} onClick={() => act("approve")}>
+                Approve as checker
+              </button>
+              <button className="btn" disabled={busy} onClick={() => act("reject")}>Reject</button>
+            </>}
+            {showRelease && (
+              <button className="btn btn-primary" disabled={busy || !s.can_release} onClick={() => act("release")}>
+                Release
+              </button>
+            )}
           </div>
         </>
       )}
       {error && <ErrorNote message={error} />}
+      {!demo && <DecisionLog runId={runId} version={version + s.history.map(h => h.id + h.status).join()} />}
       {s.history.length > 0 && (
         <details>
           <summary>Sign-off history ({s.history.length})</summary>
@@ -767,7 +808,7 @@ function NarrativePanel({ runId, actor, version, onChanged }: { runId: string; a
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
-    if (!actor.trim()) return setError("Enter your name as the reviewer first.");
+    if (!actor.trim()) return setError("Sign in again to record a decision.");
     setBusy(true);
     try {
       await action();
@@ -932,13 +973,16 @@ function LineageView({ runId, version }: { runId: string; version: string }) {
 // ------------------------------------------------------------------ the tab
 
 export default function Review({ run, specs, onRunChanged }: { run: RunRead; specs: Map<string, FieldSpecInfo>; onRunChanged: () => void }) {
-  const [actor, setActor] = useActor();
+  const identity = useIdentity();
+  const actor = identity?.actor ?? "";
+  const reviewer = identity?.role === "reviewer";
+  const exercise = identity?.evaluation;
   const [version, setVersion] = useState(0);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
-  const checkpoint = useLoad(() => reviewApi.checkpoint(run.id), [run.id, run.status, version]);
+  const checkpoint = useLoad(() => exercise || reviewer ? Promise.resolve(null) : reviewApi.checkpoint(run.id), [run.id, run.status, version, exercise, reviewer]);
   const bump = () => setVersion((v) => v + 1);
   // Reload the panels after a decision here, and whenever the run itself moves on.
   const refresh = `${run.status}:${version}`;
@@ -946,7 +990,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
   async function resume() {
     setError(null);
     setOutcome(null);
-    if (!actor.trim()) return setError("Enter your name as the reviewer first.");
+    if (!actor.trim()) return setError("Sign in again to record a decision.");
     setBusy(true);
     try {
       await reviewApi.resume(run.id, actor, note || "resumed after review");
@@ -979,20 +1023,13 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
   return (
     <>
       {!demo && <div className="review-controls">
-        <div className="reviewer">
-          <label>
-            Reviewer
-            <input
-              value={actor}
-              onChange={(e) => setActor(e.target.value)}
-              placeholder="your name or e-mail"
-              aria-label="Reviewer name"
-            />
-          </label>
-          <span className="small muted">Each decision records this self-declared name.</span>
+        <div className="actor-guide">
+          <strong>{reviewer ? "Reviewer" : "Analyst"} · {actor}</strong>
+          {exercise && (reviewer
+            ? <p>Read the <a href={api.exportUrl(run.id, "ic-note-pdf")} target="_blank" rel="noreferrer">draft IC note</a> and inspect the policy conditions. Approve or reject the submission with a reason.</p>
+            : <p>Verify the anchor price, decide the credit rating rule and <a href="#signoff">submit for review</a>. The draft and calculations update when you record a correction.</p>)}
         </div>
-
-        {run.status === "interrupted" && (
+        {!exercise && !reviewer && run.status === "interrupted" && (
           <div className="review-resume">
             <div role="status">
               <strong>The workflow is paused for review.</strong> Resolve blockers before resuming to verify
@@ -1028,6 +1065,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
       )}
       {error && <ErrorNote message={error} />}
 
+      {reviewer && <SignOff runId={run.id} actor={actor} version={refresh} />}
       <Queue
         run={run}
         actor={actor}
@@ -1037,8 +1075,8 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
           onRunChanged();
         }}
       />
-      {!demo && <NarrativePanel key={run.id} runId={run.id} actor={actor} version={refresh} onChanged={bump} />}
-      <SignOff runId={run.id} actor={actor} version={refresh} />
+      {!demo && !exercise && !reviewer && <NarrativePanel key={run.id} runId={run.id} actor={actor} version={refresh} onChanged={bump} />}
+      {!reviewer && <SignOff runId={run.id} actor={actor} version={refresh} />}
       <LineageView runId={run.id} version={refresh} />
     </>
   );

@@ -22,7 +22,7 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 
 RUN useradd --system --create-home --uid 10001 auris \
-    && mkdir -p /data/storage \
+    && mkdir -p /data/storage /data/auth \
     && chown -R auris /data
 USER auris
 

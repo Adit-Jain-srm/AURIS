@@ -95,6 +95,7 @@ export interface RunManifest {
 }
 
 export interface RunRead {
+  review_stage?: "submitted" | "rejected" | "approved" | "released" | "changed" | null;
   id: string;
   status: RunStatus;
   thread_id: string;
@@ -147,8 +148,11 @@ function describe(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-// Only the explicitly selected Vercel demo build serves static synthetic records.
-export const demo = import.meta.env.MODE === "demo";
+// The fallback sample is always read-only.
+export const hasSnapshot = import.meta.env.MODE === "demo";
+const snapshot = new URLSearchParams(window.location.search).get("snapshot");
+export const staticOnly = hasSnapshot && snapshot === "auto";
+export const demo = staticOnly || (hasSnapshot && snapshot === "1");
 
 function demoPath(path: string) {
   const [route, query] = path.split("?");
@@ -162,12 +166,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   let response: Response;
   try {
-    response = await fetch(demo ? demoPath(path) : `/api${path}`, init);
+    response = await fetch(demo ? demoPath(path) : `/api${path}`, init?.method && init.method !== "GET"
+      ? { ...init, headers: { ...init.headers, "X-Auris-Request": "1" } }
+      : init);
   } catch {
     if (demo) throw new ApiError(0, "Could not load the synthetic example. Check your connection.", null);
     throw new ApiError(0, "Cannot reach the AURIS server. Is the backend running?", null);
   }
   if (!response.ok) {
+    if (response.status === 401 && !demo && !path.startsWith("/session")) {
+      window.dispatchEvent(new Event("auris:expired"));
+    }
     let detail: unknown = null;
     try {
       detail = ((await response.json()) as { detail?: unknown }).detail ?? null;
@@ -176,6 +185,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, describe(detail, `Request failed (${response.status})`), detail);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -490,6 +500,7 @@ export interface PolicySummary {
 }
 
 export interface SignOffStatus {
+  decision_version: string;
   run_id: string;
   content_hash: string;
   maker: SignOffRow | null;
@@ -585,8 +596,10 @@ function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 type Who = { actor: string; rationale: string };
+type SignOffDecision = Who & { expected_version: string };
 
 export const reviewApi = {
+  events: (id: string) => request<ReviewEventRow[]>(`/runs/${id}/review/events`),
   searchEvidence: (runId: string, query: string) =>
     request<EvidenceRead[]>(`/runs/${runId}/review/evidence?q=${encodeURIComponent(query)}`),
   queue: (runId: string) => request<ReviewQueue>(`/runs/${runId}/review/queue`),
@@ -603,10 +616,10 @@ export const reviewApi = {
   resume: (runId: string, actor: string, note: string) => post<RunRead>(`/runs/${runId}/resume`, { actor, note }),
   checkpoint: (runId: string) => request<Checkpoint>(`/runs/${runId}/checkpoint`),
   signoff: (runId: string) => request<SignOffStatus>(`/runs/${runId}/signoff`),
-  submit: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/submit`, who),
-  approve: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/approve`, who),
-  reject: (runId: string, who: Who) => post<SignOffStatus>(`/runs/${runId}/signoff/reject`, who),
-  release: (runId: string, who: Who) => post<SignOffRow>(`/runs/${runId}/release`, who),
+  submit: (runId: string, who: SignOffDecision) => post<SignOffStatus>(`/runs/${runId}/signoff/submit`, who),
+  approve: (runId: string, who: SignOffDecision) => post<SignOffStatus>(`/runs/${runId}/signoff/approve`, who),
+  reject: (runId: string, who: SignOffDecision) => post<SignOffStatus>(`/runs/${runId}/signoff/reject`, who),
+  release: (runId: string, who: SignOffDecision) => post<SignOffRow>(`/runs/${runId}/release`, who),
   lineage: (runId: string, node?: string) =>
     request<Lineage>(`/runs/${runId}/lineage${node ? `?node=${encodeURIComponent(node)}` : ""}`),
   releaseUrl: (runId: string) => `/api/runs/${runId}/exports/release.zip`,
@@ -616,4 +629,27 @@ export const reviewApi = {
     post<NarrativeState>(`/runs/${runId}/narrative/${section}/accept`, who),
   rejectNarrative: (runId: string, section: string, who: Who & { section_id: string }) =>
     post<NarrativeState>(`/runs/${runId}/narrative/${section}/reject`, who),
+};
+
+export interface Identity {
+  version: string;
+  actor: string;
+  role: "analyst" | "reviewer";
+  evaluation: boolean;
+  guest: boolean;
+  expires: number;
+}
+
+export interface Access {
+  user: Identity | null;
+  guest_access: boolean;
+  staff_login: boolean;
+}
+
+export const sessions = {
+  current: () => request<Access>("/session"),
+  version: () => request<{version: string}>("/session/version"),
+  start: (role: Identity["role"]) => post<Identity>("/session/guest", { role }),
+  login: (account: string, password: string) => post<Identity>("/session/login", { account, password }),
+  logout: () => post<void>("/session/logout", {}),
 };

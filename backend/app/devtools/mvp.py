@@ -25,7 +25,7 @@ from app.db import Base
 from app.devtools.packet import DOCUMENTS
 from app.exports import templates as tpl
 from app.extraction.evaluate import score
-from app.main import create_app
+from app.main import create_fixture_app as create_app
 
 PACKET = Path(__file__).resolve().parents[3] / "fixtures/synthetic/packet"
 REPORTS = ("ipo-working.xlsx", "ic-note.docx", "exceptions-compliance.xlsx")

@@ -1,3 +1,4 @@
+import { useCanIngest, useIdentity } from "../Session";
 import {
   ArrowRight,
   ChevronRight,
@@ -11,7 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api, demo, type RunRead, type Stats } from "../api";
+import { api, type RunRead, type Stats } from "../api";
 import {
   DocTypeLabel,
   EmptyState,
@@ -75,9 +76,41 @@ function Summary({ stats: s, issues }: { stats: Stats; issues: number }) {
 }
 
 function NextStep({ runs, hasDocuments }: { runs: RunRead[]; hasDocuments: boolean }) {
+  const identity = useIdentity();
   const waiting = runs.filter((r) => r.status === "interrupted");
-  const run = waiting[0] ?? runs[0];
-  const goal = waiting.length
+  const reviewer = identity?.role === "reviewer";
+  const attention = runs.find(r => r.review_stage === (reviewer ? "submitted" : "rejected"));
+  const run = attention ?? waiting[0] ?? runs[0];
+  const stage = run?.review_stage;
+  const goal = stage
+    ? {
+        title: {
+          submitted: reviewer ? "A submission needs your decision" : "Submitted for independent review",
+          rejected: "Returned by the reviewer",
+          approved: "Reviewer approval recorded",
+          released: "Release recorded",
+          changed: "The appraisal changed after sign-off",
+        }[stage],
+        body: stage === "submitted" && reviewer
+          ? "Check the draft and its policy conditions, then approve or reject with a reason."
+          : "Inspect the latest decision, its rationale and the supporting evidence.",
+        label: identity?.evaluation ? "Return to the case" : "Open review",
+      }
+    : identity?.evaluation && run
+    ? {
+        title: identity.role === "reviewer" ? "Review the submitted draft" : "Check the IPO figures",
+        body: identity.role === "reviewer"
+          ? "Inspect the analyst’s conditions and record your decision. Release is disabled in this case."
+          : "Check the allocation letter and credit rating before submitting your draft.",
+        label: "Return to the case",
+      }
+    : identity?.role === "reviewer"
+    ? {
+        title: run ? "Inspect the appraisal" : "No appraisals yet",
+        body: "Check the evidence and review submissions from analysts.",
+        label: run ? "Open review" : "View documents",
+      }
+    : waiting.length
     ? {
         title:
           waiting.length === 1 ? "One appraisal needs review" : `${waiting.length} appraisals need review`,
@@ -118,9 +151,9 @@ function NextStep({ runs, hasDocuments }: { runs: RunRead[]; hasDocuments: boole
             {run.document_ids.length === 1 ? "document" : "documents"}
           </div>
         )}
-        <h2>{goal.title}</h2>
+        <h2 aria-live="polite">{goal.title}</h2>
         <p>{goal.body}</p>
-        <Link className="btn" to={run ? "/runs/" + run.id : "/documents"}>
+        <Link className="btn" to={run ? "/runs/" + run.id + (stage ? "?tab=review" : "") : "/documents"}>
           {goal.label}
           <ArrowRight size={17} />
         </Link>
@@ -147,7 +180,7 @@ function RecentRuns({ runs }: { runs: RunRead[] }) {
       <RecentHeading title="Recent runs" to="/runs" />
       {!runs.length && (
         <EmptyState title="No runs yet">
-          Select files in <Link to="/documents">Documents</Link> to start an appraisal.
+          An analyst can start an appraisal from <Link to="/documents">Documents</Link>.
         </EmptyState>
       )}
       <ul className="desk-list">
@@ -174,6 +207,7 @@ function RecentRuns({ runs }: { runs: RunRead[] }) {
 }
 
 export default function Dashboard() {
+  const canIngest = useCanIngest();
   const docs = useLoad(api.documents, [], (list) => list.some((d) => isBusy(d.status)));
   const runs = useLoad(api.runs, [], (list) =>
     list.some((r) => r.status === "created" || r.status === "running"),
@@ -192,7 +226,7 @@ export default function Dashboard() {
         title="Dashboard"
         actions={
           <Link className="btn btn-primary" to="/documents">
-            {demo ? (
+            {!canIngest ? (
               <>
                 <Files size={18} /> View files
               </>
@@ -230,7 +264,8 @@ export default function Dashboard() {
           {!docs.data && !docs.error && <Loading what="documents" />}
           {docs.data && !recent.length && (
             <EmptyState title="No documents yet">
-              Upload a file on the <Link to="/documents">Documents</Link> page or{" "}
+              {canIngest ? <>Upload a file on the <Link to="/documents">Documents</Link> page or{" "}</> :
+                <>Waiting for analyst uploads. You can </>}
               <Link to="/#outputs">explore synthetic drafts</Link>.
             </EmptyState>
           )}

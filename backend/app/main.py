@@ -13,13 +13,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import documents, evidence, exports, facts, metrics, narrative, review, runs, system
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
 from app.extraction.fallback import build_fallback
 from app.ingestion.ocr import OcrEngine, load_ocr_engine
 from app.services import Services
 from app.storage import build_store
+from app.updates import track_commits
+from app.web import register
 from app.workflow.graph import build_checkpointer, build_workflow
 
 _UNSET = object()
@@ -47,7 +48,10 @@ def build_services(settings: Settings, ocr_engine: OcrEngine | object | None = _
 
 
 def create_app(
-    settings: Settings | None = None, ocr_engine: OcrEngine | object | None = _UNSET
+    settings: Settings | None = None,
+    ocr_engine: OcrEngine | object | None = _UNSET,
+    *,
+    fixture: bool = False,
 ) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(
@@ -58,6 +62,8 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.services = build_services(settings, ocr_engine)
         try:
+            if not fixture and not settings.evaluation_only:
+                track_commits(app.state.services.session_factory, app.state.sessions)
             yield
         finally:
             app.state.services.close()
@@ -75,19 +81,17 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for router in (
-        system.router,
-        documents.router,
-        evidence.router,
-        runs.router,
-        facts.router,
-        metrics.router,
-        review.router,
-        exports.router,
-        narrative.router,
-    ):
-        app.include_router(router)
+    register(app, settings, fixture=fixture)
     return app
+
+
+def create_fixture_app(
+    settings: Settings, ocr_engine: OcrEngine | object | None = _UNSET
+) -> FastAPI:
+    """Internal test clients and the offline packet generator only."""
+    if settings.env != "test":
+        raise ValueError("Fixture access requires test settings")
+    return create_app(settings, ocr_engine, fixture=True)
 
 
 app = create_app()

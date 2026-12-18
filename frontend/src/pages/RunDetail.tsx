@@ -1,6 +1,7 @@
 import { ArrowLeft, Download, FileSpreadsheet, FileText, ListChecks, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useIdentity } from "../Session";
 import { api, demo, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } from "../api";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
 import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
@@ -308,6 +309,7 @@ export default function RunDetail() {
     [runId],
     (r) => r.status === "created" || r.status === "running",
   );
+  const identity = useIdentity();
   const catalog = useLoad(factsApi.catalog, []);
   const coverage = useLoad(() => factsApi.coverage(runId), [runId, run.data?.status]);
   const specs = useMemo(() => new Map((catalog.data ?? []).map((s) => [s.key, s])), [catalog.data]);
@@ -317,7 +319,8 @@ export default function RunDetail() {
   const r = run.data;
   // A run that finished its workflow, or waits at its review gate, has results to work on.
   const settled = r.status === "completed" || r.status === "interrupted";
-  const chosen: Tab = tab ?? (r.status === "interrupted" ? "review" : "facts");
+  const reviewFirst = r.status === "interrupted" || identity?.evaluation || identity?.role === "reviewer";
+  const chosen: Tab = tab ?? (reviewFirst ? "review" : "facts");
   const activeTab = (chosen === "calculations" || chosen === "review") && !settled ? "facts" : chosen;
   const open = coverage.data?.open_exceptions ?? {};
   const blocking = (open["blocking"] ?? 0) + (open["critical"] ?? 0);

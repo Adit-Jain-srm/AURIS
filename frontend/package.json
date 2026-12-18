@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "prebuild:demo": "node scripts/stage-evaluation.mjs",
     "build:demo": "tsc -b && vite build --mode demo && tar -xzf demo.tar.gz -C dist",
     "preview": "vite preview",
     "lint": "eslint .",

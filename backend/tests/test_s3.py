@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.db import Base
-from app.main import create_app
+from app.main import create_fixture_app as create_app
 from app.storage import ObjectNotFound, S3ObjectStore, build_store, original_key
 from tests.conftest import FakeOcr
 

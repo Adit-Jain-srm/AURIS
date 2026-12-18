@@ -55,7 +55,11 @@ services:
         # ocr      = full PaddleOCR + PaddlePaddle (large download).
         OCR_EXTRA: ${OCR_EXTRA:-ocr-lite}
     environment:
-      AURIS_ENV: development
+      AURIS_ENV: ${AURIS_ENV:-development}
+      AURIS_STAFF_PASSWORDS:
+      AURIS_AUTHORIZED_APPROVERS: '${AURIS_AUTHORIZED_APPROVERS:-[]}'
+      AURIS_GUEST_ACCESS: ${AURIS_GUEST_ACCESS:-true}
+      AURIS_SESSION_DB: /data/auth/sessions.db
       AURIS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-auris}:${POSTGRES_PASSWORD:-auris-local-dev}@postgres:5432/${POSTGRES_DB:-auris}
       # local (Docker volume, the default) or s3 (start the "s3" profile too)
       AURIS_STORAGE_BACKEND: ${AURIS_STORAGE_BACKEND:-local}
@@ -70,6 +74,7 @@ services:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - storage:/data/storage
+      - sessions:/data/auth
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,6 +91,7 @@ services:
       - backend
 
 volumes:
+  sessions:
   pgdata:
   storage:
   s3data:

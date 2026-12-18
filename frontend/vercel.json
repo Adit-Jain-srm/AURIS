@@ -2,8 +2,15 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "buildCommand": "npm run build:demo",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "_server/**",
+      "excludeFiles": "{**/node_modules/**,node_modules/**,dist/**,public/**,src/**,scripts/**,demo.tar.gz,**/__pycache__/**}"
+    }
+  },
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index.py" },
     { "source": "/dashboard", "destination": "/index.html" },
     { "source": "/documents/:path*", "destination": "/index.html" },
     { "source": "/runs/:path*", "destination": "/index.html" },
