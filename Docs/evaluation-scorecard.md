@@ -1,0 +1,98 @@
+# AURIS evaluation scorecard
+
+Measured on 18 Dec 2026. Every number carries its denominator. Targets are the organiser's
+acceptance indicators, not results: a row says **Measured**, **Partly measured** or
+**Not measured**, and what stands in the way. No confidential value appears in this file.
+
+## Summary against the organiser's criteria
+
+| Criterion | Weight | Target | Result | Status |
+|---|---:|---|---|---|
+| Extraction | 20% | ≥ 95% of mandatory fields | **57 / 57** mandatory key facts and **114 / 114** key facts match, hand-verified; **54 / 54** mandatory fields found | Measured on a development set (see limits) |
+| Numerical accuracy | 20% | 100% formula-driven | All metrics are exact-Decimal formulas; **254** known-answer and boundary tests; **17 / 19** compute on the real packet, 2 refuse (missing input). The 19 count the four exposure headroom metrics from a pull request still open at the time of writing (15 are on `main`) | Measured; LibreOffice recalculation not yet run |
+| Traceability | 15% | 100% of material facts cited | **114 / 114** key facts cite the expected page; a source crop was reviewed for **109 / 114** (the other 5 are slide text) | Partly measured: all-facts coverage on the real packet not yet counted |
+| Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
+| Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
+| Productivity | 10% | ≥ 60% time saved | None | **Not measured** |
+| Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end | Demonstrated; no login or roles yet |
+
+## Extraction
+
+- **Packet:** 9 documents, 604 pages (the RHP is 554). Native text first, OCR on scanned pages,
+  vision-LLM fallback off.
+- **Answer key:** 114 facts, 57 of them mandatory. The key was first drafted with AI help.
+- **Hand verification (18 Dec):** the project reviewer checked all **114 / 114** facts against the
+  source pages, using the cropped source image (109 facts) or the slide text (5 facts).
+  - 87 were marked correct on sight.
+  - 26 were first marked wrong and re-entered with the printed value. In every case the printed
+    value differs from the stored one only by the unit: 23 are printed in INR million (stored in
+    INR crore, exactly one tenth), 2 in rupees (exactly one ten-millionth), and 1 is a loss
+    printed in brackets. The stored values equal the page after conversion. **0 extraction
+    errors were found.**
+  - 1 was unsure (nil fresh issue). The page states the company receives no proceeds, so zero is
+    right.
+- **Result:** 114 / 114 correct, 57 / 57 mandatory, 114 / 114 cited on the expected page.
+- **Lesson recorded:** the review sheet showed stored crore values beside pages printed in
+  millions. It should show the printed value and unit as well.
+- **Synthetic packet:** 78 / 78, true by construction. It tests the tooling, not accuracy.
+
+## Numerical accuracy
+
+- One authoritative engine, Python `Decimal` (15 metrics on `main`, 19 with the exposure headroom pull request); no model arithmetic. Results carry formula,
+  version and input lineage; missing, zero-denominator, non-comparable or mixed-basis inputs
+  refuse to compute.
+- **254** known-answer, boundary and refusal tests across growth, margins, ROE, leverage,
+  valuation, share capital, anchor, exposure headroom, units and persistence.
+- Hand-checked on the synthetic packet: revenue growth, PAT growth, PAT margin, ROE, debt to
+  equity and the four exposure headroom metrics.
+- Every computed metric has an independent spreadsheet formula (16 / 16 on the synthetic packet),
+  evaluated separately from the engine in the test suite. **LibreOffice recalculation of the real
+  workbook has not run** (it needs Docker): `python -m app.devtools.mvp --recalculate`.
+- Real packet: **17 / 19** metrics compute. Free float and bank holding refuse because the
+  post-offer shareholding table is not extracted.
+
+## Traceability
+
+- 114 / 114 key facts cite the page the key expects; every fact keeps its source file, page,
+  region and evidence ID, and every report cell carries a source or says it is not available.
+- Not yet measured: citation coverage across all 590 canonical facts of the real run, and a
+  formal crop-correctness score (the reviewer looked at 109 crops while verifying values and
+  noted no mismatch).
+
+## Policy compliance
+
+- 7 / 7 rules (R01 to R07) are represented, versioned and evaluated; unresolved rules never pass.
+- 0 rules are passed or failed on real data: the exact operators, denominators and scope are
+  still to be confirmed from the approved policy. This is the largest open item.
+
+## Tests and logs
+
+- Backend: 976 tests collected. CI (Python 3.12, PostgreSQL, S3) is green on `main`. On Python
+  3.14 locally one calculation test fails (non-finite value), as it does on `main`; it passes
+  on 3.12.
+- Frontend: 57 tests, lint, typecheck and build pass.
+- One CI run failed once on `main` in the packet extraction test and passed on re-run without
+  any code change; it is recorded as a flaky test to harden.
+
+## Limits of this scorecard
+
+1. **Development set, not held-out.** The extractors were tuned on these same documents, so
+   100% here is not a forecast for unseen documents. No second company's documents exist.
+2. **One reviewer** verified the answer key.
+3. **No productivity result.** A like-for-like manual versus assisted timing has not been run.
+4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
+5. **No login or roles**: sign-off uses a typed name and an approver list.
+6. LibreOffice recalculation, IC Note section-population percentage, all-facts citation
+   coverage and the access-control test are not done.
+
+## Reproduce
+
+```
+cd backend
+python -m app.devtools.mvp                      # synthetic packet, all outputs
+python -m app.extraction.evaluate --gold <key.json> --run <run id>   # key stays git-ignored
+pytest                                           # backend tests
+```
+
+The real documents and the answer key are confidential and stay out of git (`/data/`,
+`/private/`). Only counts appear here.
