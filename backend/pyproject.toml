@@ -16,7 +16,9 @@ dependencies = [
     "sqlalchemy>=2.0.36",
     "alembic>=1.13",
     "psycopg[binary,pool]>=3.2",
-    "pymupdf>=1.24",
+    # MuPDF embeds its version in each PDF. Upgrade together with the synthetic packet
+    # and web demo so regenerated source hashes still match the audit manifest.
+    "pymupdf==2.2",
     "opencv-python-headless>=4.10",
     "numpy>=1.26",
     "boto3>=1.34",
