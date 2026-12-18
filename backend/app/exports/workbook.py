@@ -260,6 +260,16 @@ def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
         if key == "financial.debt_to_equity":
             debt = f"{one('fin.borrowings_long_term')}+{one('fin.borrowings_short_term')}"
             return f"=ROUND(({debt})/{one('fin.total_equity')},2)"
+        for scope, limit_key in (
+            ("internal", "exposure.limit_internal_pct_networth"),
+            ("regulatory", "exposure.limit_regulatory_pct_networth"),
+        ):
+            used = "exposure.utilisation_pct_networth"
+            if key == f"exposure.headroom_{scope}_pct":
+                return f"=ROUND({one(limit_key)}-{one(used)},2)"
+            if key == f"exposure.headroom_{scope}_crore":
+                total = one("exposure.capital_market_total")
+                return f"=ROUND({total}*({one(limit_key)}-{one(used)})/{one(used)},2)"
         if key == CONCENTRATION and 0 < len(refs.get(INVESTOR, [])) <= 255:
             return f"=ROUND(MAX({','.join(refs[INVESTOR])})*100/{one(TOTAL)},2)"
         if key == ALLOCATION:

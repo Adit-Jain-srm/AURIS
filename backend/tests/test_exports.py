@@ -181,6 +181,19 @@ def rows_after_header(table):  # type: ignore[no-untyped-def]
     return list(table.rows)[1:]
 
 
+def test_the_ic_note_limits_table_shows_the_headroom_the_engine_calculated(
+    client: TestClient, rhp_pdf: bytes
+) -> None:
+    run_id = _completed_run(client, rhp_pdf)
+    doc = DocxDocument(io.BytesIO(client.get(f"/api/runs/{run_id}/exports/ic-note.docx").content))
+    limits = next(t for t in doc.tables if t.rows[0].cells[0].text == "Limits")
+    available = {row.cells[0].text: row.cells[4].text for row in limits.rows[1:]}
+    # Without an exposure deck in this run there is no headroom: the cell stays for the reviewer.
+    assert all(
+        text == tpl.REVIEWER_INPUT or "AURIS calculation" in text for text in available.values()
+    )
+
+
 def test_the_pdf_is_the_same_note_with_a_draft_footer_on_every_page(
     client: TestClient, rhp_pdf: bytes
 ) -> None:

@@ -21,6 +21,7 @@ from app.calculations.contracts import (
     CalculationStatus,
     CalculationWarning,
 )
+from app.calculations.exposure import EXPOSURE_INPUTS, calculate_exposure
 from app.calculations.growth import calculate_pat_growth, calculate_revenue_growth
 from app.calculations.margins import calculate_ebitda_margin, calculate_pat_margin
 from app.calculations.ratios import (
@@ -370,6 +371,10 @@ def run_calculations(
     )
     anchor_rows = [row for key in ANCHOR_INPUTS for row in by_key.get(key, [])]
     for result in calculate_anchor([adapted[row.id][0] for row in anchor_rows]):
+        issues = [issue for source in result.inputs if (issue := adapted[source.field_id][1])]
+        results.append(_with_adapter_issues(result, issues))
+    exposure_rows = [row for key in EXPOSURE_INPUTS for row in by_key.get(key, [])]
+    for result in calculate_exposure([adapted[row.id][0] for row in exposure_rows]):
         issues = [issue for source in result.inputs if (issue := adapted[source.field_id][1])]
         results.append(_with_adapter_issues(result, issues))
     return tuple(_annotate(result, defaulted, ambiguous) for result in results)

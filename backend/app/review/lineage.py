@@ -124,6 +124,10 @@ METRIC_SECTIONS: dict[str, tuple[str, ...]] = {
     "valuation.pe_cap_diluted": ("IPO Summary: P/E at Upper Band", "IC Note: Valuation"),
     "anchor.largest_allocation_pct": ("IPO Summary: Anchor", "IC Note: Anchor"),
     "anchor.allocation_crore": ("IPO Summary: Anchor", "IC Note: Anchor"),
+    "exposure.headroom_internal_pct": ("IPO Summary: Limits", "IC Note: Limits"),
+    "exposure.headroom_regulatory_pct": ("IPO Summary: Limits", "IC Note: Limits"),
+    "exposure.headroom_internal_crore": ("IPO Summary: Limits", "IC Note: Limits"),
+    "exposure.headroom_regulatory_crore": ("IPO Summary: Limits", "IC Note: Limits"),
 }
 
 
