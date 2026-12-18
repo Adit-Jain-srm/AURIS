@@ -9,7 +9,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { api, demo, hasSnapshot, sessions, type Access, type Identity } from "./api";
+import { api, ApiError, demo, hasSnapshot, sessions, staticOnly, type Access, type Identity } from "./api";
 import { LiveUpdates, UpdateStatus } from "./LiveUpdates";
 import { Loading } from "./components";
 import Logo from "./landing/Logo";
@@ -66,12 +66,24 @@ export function SessionGate({ children }: { children: ReactNode }) {
         if (active) setAccess(data);
       })
       .catch((err) => {
-        if (active)
-          setError(
-            hasSnapshot
-              ? "Interactive cases are unavailable right now. You can still inspect the read-only sample."
-              : err.message,
-          );
+        if (!active) return;
+        // A static deployment can still open the sample while session storage is unconfigured.
+        if (
+          hasSnapshot &&
+          err instanceof ApiError &&
+          err.status === 503 &&
+          err.detail === "Evaluation storage is not configured."
+        ) {
+          const sample = new URL(window.location.href);
+          sample.searchParams.set("snapshot", "auto");
+          window.location.replace(sample);
+          return;
+        }
+        setError(
+          hasSnapshot
+            ? "Interactive cases are unavailable right now. You can still inspect the read-only sample."
+            : err.message,
+        );
       });
     return () => {
       active = false;
@@ -237,7 +249,7 @@ export function SessionMenu() {
   const user = useIdentity();
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
-  if (demo) return <a href="/dashboard">Choose a role</a>;
+  if (demo) return staticOnly ? null : <a href="/dashboard">Choose a role</a>;
   if (!user) return null;
   async function leave(reset: boolean) {
     try {

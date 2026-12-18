@@ -97,7 +97,8 @@ private backend. No staff credentials are needed for the public exercises.
 2. Set server-only `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for a dedicated evaluation
    database. Use separate databases for preview and production. The function creates its
    `auris_sessions` table on first use. Without these variables the interactive API returns
-   503 and the site offers the read-only snapshot at `/dashboard?snapshot=1`.
+   503 and the site opens the read-only snapshot automatically. To open the snapshot
+   explicitly on a configured deployment, use `/dashboard?snapshot=1`.
 3. Verify on a preview before enabling production. Check both cases in separate browser
    profiles, refresh after saving, inspect the audit ZIP and confirm that uploads and release
    are unavailable. Test a second reviewer session to check that it starts undecided.

@@ -61,7 +61,7 @@ function Health() {
         <strong>{label}</strong>
         {demo && (
           <p>
-            Explore synthetic documents, inspect evidence and download drafts. Choose a role to try an interactive case.
+            Explore synthetic documents, inspect evidence and download drafts. Decisions are disabled in this sample.
           </p>
         )}
         {data && (

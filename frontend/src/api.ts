@@ -148,9 +148,11 @@ function describe(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-// Offline sample is an explicit fallback, never the source of review decisions.
+// The fallback sample is always read-only.
 export const hasSnapshot = import.meta.env.MODE === "demo";
-export const demo = hasSnapshot && new URLSearchParams(window.location.search).get("snapshot") === "1";
+const snapshot = new URLSearchParams(window.location.search).get("snapshot");
+export const staticOnly = hasSnapshot && snapshot === "auto";
+export const demo = staticOnly || (hasSnapshot && snapshot === "1");
 
 function demoPath(path: string) {
   const [route, query] = path.split("?");
