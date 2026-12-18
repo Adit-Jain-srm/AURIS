@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.ingestion.ocr import OcrEngine
 from app.storage import ObjectStore
+
+if TYPE_CHECKING:
+    from app.ingestion.ocr import OcrEngine
 
 
 @dataclass

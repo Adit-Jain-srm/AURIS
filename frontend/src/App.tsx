@@ -13,6 +13,7 @@ import {
   Server,
   ServerOff,
 } from "lucide-react";
+import { SessionGate, SessionMenu, useIdentity } from "./Session";
 import { api, demo } from "./api";
 import { useLoad } from "./hooks";
 import Logo from "./landing/Logo";
@@ -60,8 +61,7 @@ function Health() {
         <strong>{label}</strong>
         {demo && (
           <p>
-            Explore synthetic documents, inspect evidence and download drafts. Uploads and approvals are
-            available in the local workbench.
+            Explore synthetic documents, inspect evidence and download drafts. Choose a role to try an interactive case.
           </p>
         )}
         {data && (
@@ -91,6 +91,7 @@ function ReviewSession({ children }: { children: ReactNode }) {
 }
 
 function Workbench() {
+  const identity = useIdentity();
   const navigate = useNavigate();
   useEffect(() => {
     const go = (e: KeyboardEvent) => {
@@ -130,7 +131,8 @@ function Workbench() {
                 </>
               ) : (
                 <>
-                  <strong>Draft workspace</strong>Human approval required for release
+                  {identity?.evaluation ? <><strong>IPO appraisal</strong>Sample data · Release disabled</> :
+                    <><strong>Draft workspace</strong>Human approval required for release</>}
                 </>
               )}
             </div>
@@ -147,7 +149,7 @@ function Workbench() {
               </NavLink>
             ))}
           </nav>
-          <Health />
+          <div className="desk-tools">{!identity?.evaluation && <Health />}<SessionMenu /></div>
         </div>
       </header>
       <main id="workspace" className="desk-width" tabIndex={-1}>
@@ -188,9 +190,11 @@ export default function App() {
       <Route
         path="/*"
         element={
-          <ReviewSession>
-            <Workbench />
-          </ReviewSession>
+          <SessionGate>
+            <ReviewSession>
+              <Workbench />
+            </ReviewSession>
+          </SessionGate>
         }
       />
     </Routes>

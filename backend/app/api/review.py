@@ -1,11 +1,12 @@
 """Analyst review: exception queue, evidence comparison, audited decisions, lineage, sign-off.
 
 All decisions need an actor and a rationale, write an append-only review event, and propagate.
-There is no login yet: the actor is self-declared (see the README's known limitations).
+The session owns the actor. A conflicting identity from another tab is rejected.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections import Counter, defaultdict
 from typing import Any
@@ -14,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import DbSession, ServicesDep
+from app.api.deps import DbSession, ServicesDep, actor_for
 from app.models import (
     ChangePropagation,
     Evidence,
@@ -58,6 +59,7 @@ from app.schemas import (
     ReportSectionRead,
     ReviewEventRead,
     ReviewQueueRead,
+    SignOffDecision,
     SignOffRead,
     SignOffStatusRead,
 )
@@ -293,13 +295,24 @@ def _is_uuid(value: object) -> bool:
 def decide_fact(run_id: uuid.UUID, body: FactDecision, db: DbSession) -> DecisionResult:
     """Confirm or correct a fact. Re-verifies it and propagates the change downstream."""
     run = _run(db, run_id, lock=True)
+    if db.info.get("exercise"):
+        candidate = db.get(ExtractedField, body.candidate_id) if body.candidate_id else None
+        if (
+            body.action != "correct"
+            or not body.exception_id
+            or not body.field_id
+            or not candidate
+            or candidate.field_key != "anchor.allocation_price"
+            or candidate.value_decimal != 105
+        ):
+            raise HTTPException(422, "Adopt the price cited in the anchor allocation letter.")
     outcome = _decide(
         db,
         lambda: apply_fact_decision(
             db,
             run,
             action=body.action,
-            actor=body.actor,
+            actor=actor_for(db, body.actor),
             rationale=body.rationale,
             field_id=body.field_id,
             field_key=body.field_key,
@@ -329,7 +342,8 @@ def waive(
     """Close a non-blocking exception with a reason (defers an uncertain policy rule)."""
     run = _run(db, run_id, lock=True)
     exception, event = _decide(
-        db, lambda: waive_exception(db, run, exception_id, body.actor, body.rationale)
+        db,
+        lambda: waive_exception(db, run, exception_id, actor_for(db, body.actor), body.rationale),
     )
     return DecisionResult(
         event=ReviewEventRead.model_validate(event),
@@ -343,7 +357,8 @@ def comment(
 ) -> DecisionResult:
     run = _run(db, run_id, lock=True)
     event = _decide(
-        db, lambda: comment_exception(db, run, exception_id, body.actor, body.rationale)
+        db,
+        lambda: comment_exception(db, run, exception_id, actor_for(db, body.actor), body.rationale),
     )
     return DecisionResult(event=ReviewEventRead.model_validate(event))
 
@@ -354,11 +369,15 @@ def determine(
 ) -> DecisionResult:
     """Record a person's outcome for a rule. The engine's evaluation is kept beside it."""
     run = _run(db, run_id, lock=True)
+    if db.info.get("exercise") and rule_id != "R01":
+        raise HTTPException(403, "This exercise covers the outstanding rating check only.")
     if rule_id not in RULES:
         raise HTTPException(status_code=404, detail=f"unknown rule {rule_id}")
     test, event, propagation = _decide(
         db,
-        lambda: determine_policy(db, run, rule_id, body.outcome, body.actor, body.rationale),
+        lambda: determine_policy(
+            db, run, rule_id, body.outcome, actor_for(db, body.actor), body.rationale
+        ),
     )
     return DecisionResult(
         event=ReviewEventRead.model_validate(event),
@@ -448,6 +467,14 @@ def report_sections(run_id: uuid.UUID, db: DbSession) -> list[ReportSection]:
 
 def _status(db: Session, services: ServicesDep, run: Run) -> SignOffStatusRead:
     data = signoff.status(db, services.settings, run)
+    # A replacement submission can have identical content but a different maker or rationale.
+    chain = [data["content_hash"], *sorted(f"{r.id}:{r.status}" for r in data["history"])]
+    data["decision_version"] = hashlib.sha256("|".join(chain).encode()).hexdigest()
+    if services.settings.evaluation_only:
+        data["can_release"] = False
+        data["release_blockers"].append("Exercises cannot release a package.")
+        if services.settings.authorized_approvers:
+            data["can_submit"] = False
     return SignOffStatusRead.model_validate(
         {
             **data,
@@ -464,43 +491,78 @@ def signoff_status(run_id: uuid.UUID, db: DbSession, services: ServicesDep) -> S
     return _status(db, services, _run(db, run_id))
 
 
+def _locked_submission(
+    db: Session, services: ServicesDep, run_id: uuid.UUID, body: SignOffDecision
+) -> Run:
+    actor_for(db, body.actor)
+    run = _run(db, run_id, lock=True)
+    if not db.info.get("fixture") or body.expected_version is not None:
+        current = _status(db, services, run)
+        if current.decision_version != body.expected_version:
+            raise HTTPException(
+                409, "The submission changed. Check the latest draft and try again."
+            )
+    return run
+
+
 @router.post("/signoff/submit", response_model=SignOffStatusRead)
 def submit(
-    run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
+    run_id: uuid.UUID, body: SignOffDecision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
     """The maker submits the reviewed run for checking."""
-    run = _run(db, run_id, lock=True)
-    _decide(db, lambda: signoff.submit(db, run, body.actor, body.rationale))
+    run = _locked_submission(db, services, run_id, body)
+    if db.info.get("exercise") and signoff.status(db, services.settings, run)["maker"]:
+        raise HTTPException(409, "This draft was already submitted.")
+    _decide(db, lambda: signoff.submit(db, run, actor_for(db, body.actor), body.rationale))
     return _status(db, services, run)
 
 
 @router.post("/signoff/approve", response_model=SignOffStatusRead)
 def approve(
-    run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
+    run_id: uuid.UUID, body: SignOffDecision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
     """An authorised checker, not the maker, approves the submission as it stands."""
-    run = _run(db, run_id, lock=True)
-    _decide(db, lambda: signoff.approve(db, services.settings, run, body.actor, body.rationale))
+    run = _locked_submission(db, services, run_id, body)
+    _decide(
+        db,
+        lambda: signoff.approve(
+            db, services.settings, run, actor_for(db, body.actor), body.rationale
+        ),
+    )
     return _status(db, services, run)
 
 
 @router.post("/signoff/reject", response_model=SignOffStatusRead)
 def reject(
-    run_id: uuid.UUID, body: Decision, db: DbSession, services: ServicesDep
+    run_id: uuid.UUID, body: SignOffDecision, db: DbSession, services: ServicesDep
 ) -> SignOffStatusRead:
-    run = _run(db, run_id, lock=True)
-    _decide(db, lambda: signoff.reject(db, services.settings, run, body.actor, body.rationale))
+    run = _locked_submission(db, services, run_id, body)
+    if db.info.get("exercise") and signoff.status(db, services.settings, run)["checker"]:
+        raise HTTPException(409, "This exercise was approved. Reset to try another decision.")
+    _decide(
+        db,
+        lambda: signoff.reject(
+            db, services.settings, run, actor_for(db, body.actor), body.rationale
+        ),
+    )
     return _status(db, services, run)
 
 
 @router.post("/release", response_model=SignOffRead)
 def release(
-    run_id: uuid.UUID, body: Decision, db: DbSession, response: Response, services: ServicesDep
+    run_id: uuid.UUID,
+    body: SignOffDecision,
+    db: DbSession,
+    response: Response,
+    services: ServicesDep,
 ) -> Any:
     """Final release: blocked (409) until an authorised checker approved the current content."""
-    run = _run(db, run_id, lock=True)
+    run = _locked_submission(db, services, run_id, body)
     row = _decide(
-        db, lambda: signoff.release(db, services.settings, run, body.actor, body.rationale)
+        db,
+        lambda: signoff.release(
+            db, services.settings, run, actor_for(db, body.actor), body.rationale
+        ),
     )
     response.headers["Cache-Control"] = "no-store"
     return SignOffRead.model_validate(row)

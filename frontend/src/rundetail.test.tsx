@@ -155,7 +155,7 @@ describe("RunDetail", () => {
     const button = await screen.findByRole("button", { name: "Calculate metrics" });
     expect(fetch).not.toHaveBeenCalledWith(`${base}/calculations`, expect.anything());
     await user.click(button);
-    expect(fetch).toHaveBeenCalledWith(`${base}/calculations`, { method: "POST" });
+    expect(fetch).toHaveBeenCalledWith(`${base}/calculations`, { method: "POST", headers: { "X-Auris-Request": "1" } });
     expect(await screen.findByText("1.0000000000000001%")).toBeInTheDocument();
     expect(screen.getByText("Choose comparison periods.")).toBeInTheDocument();
     expect(screen.queryByText(/989/)).not.toBeInTheDocument();

@@ -14,7 +14,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
 | Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
 | Productivity | 10% | ≥ 60% time saved | None | **Not measured** |
-| Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end | Demonstrated; no login or roles yet |
+| Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end | Individual sign-in and reviewer permissions tested locally |
 
 ## Extraction
 
@@ -81,9 +81,9 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 2. **One reviewer** verified the answer key.
 3. **No productivity result.** A like-for-like manual versus assisted timing has not been run.
 4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
-5. **No login or roles**: sign-off uses a typed name and an approver list.
+5. **Access** uses individual password accounts and a configured approver list. Guest decisions are isolated from staff work.
 6. LibreOffice recalculation, IC Note section-population percentage, all-facts citation
-   coverage and the access-control test are not done.
+   coverage and an independent security audit remain outstanding.
 
 ## Reproduce
 

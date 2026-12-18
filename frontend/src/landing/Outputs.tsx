@@ -21,7 +21,7 @@ export default function Outputs() {
               with you.
             </h2>
             <p>
-              Download the synthetic Example Optics appraisal. The audit ZIP includes all three drafts, source
+              Download the sample appraisal built from synthetic documents. The audit ZIP includes all three drafts, source
               references and file checksums.
             </p>
           </div>

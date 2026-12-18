@@ -42,16 +42,27 @@ See the [open policy definitions](Docs/contracts/policy-rules.md) and
 
 ## Public demo
 
-Open the [landing page](https://auris-red.vercel.app) or go straight to the
-[read-only workbench](https://auris-red.vercel.app/dashboard). The demo includes one
-synthetic appraisal. Inspect its source pages, compare exceptions and download the same
-verified drafts from the landing page or the Reports tab. Uploads, changes and approvals
-require the [local application](#quick-start-docker).
+Open the [landing page](https://auris-red.vercel.app) or the
+[workbench](https://auris-red.vercel.app/dashboard). The workbench supports two independent
+exercises on synthetic Example Optics documents. Each guest gets a private two-hour copy.
+For a shared handoff, open the same staff appraisal in two profiles. [Live updates](Docs/workbench-access.md#live-review)
+refresh the dashboard, decisions and audit history after a change. See the
+[demo questions](Docs/demo-questions.md) for what this exercise demonstrates.
 
-The Vercel project `aj5/auris` builds `frontend/` from GitHub. Pushes to `main` deploy
-to production. Other branches get previews. The Vercel build runs `npm run build:demo`,
-which adds the synthetic snapshot to the static site. The ordinary `npm run build` and
-Docker builds still use the local API. The public deployment needs no database or API keys.
+- **Analyst** — compare the allocation letter with the entered price. Adopt the cited ₹105
+  reading, explain the correction and decide rule R01. Inspect the updated calculations and
+  drafts, then submit with a reason.
+- **Reviewer** — inspect a separate submission from Meera Shah, a sample analyst. Read
+  the draft and its conditions. Approve or reject with a reason and check Decision history.
+
+Use the role menu to reset or switch. Save the audit ZIP before leaving. Neither exercise
+permits uploads or release. The [read-only snapshot](https://auris-red.vercel.app/dashboard?snapshot=1)
+also works without interactive storage. The landing page always links to fixed example files.
+Workbench downloads reflect the current case.
+
+The Vercel project `aj5/auris` uses the `frontend/` root and builds `main` for production.
+The hosted API needs separate session storage. See [workbench access](Docs/workbench-access.md)
+for configuration, synthetic case generation and a verification checklist.
 
 To refresh the snapshot, install the rehearsal dependencies below, then run
 `python -m app.devtools.mvp --web-demo` from `backend/`. Commit `frontend/demo.tar.gz`
@@ -85,7 +96,9 @@ docker compose up --build
 ```
 
 Then open <http://localhost:8080> (API docs: <http://localhost:8000/docs>). Ports are bound to
-this computer only. Upload the seven files in `fixtures/synthetic/packet/documents/` (a complete
+this computer only. Guest exercises are available by default. For uploads and shared review,
+[configure individual staff accounts](Docs/workbench-access.md#staff-accounts) and sign in as an analyst.
+Upload the seven files in `fixtures/synthetic/packet/documents/` (a complete
 synthetic packet) with the *synthetic* box ticked, select them, start a run, and download the
 draft exports from the run page or *Reports*. Optional settings: copy `.env.example` to `.env`.
 
@@ -246,7 +259,7 @@ Files are kept on local disk by default (a Docker volume in Compose). With `AURI
 ## Known limitations
 
 - Only PDFs and PowerPoint decks are read. XLSX, DOCX, CSV and images are registered and fingerprinted but not extracted.
-- No login or roles: anyone who can reach the server can use it, and reviewer names are self-declared, so `AURIS_AUTHORIZED_APPROVERS` (maker-checker) prevents mistakes, not misuse. Do not expose it to a network.
+- Staff access uses individual passwords and a server-side approver list. Account provisioning and revocation are manual. Use HTTPS and private networking for a shared staff deployment.
 - A run with reviewer decisions cannot have its extraction re-run in place; start a new run.
 - Document classification is keyword-based and only a suggestion; field extraction trusts the type the user confirmed.
 - Redaction detection finds solid dark boxes only.
