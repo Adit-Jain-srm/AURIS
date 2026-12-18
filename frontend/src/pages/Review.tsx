@@ -9,6 +9,7 @@ import {
   type FieldSpecInfo,
   type GateCategory,
   type LineageNode,
+  type NarrativeSectionRow,
   type PolicyOutcome,
   type QueueItem,
   type RunRead,
@@ -675,6 +676,140 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
   );
 }
 
+// ------------------------------------------------------------------ AI-generated analysis
+
+const NARRATIVE_TONE: Record<NarrativeSectionRow["status"], "good" | "warn" | "bad" | "neutral"> = {
+  draft: "warn",
+  accepted: "good",
+  rejected: "bad",
+  stale: "bad",
+  superseded: "neutral",
+};
+
+function sourceText(row: NarrativeSectionRow, citations: string[]): string {
+  return citations
+    .map((c) => {
+      const s = row.sources[c];
+      if (!s) return c;
+      return `${c}: ${s.type === "metric" ? `AURIS calculation ${s.key}` : s.citation ?? s.key}`;
+    })
+    .join("; ");
+}
+
+function NarrativePanel({ runId, actor, version, onChanged }: { runId: string; actor: string; version: string; onChanged: () => void }) {
+  const state = useLoad(() => reviewApi.narrative(runId), [runId, version]);
+  const [rationale, setRationale] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (state.error) return <ErrorNote message={state.error} onRetry={state.reload} />;
+  if (!state.data) return <Loading what="AI-generated analysis" />;
+  const n = state.data;
+
+  async function run(action: () => Promise<unknown>) {
+    setError(null);
+    if (!actor.trim()) return setError("Enter your name as the reviewer first.");
+    setBusy(true);
+    try {
+      await action();
+      state.reload();
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function decide(section: string, accept: boolean) {
+    const why = (rationale[section] ?? "").trim();
+    if (why.length < 3) return setError("A rationale is required to accept or reject analysis.");
+    void run(async () => {
+      const who = { actor, rationale: why };
+      await (accept ? reviewApi.acceptNarrative(runId, section, who) : reviewApi.rejectNarrative(runId, section, who));
+      setRationale((r) => ({ ...r, [section]: "" }));
+    });
+  }
+
+  return (
+    <section className="card" aria-label="AI-generated analysis">
+      <h3>AI-generated analysis</h3>
+      <p className="small muted">
+        Written by a model from verified facts and system calculations only. Code checks every paragraph (citations, numbers,
+        no recommendation language) before it is shown here. Accepted sections appear in the IC Note labelled “{n.label}”.
+        The recommendation and approval are never generated.
+      </p>
+      {!n.enabled && <div className="note">{n.reason}</div>}
+      <div className="toolbar">
+        <button className="btn" disabled={busy || !n.enabled} onClick={() => run(() => reviewApi.generateNarrative(runId, actor))}>
+          {n.sections.length ? "Generate again" : "Generate analysis"}
+        </button>
+        {n.provider && <span className="small muted">Provider: {n.provider}</span>}
+      </div>
+      {error && <ErrorNote message={error} />}
+      {n.sections.length === 0 && <EmptyState title="No analysis yet" />}
+      {n.sections.map((row) => (
+        <article key={row.id} className="narrative" aria-label={`Analysis: ${n.headings[row.section_key] ?? row.section_key}`}>
+          <h4>
+            {n.headings[row.section_key] ?? row.section_key}{" "}
+            <Badge tone={NARRATIVE_TONE[row.status]}>{row.status}</Badge>{" "}
+            <span className="small muted">
+              revision {row.revision} · {row.model ?? row.provider} · {formatDateTime(row.created_at)}
+            </span>
+          </h4>
+          {row.stale_reason && <div className="note note-warn">Withdrawn from the note: {row.stale_reason}</div>}
+          {row.paragraphs.length === 0 && <p className="small muted">No paragraph passed the checks.</p>}
+          {row.paragraphs.map((p, i) => (
+            <div key={i} className="narrative-paragraph">
+              <p>{p.risk_flag ? <strong>Risk flag: </strong> : null}{p.text}</p>
+              <p className="small muted">Source: {sourceText(row, p.citations)}</p>
+            </div>
+          ))}
+          {row.rejected.length > 0 && (
+            <details>
+              <summary>Refused by the checks ({row.rejected.length})</summary>
+              <ul className="audit">
+                {row.rejected.map((r, i) => (
+                  <li key={i}>
+                    “{r.text}” — {r.reasons.join("; ")}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {row.reviewed_by && (
+            <p className="small">
+              {row.status === "accepted" ? "Accepted" : "Reviewed"} by {row.reviewed_by}
+              {row.reviewed_at ? ` · ${formatDateTime(row.reviewed_at)}` : ""} — {row.review_rationale}
+            </p>
+          )}
+          {(row.status === "draft" || row.status === "accepted") && (
+            <>
+              <Rationale
+                value={rationale[row.section_key] ?? ""}
+                onChange={(v) => setRationale((r) => ({ ...r, [row.section_key]: v }))}
+                label="Review rationale (required)"
+              />
+              <div className="toolbar">
+                <button
+                  className="btn btn-primary"
+                  disabled={busy || row.status !== "draft" || row.paragraphs.length === 0}
+                  onClick={() => decide(row.section_key, true)}
+                >
+                  Accept
+                </button>
+                <button className="btn" disabled={busy} onClick={() => decide(row.section_key, false)}>
+                  Reject
+                </button>
+              </div>
+            </>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 // ------------------------------------------------------------------ lineage
 
 const COLUMNS: LineageNode["type"][] = ["source", "field", "formula", "metric", "policy", "section"];
@@ -790,6 +925,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
       {error && <ErrorNote message={error} />}
 
       <Queue runId={run.id} actor={actor} specs={specs} onChanged={bump} />
+      <NarrativePanel runId={run.id} actor={actor} version={refresh} onChanged={bump} />
       <SignOff runId={run.id} actor={actor} version={refresh} />
       <LineageView runId={run.id} version={refresh} />
     </>

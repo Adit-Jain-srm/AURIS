@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Comparison, FieldRow, ReviewQueue, RunRead, SignOffStatus } from "./api";
+import type { Comparison, FieldRow, NarrativeState, ReviewQueue, RunRead, SignOffStatus } from "./api";
 import Review from "./pages/Review";
 
 const run: RunRead = {
@@ -63,6 +63,30 @@ const signoff: SignOffStatus = {
   pending_policies: ["R07"], failed_policies: ["R05"],
 };
 
+const narrative: NarrativeState = {
+  enabled: true,
+  provider: "replay:narrative.json",
+  reason: null,
+  label: "AI-generated analysis — subject to analyst review",
+  headings: { business: "Business Overview", financial: "Financial Analysis" },
+  sections: [
+    {
+      id: "n1", section_key: "business", revision: 1, status: "draft", provider: "replay:narrative.json", model: null,
+      prompt_version: "narrative-1.0", requested_by: "maker@bank", reviewed_by: null, review_rationale: null,
+      reviewed_at: null, stale_reason: null, created_at: "2026-12-15T11:00:00Z",
+      paragraphs: [
+        { text: "The price band is ₹ 100 to ₹ 105 per share.", citations: ["F1", "F2"] },
+        { text: "The upper band sets the amount blocked.", citations: ["F2"], risk_flag: true },
+      ],
+      rejected: [{ kind: "paragraphs", text: "We recommend subscribing.", reasons: ["recommendation or judgement language: recommend"] }],
+      sources: {
+        F1: { type: "field", key: "issue.price_band_low", citation: "rhp.pdf p.142" },
+        F2: { type: "field", key: "issue.price_band_high", citation: "rhp.pdf p.143" },
+      },
+    },
+  ],
+};
+
 const posted: { url: string; body: unknown }[] = [];
 
 function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
@@ -87,6 +111,10 @@ function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
                 sections: { affected: ["s"], changed: ["s"] }, sign_offs_invalidated: [] } },
           }, { status: 201 });
         }
+        if (path === `${base}/narrative/business/accept`) {
+          const accepted = { ...narrative.sections[0]!, status: "accepted" as const, reviewed_by: body.actor, review_rationale: body.rationale };
+          return Response.json({ ...narrative, sections: [accepted] });
+        }
         return Response.json({ detail: `unexpected POST ${url}` }, { status: 404 });
       }
       const table: Record<string, unknown> = {
@@ -94,6 +122,7 @@ function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
         [`${base}/review/exceptions/x1`]: readings,
         [`${base}/review/evidence`]: comparison.evidence,
         [`${base}/signoff`]: signoff,
+        [`${base}/narrative`]: narrative,
         [`${base}/lineage`]: { run_id: run.id, focus: null, nodes: [], edges: [] },
         [`${base}/checkpoint`]: { thread_id: run.thread_id, checkpoint_id: "c", next: ["await_review"], checkpoints: 12, review_rounds: 0, durable: true },
       };
@@ -153,6 +182,30 @@ describe("Review", () => {
     expect(within(outcomes).getByText("Pending")).toBeInTheDocument();
     expect(within(outcomes).getByText("fail")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Release" })).toBeDisabled();
+  });
+
+  it("shows AI analysis with its label, sources and refused text, and records an accept with a rationale", async () => {
+    route();
+    const user = userEvent.setup();
+    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    await user.type(screen.getByLabelText("Reviewer name"), "maker@bank");
+    const panel = await screen.findByRole("region", { name: "AI-generated analysis" });
+    expect(within(panel).getByText(/subject to analyst review/)).toBeInTheDocument();
+    expect(within(panel).getByText(/recommendation and approval are never generated/)).toBeInTheDocument();
+    expect(await within(panel).findByText("The price band is ₹ 100 to ₹ 105 per share.")).toBeInTheDocument();
+    expect(within(panel).getByText(/F1: rhp.pdf p.142; F2: rhp.pdf p.143/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Refused by the checks \(1\)/)).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Accept" }));
+    expect(await within(panel).findByText(/rationale is required/i)).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+    await user.type(within(panel).getByLabelText(/Review rationale/), "matches the RHP");
+    await user.click(within(panel).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      url: `${base}/narrative/business/accept`,
+      body: { actor: "maker@bank", rationale: "matches the RHP" },
+    });
   });
 
   it("refuses a decision without a rationale, then records one against the exception", async () => {

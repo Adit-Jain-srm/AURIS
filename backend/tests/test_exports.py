@@ -14,6 +14,7 @@ from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
+from app.exports import templates as tpl
 from app.exports.data import metric_display, metric_formula, uses_v1_formula
 from app.exports.workbook import SHEETS
 from app.models import (
@@ -60,7 +61,7 @@ def _completed_run(client: TestClient, rhp_pdf: bytes) -> str:
     return str(run["id"])
 
 
-def test_the_workbook_has_five_sheets_of_cited_facts_and_says_what_it_is(
+def test_the_workbook_follows_the_approved_layout_and_says_what_it_is(
     client: TestClient, rhp_pdf: bytes
 ) -> None:
     run_id = _completed_run(client, rhp_pdf)
@@ -74,6 +75,25 @@ def test_the_workbook_has_five_sheets_of_cited_facts_and_says_what_it_is(
     for ws in wb.worksheets:  # every sheet carries the draft and synthetic labels
         banner = " ".join(str(ws.cell(row=r, column=1).value) for r in range(1, 5))
         assert "DRAFT" in banner and "SYNTHETIC" in banner, ws.title
+
+    # The approved sample's labels, with live formulas and marked reviewer inputs.
+    summary = wb[tpl.SUMMARY_SHEET]
+    labels = [str(c.value) for row in summary.iter_rows() for c in row if isinstance(c.value, str)]
+    for label in tpl.SUMMARY_LABELS:
+        assert any(text.startswith(label) for text in labels), label
+    by_label = {str(row[0].value): row for row in summary.iter_rows() if row[0].value}
+    pe = by_label["P/E at Upper Band"][1]
+    assert pe.data_type == "f" and "ISNUMBER" in str(pe.value)
+    assert str(by_label["Company"][3].value).startswith(("Extracted fact", tpl.UNAVAILABLE))
+    symbol = by_label["Symbol"]
+    assert symbol[1].value is None and symbol[3].value == tpl.REVIEWER_INPUT
+    assert symbol[1].fill.fgColor.rgb.endswith("FEF3C7")
+    working = wb[tpl.WORKING_SHEET]
+    texts = [str(c.value) for row in working.iter_rows() for c in row if c.value is not None]
+    for label in tpl.WORKING_LABELS:
+        assert any(text.startswith(label.strip()) for text in texts), label
+    scenario = next(r for r in working.iter_rows() if r[0].value == tpl.SCENARIO_TIMES[0])
+    assert all(c.data_type == "f" for c in scenario[1:7])
 
     facts = client.get(f"/api/runs/{run_id}/fields?role=canonical&limit=10000").json()
     sheet = wb["Facts"]
@@ -110,20 +130,42 @@ def test_the_ic_note_cites_every_fact_and_leaves_the_recommendation_to_a_person(
     doc = DocxDocument(io.BytesIO(response.content))
     text = "\n".join(p.text for p in doc.paragraphs)
     assert "DRAFT: not approved" in text and "SYNTHETIC" in text
-    assert "no AI-written narrative" in text
     headings = [
         p.text for p in doc.paragraphs if p.style is not None and p.style.name.startswith("Heading")
     ]
-    assert "11. Recommendation (to be completed by the authorised reviewer)" in headings
+    # The approved sample's sections, in its order (AURIS additions sit between them).
+    sample = [h for h in headings if h in tpl.NOTE_HEADINGS]
+    assert sample == [h for h in tpl.NOTE_HEADINGS if h in sample]
+    assert {"EXECUTIVE SUMMARY", "Business Overview", "Investment Policy guidelines",
+            "Recommendation", "Annexure 1"} <= set(headings)  # fmt: skip
+    assert doc.sections[0].header.paragraphs[0].text == tpl.NOTE_HEADER
+    memo = doc.tables[0]
+    assert [r.cells[0].text for r in memo.rows] == list(tpl.MEMO_ROWS)
+    summary = doc.tables[1]
+    assert [r.cells[0].text for r in summary.rows] == list(tpl.EXECUTIVE_ROWS)
+    # A value carries its source under it in the cell; a missing one says so.
+    for row in summary.rows:
+        assert (
+            "Source: synthetic_rhp.pdf" in row.cells[1].text or tpl.UNAVAILABLE in row.cells[1].text
+        )
+    assert tpl.UNAVAILABLE in summary.rows[9].cells[1].text  # "Underwritten by": not catalogued
+    # The recommendation is left to a person, and no AI text is generated when it is off.
     assert "Recommendation: ______________________________" in text
+    assert "AURIS does not generate a recommendation" in text
+    assert "No reviewed or draft AI-generated analysis for this section." in text
+    assert "subject to analyst review\nDRAFT" not in text
 
     facts = client.get(f"/api/runs/{run_id}/fields?role=canonical&limit=10000").json()
     cited = [f for f in facts if f["evidence_id"]]
     assert cited
     for fact in cited:
         assert f"[{fact['evidence_id']}]" in text, fact["field_key"]
-    rules = doc.tables[0]
+    rules = policy_table(doc)
     assert [row.cells[2].text for row in rows_after_header(rules)] == ["MANUAL REVIEW"] * 7
+
+
+def policy_table(doc):  # type: ignore[no-untyped-def]
+    return next(t for t in doc.tables if t.rows[0].cells[0].text == "Particulars")
 
 
 def rows_after_header(table):  # type: ignore[no-untyped-def]
@@ -278,7 +320,7 @@ def test_audit_contains_one_runs_exact_outputs_and_review_history(
                 row[0] == "R02" and row[2] == "FAIL" and "Section 4" in row for row in sheet.values
             )
         note = DocxDocument(io.BytesIO(archive.read("ic-note.docx")))
-        assert note.tables[0].rows[2].cells[2].text == "FAIL"
+        assert policy_table(note).rows[2].cells[2].text == "FAIL"
 
 
 def test_review_report_distinguishes_stale_revisions_from_computed_zero(client: TestClient) -> None:

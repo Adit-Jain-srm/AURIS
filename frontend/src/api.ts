@@ -514,6 +514,50 @@ export interface Checkpoint {
   durable: boolean;
 }
 
+export type NarrativeStatus = "draft" | "accepted" | "rejected" | "stale" | "superseded";
+
+export interface NarrativeParagraph {
+  text: string;
+  citations: string[];
+  risk_flag?: boolean;
+}
+
+export interface NarrativeSource {
+  type: "field" | "metric";
+  key: string;
+  citation?: string;
+  document?: string;
+  page?: number | null;
+}
+
+export interface NarrativeSectionRow {
+  id: string;
+  section_key: string;
+  revision: number;
+  status: NarrativeStatus;
+  provider: string;
+  model: string | null;
+  prompt_version: string;
+  paragraphs: NarrativeParagraph[];
+  rejected: { kind: string; text: string; reasons: string[] }[];
+  sources: Record<string, NarrativeSource>;
+  requested_by: string;
+  reviewed_by: string | null;
+  review_rationale: string | null;
+  reviewed_at: string | null;
+  stale_reason: string | null;
+  created_at: string;
+}
+
+export interface NarrativeState {
+  enabled: boolean;
+  provider: string | null;
+  reason: string | null;
+  label: string;
+  headings: Record<string, string>;
+  sections: NarrativeSectionRow[];
+}
+
 function post<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, {
     method: "POST",
@@ -548,4 +592,10 @@ export const reviewApi = {
   lineage: (runId: string, node?: string) =>
     request<Lineage>(`/runs/${runId}/lineage${node ? `?node=${encodeURIComponent(node)}` : ""}`),
   releaseUrl: (runId: string) => `/api/runs/${runId}/exports/release.zip`,
+  narrative: (runId: string) => request<NarrativeState>(`/runs/${runId}/narrative`),
+  generateNarrative: (runId: string, actor: string) => post<NarrativeState>(`/runs/${runId}/narrative`, { actor }),
+  acceptNarrative: (runId: string, section: string, who: Who) =>
+    post<NarrativeState>(`/runs/${runId}/narrative/${section}/accept`, who),
+  rejectNarrative: (runId: string, section: string, who: Who) =>
+    post<NarrativeState>(`/runs/${runId}/narrative/${section}/reject`, who),
 };

@@ -81,6 +81,22 @@ class Settings(BaseSettings):
     vision_fallback_max_edge_px: int = Field(default=2576, ge=256)
     vision_fallback_max_image_tokens: int = Field(default=4784, ge=64)
 
+    # AI-generated analysis in the IC Note (see app/narrative). Off by default. The model is given
+    # only verified facts and fresh calculations, each with its citation, and code checks every
+    # paragraph (citations, numbers, no recommendation language) before a reviewer sees it.
+    # "replay" answers from a recorded file and sends nothing anywhere. "anthropic" runs only
+    # when narrative_approved is set; facts from a document more confidential than
+    # narrative_max_confidentiality (synthetic documents excepted) are never sent.
+    narrative_provider: Literal["none", "replay", "anthropic"] = "none"
+    narrative_approved: bool = False
+    narrative_max_confidentiality: Literal["public", "internal", "confidential", "restricted"] = (
+        "public"
+    )
+    narrative_replay_path: Path | None = None
+    # The ID of the model your organisation approved for this use. No default on purpose.
+    narrative_model: str = ""
+    narrative_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+
     # Human review (Sprint 2). With interrupts on, a run pauses for a reviewer whenever it has
     # blocking missing evidence, a material conflict, stale data or an uncertain policy outcome.
     review_interrupts: bool = True

@@ -119,6 +119,7 @@ All under `/api`. Interactive documentation is served at `/docs`.
 | `GET /runs/{id}/review/facts/{fid}/history`, `…/review/events`, `…/review/propagations` | Correction chain; decisions; change propagations |
 | `GET /runs/{id}/policy-tests`, `…/report-sections`, `…/lineage?node=` | Current policy outcomes (`include_stale`); section revisions; source → section lineage |
 | `GET /runs/{id}/signoff`; `POST …/signoff/submit`, `…/approve`, `…/reject`; `POST …/release` | Maker-checker status and actions; release (409 until an authorised approval covers the current content; 403 for an unauthorised checker) |
+| `GET /runs/{id}/narrative`; `GET …/narrative/evidence`; `POST …/narrative`; `POST …/narrative/{section}/accept`, `…/reject` | AI-generated analysis: state (enabled, reason, label, current sections with live stale status); the evidence pack a generation would use; generate (body `{"actor"}`, 201; 409 when switched off, unapproved, the run is unfinished or the provider fails); accept or reject with `{"actor", "rationale"}` (409 if stale, not a draft, or empty) |
 | `GET /runs/{id}/exports/release.zip` | The released audit package with `release.json` (409 until released) |
 | `POST /runs/{id}/calculations` | Calculate and store results for the run. Ambiguous inputs return blocked results with reasons. |
 | `GET /runs/{id}/metrics` | Read stored results, including prior revisions and their freshness status |
@@ -197,6 +198,53 @@ standalone, restated), and statements on different bases raise `basis_mismatch`.
 are separate fields per denominator (pre-offer, post-offer, offer), and printed percentages are
 cross-checked against them, so a figure on a different basis (fully diluted, SCRR) is flagged
 rather than mixed in.
+
+### Template mapping
+
+Layouts follow the approved IPO Working (XLSX) and IC Note (DOCX) samples
+(`TEMPLATE_VERSION = templates-1.0.0`). Labels, sheet names, headings and table columns live in
+`backend/app/exports/templates.py`; no sample values are copied. The IPO Working workbook opens
+on **IPO Summary** (labels in column A, value in B, unit or period in C, a plain-language note in
+D, the source in E) and **IPO working** (application scenarios), followed by the five supporting
+sheets. Spreadsheet formulas reproduce the sample's derived cells (P/E, category shares and
+amounts, application and allotment, limits, cost of funds, scenario returns) and refer only to
+numeric source cells or yellow reviewer-input cells; empty inputs give an empty result. The IC
+Note keeps the sample's heading order and tables; every value cell carries a grey
+`Source: <file>, page(s) N–M` line or reads *Not available in source: analyst to complete*.
+The Recommendation, Proposed by, Checked by and Approved by blocks are always left blank for
+people. Sections AURIS adds (Financial Analysis, Valuation, Anchor Assessment, Key Risks, Open
+Exceptions, the cited facts register, system calculations and sources) are listed in
+`templates.ADDITIONS` with the reason for each. `python -m app.devtools.template_check
+--sample-xlsx … --sample-docx … [--xlsx … --docx …]` compares the samples, the mapping and
+generated files, label by label, and prints JSON only (no cell values). See
+[template-verification.md](../template-verification.md).
+
+### AI-generated analysis (`narrative_sections`)
+
+Five IC Note sections (Business Overview, Financial Analysis, Valuation, Anchor Assessment, Key
+Risks) can carry model-written commentary, labelled *AI-generated analysis — subject to analyst
+review*. Gates, in order:
+
+1. `AURIS_NARRATIVE_PROVIDER`: `none` (default; nothing is generated), `replay` (a recorded
+   `auris.narrative-replay/1` file; local) or `anthropic` (external; needs
+   `AURIS_NARRATIVE_MODEL`, which has no default).
+2. An external provider needs `AURIS_NARRATIVE_APPROVED=true`.
+3. The evidence pack holds only verified (`valid`) active facts and fresh system calculations.
+   For an external provider, facts from real documents above
+   `AURIS_NARRATIVE_MAX_CONFIDENTIALITY` (default `public`) are left out, and so is any
+   calculation that uses one. Bank policy, exposure, holding and market data are never sent.
+
+Every paragraph is checked by code before it is stored as shown: it must cite pack IDs (`F…`
+for facts, `C…` for calculations), every number in it must appear in a cited item, it must be
+at most 1,500 characters, and it must not contain recommendation or valuation-judgement
+language (recommend, subscribe, buy/sell, approve the investment, fair value, attractive …).
+Refused paragraphs are kept with their reasons, visible to reviewers, and never reach the note.
+A generation supersedes earlier rows (revision + 1, status `draft`). An analyst accepts or
+rejects each section with a rationale; the decision is a `ReviewEvent` (`approve`/`reject`,
+`target_type = "narrative_section"`). Any later correction to a cited fact, or a recalculation
+that changes a cited result, marks the section `stale`: it drops out of the note and cannot be
+accepted. Unreviewed drafts are a sign-off blocker, and the current sections are part of the
+sign-off content hash. The model never writes the recommendation or any approval.
 
 ## Vision-LLM fallback
 
