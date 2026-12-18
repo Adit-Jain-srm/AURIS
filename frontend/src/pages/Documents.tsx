@@ -1,6 +1,9 @@
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { api, ApiError, type Confidentiality, type DocumentType } from "../api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowDown, CloudUpload, Upload } from "lucide-react";
+import FileMark from "../workbench/FileMark";
+import FeedbackButton from "../FeedbackButton";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { api, ApiError, demo, type Confidentiality, type DocumentType } from "../api";
 import {
   DocTypeLabel,
   EmptyState,
@@ -26,12 +29,14 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
-  const [formKey, setFormKey] = useState(0);
+  const [uploaded, setUploaded] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!file) return;
+    if (!file || busy) return;
     setBusy(true);
+    setUploaded("");
     setError(null);
     setDuplicateId(null);
     try {
@@ -43,8 +48,9 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
         confidentiality,
         is_synthetic: synthetic,
       });
+      setUploaded(file.name);
       setFile(null);
-      setFormKey((k) => k + 1);
+      if (fileInput.current) fileInput.current.value = "";
       onUploaded();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -58,64 +64,104 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
   }
 
   return (
-    <form className="card form-grid" onSubmit={submit} key={formKey}>
-      <h2>Upload a document</h2>
-      <label className="span-2">
-        File (PDF recommended)
+    <form className="card upload-sheet" onSubmit={submit}>
+      <label className="file-input">
+        {file ? (
+          <FileMark name={file.name} />
+        ) : (
+          <CloudUpload aria-hidden="true" size={34} strokeWidth={1.6} />
+        )}
+        <strong>{file ? file.name : "Choose a file or drop it here"}</strong>
+        <span>{file ? formatBytes(file.size) + " · Change file" : "PDF recommended"}</span>
         <input
+          aria-label="File (PDF recommended)"
           type="file"
-          accept=".pdf,.xlsx,.docx,.csv,.json,.png,.jpg,.jpeg"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          ref={fileInput}
+          accept=".pdf,.xlsx,.docx,.pptx,.csv,.json,.png,.jpg,.jpeg"
+          disabled={busy}
+          onChange={(e) => {
+            setFile(e.target.files?.[0] ?? null);
+            setUploaded("");
+            setError(null);
+            setDuplicateId(null);
+          }}
           required
         />
       </label>
-      <label>
-        Document type
-        <select value={docType} onChange={(e) => setDocType(e.target.value as DocumentType | "")}>
-          <option value="">Suggest automatically</option>
-          {Object.entries(DOC_TYPE_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Confidentiality
-        <select value={confidentiality} onChange={(e) => setConfidentiality(e.target.value as Confidentiality)}>
-          {CONFIDENTIALITY.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Version
-        <input value={version} onChange={(e) => setVersion(e.target.value)} placeholder="e.g. RHP v2" maxLength={64} />
-      </label>
-      <label>
-        Document date
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      </label>
-      <label>
-        Owner
-        <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Team or person" maxLength={128} />
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />
-        This is synthetic test data, not a real Tonbo document
-      </label>
+      <div className="upload-fields">
+        <label>
+          Document type
+          <select value={docType} onChange={(e) => setDocType(e.target.value as DocumentType | "")}>
+            <option value="">Suggest automatically</option>
+            {Object.entries(DOC_TYPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Confidentiality
+          <select
+            value={confidentiality}
+            onChange={(e) => setConfidentiality(e.target.value as Confidentiality)}
+          >
+            {CONFIDENTIALITY.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Version
+          <input
+            value={version}
+            onChange={(e) => setVersion(e.target.value)}
+            placeholder="e.g. RHP v2"
+            maxLength={64}
+          />
+        </label>
+        <label>
+          Document date
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label>
+          Owner
+          <input
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+            placeholder="Team or person"
+            maxLength={128}
+          />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />
+          This is synthetic test data, not a real Tonbo document
+        </label>
+      </div>
       {error && (
         <div className="span-2">
           <ErrorNote message={error} />
           {duplicateId && <Link to={`/documents/${duplicateId}`}>Open the existing copy</Link>}
         </div>
       )}
-      <div className="span-2">
-        <button className="btn btn-primary" type="submit" disabled={!file || busy}>
-          {busy ? "Uploading…" : "Upload and read"}
-        </button>
+      <div className="upload-actions">
+        <FeedbackButton
+          className="btn-primary"
+          type="submit"
+          icon={Upload}
+          disabled={!file || busy}
+          state={busy ? "pending" : uploaded ? "success" : "ready"}
+          label="Upload and read"
+          pending="Uploading…"
+          success="Uploaded"
+        />
+        {uploaded && (
+          <p role="status" className="upload-success">
+            {uploaded} registered. <a href="#register">Check reading status</a>
+          </p>
+        )}
       </div>
     </form>
   );
@@ -124,7 +170,13 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
 export default function Documents() {
   const docs = useLoad(api.documents, [], (list) => list.some((d) => isBusy(d.status)));
   const navigate = useNavigate();
+  const { hash } = useLocation();
+  const registryReady = !!docs.data;
+  useEffect(() => {
+    if (registryReady && hash === "#register") document.getElementById("register")?.scrollIntoView?.();
+  }, [hash, registryReady]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [starting, setStarting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
   function toggle(id: string) {
@@ -136,11 +188,14 @@ export default function Documents() {
   }
 
   async function startRun() {
+    if (starting) return;
+    setStarting(true);
     setRunError(null);
     try {
-      await api.createRun([...selected]);
-      navigate("/runs");
+      const run = await api.createRun([...selected]);
+      navigate(`/runs/${run.id}`);
     } catch (e) {
+      setStarting(false);
       setRunError(e instanceof Error ? e.message : String(e));
     }
   }
@@ -149,18 +204,31 @@ export default function Documents() {
     <>
       <PageHeader
         title="Documents"
-        subtitle="Every source file is fingerprinted (SHA-256) when it is registered, so any change is detectable."
+        subtitle={
+          demo
+            ? "Open a file to inspect the evidence used in the synthetic appraisal."
+            : "Add an offer packet, then select the source files to appraise together."
+        }
         actions={
-          <button className="btn btn-primary" disabled={selected.size === 0} onClick={startRun}>
-            Start run on {selected.size || "selected"} document{selected.size === 1 ? "" : "s"}
-          </button>
+          !demo && (
+            <a className="btn" href="#register">
+              Go to registry <ArrowDown size={16} />
+            </a>
+          )
         }
       />
-      {runError && <ErrorNote message={runError} />}
-      <UploadForm onUploaded={docs.reload} />
+      {!demo && <UploadForm onUploaded={docs.reload} />}
 
-      <section>
-        <h2>Document registry</h2>
+      <section id="register">
+        <div className="row-between registry-head">
+          <h2>Document registry</h2>
+          {!demo && (
+            <button className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
+              {starting ? "Starting…" : selected.size ? `Start run · ${selected.size} selected` : "Start run"}
+            </button>
+          )}
+        </div>
+        {runError && <ErrorNote message={runError} />}
         {docs.error && <ErrorNote message={docs.error} onRetry={docs.reload} />}
         {!docs.data && !docs.error && <Loading what="documents" />}
         {docs.data?.length === 0 && (
@@ -169,50 +237,61 @@ export default function Documents() {
           </EmptyState>
         )}
         {docs.data && docs.data.length > 0 && (
-          <div className="table-wrap">
+          <div className="table-wrap" role="region" aria-label="Document registry" tabIndex={0}>
             <table className="table">
               <thead>
                 <tr>
-                  <th aria-label="Select" />
-                  <th>File</th>
-                  <th>Type</th>
-                  <th>Status</th>
-                  <th>Pages</th>
-                  <th>Size</th>
+                  {!demo && <th aria-label="Select" />}
+                  <th>Document</th>
+                  <th>Reading status</th>
+                  <th>Pages / size</th>
+                  <th>Version / access</th>
                   <th>SHA-256</th>
-                  <th>Version / date</th>
                   <th>Added</th>
                 </tr>
               </thead>
               <tbody>
                 {docs.data.map((d) => (
-                  <tr key={d.id}>
+                  <tr key={d.id} className={selected.has(d.id) ? "checked-row" : undefined}>
+                    {!demo && (
+                      <td>
+                        <label className="select-doc">
+                          <input
+                            disabled={starting}
+                            type="checkbox"
+                            aria-label={`Select ${d.filename}`}
+                            checked={selected.has(d.id)}
+                            onChange={() => toggle(d.id)}
+                          />
+                        </label>
+                      </td>
+                    )}
                     <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${d.filename}`}
-                        checked={selected.has(d.id)}
-                        onChange={() => toggle(d.id)}
-                      />
-                    </td>
-                    <td>
-                      <Link to={`/documents/${d.id}`}>{d.filename}</Link> {d.is_synthetic && <SyntheticBadge />}
-                    </td>
-                    <td>
-                      <DocTypeLabel doc={d} />
+                      <div className="file-cell">
+                        <FileMark name={d.filename} />
+                        <div>
+                          <Link to={`/documents/${d.id}`}>{d.filename}</Link>{" "}
+                          {d.is_synthetic && <SyntheticBadge />}
+                          <div className="small muted">
+                            <DocTypeLabel doc={d} />
+                          </div>
+                        </div>
+                      </div>
                     </td>
                     <td>
                       <StatusBadge status={d.status} />
                       {d.status_detail && <div className="small muted">{d.status_detail}</div>}
                     </td>
-                    <td>{d.page_count ?? "-"}</td>
-                    <td>{formatBytes(d.size_bytes)}</td>
                     <td>
-                      <code title={d.sha256}>{shortHash(d.sha256)}</code>
+                      {d.page_count ?? "–"}
+                      <div className="small muted">{formatBytes(d.size_bytes)}</div>
                     </td>
                     <td>
                       {[d.version_label, d.document_date].filter(Boolean).join(" · ") || "-"}
                       <div className="small muted">{d.confidentiality}</div>
+                    </td>
+                    <td>
+                      <code title={d.sha256}>{shortHash(d.sha256)}</code>
                     </td>
                     <td>{formatDateTime(d.ingested_at)}</td>
                   </tr>

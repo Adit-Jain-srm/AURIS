@@ -1,0 +1,317 @@
+/* Workspace frame and navigation */
+.shell {
+  --desk-top: 80px;
+  --desk-bottom: 0px;
+  --inset: clamp(24px, 5.3vw, 96px);
+  --desk-width: min(calc(100% - 2 * var(--inset)), 1344px);
+  --desk-gap: clamp(18px, 2vw, 30px);
+  --surface-shadow: 0 1px 3px #2b15550c, 0 7px 28px -11px #36225916;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: linear-gradient(166deg, #f0eefb, #f5f4fc 230px, var(--bg) 540px);
+}
+.desk-width {
+  width: var(--desk-width);
+  margin-inline: auto;
+}
+#workspace {
+  padding-block: clamp(24px, 2.7vw, 42px) calc(66px + var(--desk-bottom));
+}
+html:has(.shell) {
+  scroll-padding-block: 82px 12px;
+}
+.desk-bar {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  box-shadow: 0 1px 8px #2e1b4708;
+  z-index: 7;
+}
+.desk-bar > div,
+.desk-brand,
+.desk-bar nav,
+.desk-bar nav a,
+.system-trigger {
+  display: flex;
+  align-items: center;
+}
+.desk-bar > div {
+  justify-content: space-between;
+  min-height: var(--desk-top);
+  gap: 20px;
+}
+.desk-brand {
+  gap: 18px;
+}
+.desk-brand .identity {
+  font-size: 28px;
+}
+.desk-brand .identity img {
+  width: 32px;
+  height: auto;
+}
+.principle {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.55;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+.principle strong {
+  color: var(--ink);
+  display: block;
+  font-size: 13px;
+  font-weight: 760;
+}
+.desk-bar nav {
+  gap: 4px;
+}
+.desk-bar nav a,
+.system-trigger {
+  color: #595572;
+  font: 680 14px/1.35 var(--sans);
+  text-decoration: none;
+  min-height: 44px;
+  padding: 10px clamp(10px, 1.2vw, 20px);
+  border-radius: 12px;
+  gap: 9px;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.desk-bar nav a:hover,
+.system-trigger:hover {
+  background: #f6f4fb;
+}
+.desk-bar nav a.active {
+  background: var(--info-bg);
+  color: var(--brand);
+  font-weight: 800;
+}
+.system-trigger {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0 6px;
+  font-size: 13px;
+  gap: 7px;
+}
+.system-trigger svg:first-child {
+  color: var(--good);
+}
+.system-trigger.offline,
+.system-trigger.offline svg:first-child {
+  color: var(--bad);
+}
+#desk-info {
+  border-radius: 18px;
+  padding: 24px;
+  width: min(300px, 92vw);
+  max-height: calc(100svh - 88px);
+  overflow: auto;
+  margin: 0;
+  inset: 70px max(4vw, (100% - 1344px) / 2) auto auto;
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 40px #31244d26;
+  color: var(--ink);
+  font-size: 14px;
+}
+#desk-info p {
+  margin: 4px 0 18px;
+  color: var(--muted);
+}
+#desk-info h2,
+#desk-info div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+#desk-info div {
+  justify-content: space-between;
+  margin-top: 12px;
+}
+#desk-info kbd {
+  font: 500 12px var(--mono);
+  color: var(--accent);
+}
+.shell .btn-primary {
+  background: linear-gradient(125deg, #7141cd, #5b2fb8 58%, #5125a7);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 2px #ffffff40,
+    0 3px 5px #3a186520,
+    0 7px 16px -8px #4c209970;
+}
+.shell .page-header h1 {
+  margin: 0;
+}
+.shell .tab {
+  white-space: nowrap;
+}
+@media (max-width: 1190px) {
+  .shell {
+    --inset: 3.2vw;
+  }
+  .desk-bar > div {
+    gap: 12px;
+  }
+  .desk-brand {
+    gap: 12px;
+  }
+  .principle {
+    max-width: 152px;
+    padding-left: 12px;
+  }
+  .desk-bar nav a {
+    padding: 9px;
+    gap: 6px;
+  }
+}
+@media (max-width: 1020px) {
+  .system-trigger span {
+    display: none;
+  }
+  .system-trigger {
+    min-width: 44px;
+    justify-content: center;
+  }
+}
+@media (max-width: 900px) {
+  .shell {
+    --desk-top: 0px;
+    --desk-bottom: calc(68px + env(safe-area-inset-bottom));
+    --inset: clamp(16px, 4vw, 34px);
+  }
+  html:has(.shell) {
+    scroll-padding-block: 8px calc(76px + env(safe-area-inset-bottom));
+  }
+  .desk-bar {
+    position: static;
+  }
+  .desk-bar > div {
+    min-height: 76px;
+  }
+  .desk-bar nav {
+    position: fixed;
+    z-index: 7;
+    inset: auto 0 0;
+    min-height: var(--desk-bottom);
+    padding: 6px 2vw calc(6px + env(safe-area-inset-bottom));
+    justify-content: center;
+    background: white;
+    box-shadow: 0 -2px 22px #29174912;
+  }
+  .desk-bar nav a {
+    flex: 1;
+    max-width: 162px;
+    gap: 5px;
+    padding: 7px 0;
+    font-size: clamp(11px, 3.1vw, 14px);
+    flex-direction: column;
+  }
+  .principle {
+    max-width: 218px;
+  }
+  .desk-brand .identity {
+    font-size: 25px;
+    gap: 6px;
+  }
+  .desk-brand .identity img {
+    width: 28px;
+  }
+}
+@media (max-width: 480px) {
+  .principle {
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+  .principle strong {
+    font-size: 12px;
+  }
+  .system-trigger {
+    padding: 0;
+    gap: 4px;
+  }
+  .desk-brand {
+    gap: 9px;
+  }
+  .principle {
+    padding-left: 9px;
+  }
+  .desk-bar > div {
+    gap: 4px;
+  }
+}
+@media (max-height: 500px) and (min-width: 901px) {
+  .shell {
+    --desk-top: 0px;
+  }
+  .desk-bar {
+    position: static;
+  }
+  .desk-bar > div {
+    min-height: 70px;
+  }
+  html:has(.shell) {
+    scroll-padding-top: 8px;
+  }
+}
+.file-mark {
+  --paper-tint: #ebe6fd;
+  --file-ink: #6541ab;
+  flex: none;
+  display: grid;
+  place-items: end center;
+  width: 37px;
+  height: 44px;
+  position: relative;
+  background: linear-gradient(145deg, white -20%, var(--paper-tint) 70%);
+  border-radius: 5px;
+  clip-path: polygon(0 0, 69% 0, 100% 24%, 100% 100%, 0 100%);
+  color: var(--file-ink);
+}
+.file-mark::before,
+.file-mark::after {
+  content: "";
+  position: absolute;
+}
+.file-mark::before {
+  inset: 0 0 auto auto;
+  width: 32%;
+  height: 25%;
+  background: currentColor;
+  opacity: 0.29;
+  border-bottom-left-radius: 4px;
+}
+.file-mark::after {
+  top: 25%;
+  left: 18%;
+  width: 33%;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.5;
+  box-shadow: 0 5px currentColor;
+}
+.file-mark > span {
+  font: 500 10px/1 var(--mono);
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.format-pdf {
+  --paper-tint: #fee9de;
+  --file-ink: #9d411a;
+}
+.format-xlsx,
+.format-csv {
+  --paper-tint: #dff5ee;
+  --file-ink: #17674c;
+}
+.format-docx {
+  --paper-tint: #e3edff;
+  --file-ink: #2f529f;
+}
+.format-pptx {
+  --paper-tint: #fff0d9;
+  --file-ink: #90540c;
+}

@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Comparison, FieldRow, ReviewQueue, RunRead, SignOffStatus } from "./api";
 import Review from "./pages/Review";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { ReviewDrafts, useDraftBook } from "./useReviewDraft";
 
 const run: RunRead = {
   id: "11111111-2222-3333-4444-555555555555",
@@ -108,12 +110,77 @@ afterEach(() => {
   localStorage.clear();
 });
 
+function Source() {
+  const go = useNavigate();
+  return <button onClick={() => go(-1)}>Back</button>;
+}
+
+function Workspace() {
+  return (
+    <MemoryRouter initialEntries={[`/runs/${run.id}`]}>
+      <ReviewDrafts value={useDraftBook()}>
+        <Routes>
+          <Route path="/runs/:runId" element={<Review run={run} specs={new Map()} onRunChanged={() => undefined} />} />
+          <Route path="/documents/:documentId" element={<Source />} />
+        </Routes>
+      </ReviewDrafts>
+    </MemoryRouter>
+  );
+}
+
 describe("Review", () => {
+  it("returns from the original page to the same private draft, then clears it on success", async () => {
+    route();
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await user.type(screen.getByLabelText("Reviewer name"), "Analyst");
+    await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
+    const panel = await screen.findByRole("region", { name: "Evidence comparison" });
+    await user.click(within(panel).getByLabelText("Correct"));
+    await user.type(within(panel).getByLabelText("Value"), "103");
+    await user.type(within(panel).getByLabelText(/Rationale/), "private note");
+    const link = within(panel).getByRole("link", { name: /Inspect source/ });
+    expect(link).toHaveAttribute("href", "/documents/d1?page=1&evidence=ev_1");
+    await user.click(link);
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const returned = await screen.findByRole("region", { name: "Evidence comparison" });
+    expect(within(returned).getByLabelText("Value")).toHaveValue("103");
+    expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("private note");
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain("private note");
+    const actor = screen.getByLabelText("Reviewer name");
+    await user.clear(actor);
+    await user.type(actor, "Second reviewer");
+    expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("");
+    await user.type(within(returned).getByLabelText(/Rationale/), "separate draft");
+    await user.clear(actor);
+    await user.type(actor, "Analyst");
+    await user.click(within(returned).getByRole("button", { name: "Record decision" }));
+    expect(await screen.findByText(/Recorded\./)).toBeInTheDocument();
+    expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("");
+    expect(posted[0]?.body).toMatchObject({ action: "correct", value: "103", rationale: "private note" });
+  });
+
+  it("does not apply an unfinished decision to a field replaced while reading the source", async () => {
+    const readings = { ...comparison };
+    route(readings);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
+    const panel = await screen.findByRole("region", { name: "Evidence comparison" });
+    await user.type(within(panel).getByLabelText(/Rationale/), "for the old value");
+    await user.click(within(panel).getByRole("link", { name: /Inspect source/ }));
+    readings.current = [{ ...current, id: "replacement" }];
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const returned = await screen.findByRole("region", { name: "Evidence comparison" });
+    expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("");
+    expect(posted).toHaveLength(0);
+  });
+
   it("confirms the queue's matching year even when another year is listed first", async () => {
     const years = [{ ...current, id: "f2", period: "FY2025" }, { ...current, period: "FY2026" }];
     route({ ...comparison, current: years, history: years });
     const user = userEvent.setup();
-    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    render(<Workspace />);
     await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
@@ -127,7 +194,7 @@ describe("Review", () => {
     route({ ...comparison, current: [], candidates: [], history: [], evidence: [] },
       { ...queue, items: [{ ...queue.items[0]!, current_field_id: null }] });
     const user = userEvent.setup();
-    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    render(<Workspace />);
     await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
@@ -143,7 +210,7 @@ describe("Review", () => {
 
   it("shows the paused workflow, the queue and every policy outcome, pending and failed included", async () => {
     route();
-    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    render(<Workspace />);
     expect(await screen.findByText(/paused for review/i)).toBeInTheDocument();
     expect(await screen.findByText(/survives a restart/)).toBeInTheDocument();
     const items = await screen.findByRole("list", { name: "Queue items" });
@@ -158,7 +225,7 @@ describe("Review", () => {
   it("refuses a decision without a rationale, then records one against the exception", async () => {
     route();
     const user = userEvent.setup();
-    render(<Review run={run} specs={new Map()} onRunChanged={() => undefined} />);
+    render(<Workspace />);
     await user.type(screen.getByLabelText("Reviewer name"), "maker@bank");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
@@ -179,6 +246,6 @@ describe("Review", () => {
       exception_id: "x1",
       rationale: "the ad is the later document",
     });
-    expect(await within(panel).findByText(/Recomputed: 2 metric/)).toBeInTheDocument();
+    expect(await screen.findByText(/Recomputed: 2 metric/)).toBeInTheDocument();
   });
 });

@@ -1,87 +1,111 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import Landing, { LOAD_MS } from "./pages/Landing";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, expect, test, vi } from "vitest";
+import Landing from "./pages/Landing";
 
-beforeEach(() => {
-  window.sessionStorage.clear();
-  vi.useFakeTimers();
-  // jsdom has no canvas: the ring simply draws nothing
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-});
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-function renderLanding() {
+function show() {
   return render(
     <MemoryRouter>
-      <Landing />
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route path="/dashboard" element={<h1>Workspace</h1>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
 
-test("the intro fills a sunburst, wipes across, then reveals the page", () => {
-  const { container } = renderLanding();
-  const root = container.querySelector(".mx");
-  expect(container.querySelectorAll(".mx-sun line")).toHaveLength(44);
-  expect(root).not.toHaveClass("mx-on");
-  act(() => {
-    vi.advanceTimersByTime(LOAD_MS);
-  });
-  expect(container.querySelector(".mx-intro")).toHaveClass("is-wiping");
-  act(() => {
-    vi.advanceTimersByTime(900);
-  });
-  expect(root).toHaveClass("mx-on");
-  act(() => {
-    vi.advanceTimersByTime(1000);
-  });
-  expect(container.querySelector(".mx-intro")).toBeNull();
-  expect(window.sessionStorage.getItem("auris-intro-seen")).toBe("1");
-});
-
-test("the intro plays once a session and can be skipped with a click", () => {
-  const first = renderLanding();
-  fireEvent.click(first.container.querySelector(".mx-intro")!);
-  expect(first.container.querySelector(".mx-intro")).toBeNull();
-  first.unmount();
-  const again = renderLanding();
-  expect(again.container.querySelector(".mx-intro")).toBeNull();
-  expect(again.container.querySelector(".mx")).toHaveClass("mx-on");
-});
-
-test("Meet Auris, the nav and the way into the workbench", () => {
-  renderLanding();
-  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Meet Auris");
+test("opens immediately with a readable brand, navigation and working sample links", () => {
+  const { container } = show();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("IPO appraisal");
+  expect(container.querySelector(".brand-au")).toHaveTextContent("AU");
+  expect(container.querySelector(".brand-ris")).toHaveTextContent("ris");
   const nav = screen.getByRole("navigation", { name: "Main" });
-  expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
-    "Abilities",
-    "How it works",
-    "Audit trail",
-  ]);
-  for (const link of screen.getAllByRole("link", { name: /Open the workbench/ })) {
+  for (const link of nav.querySelectorAll("a")) expect(container.querySelector(link.hash)).toBeTruthy();
+  for (const link of screen.getAllByRole("link", { name: /Open workbench/ }))
     expect(link).toHaveAttribute("href", "/dashboard");
-  }
-  expect(screen.getByRole("link", { name: /Way to Workbench/ })).toHaveAttribute("href", "/dashboard");
-  expect(screen.getByText("every number traceable.")).toBeInTheDocument();
-  for (const step of ["AI reads", "Code calculates", "People approve"]) {
-    expect(screen.getByRole("heading", { name: step })).toBeInTheDocument();
-  }
+  expect([...container.querySelectorAll("a[download]")].map((a) => a.getAttribute("href"))).toEqual([
+    "/examples/ipo-working.xlsx",
+    "/examples/ic-note.docx",
+    "/examples/exceptions-compliance.xlsx",
+    "/examples/audit.zip",
+  ]);
 });
 
-test("AURIS is always AU in orange and RIS in black", () => {
-  const { container } = renderLanding();
-  const marks = [...container.querySelectorAll(".brand-word")];
-  expect(marks.length).toBeGreaterThanOrEqual(4); // logo, headline, paragraph, footer
-  for (const mark of marks) {
-    expect(mark.querySelector(".brand-au")?.textContent?.toUpperCase()).toBe("AU");
-    expect(mark.querySelector(".brand-ris")?.textContent?.toUpperCase()).toBe("RIS");
-  }
-  // no bare "AURIS" left in visible text outside the brand mark
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    expect(node.textContent ?? "").not.toMatch(/auris/i);
-  }
+test("keeps the decorative background out of the reading controls", () => {
+  const { container } = show();
+  expect(container.querySelector(".engraving")).toHaveAttribute("aria-hidden", "true");
+  expect(screen.queryByRole("button", { name: /background motion/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Next reading" }));
+  expect(screen.getByRole("slider")).toHaveAttribute("aria-valuetext", "Minimum bid 140 shares");
+});
+
+test("the lens, keyboard and citation track the same readings with bounded arrow navigation", () => {
+  show();
+  const lens = screen.getByRole("slider");
+  expect(lens).toHaveAttribute("aria-valuetext", "Price band ₹100 – ₹105");
+  fireEvent.click(screen.getByRole("button", { name: "Next reading" }));
+  expect(lens).toHaveAttribute("aria-valuetext", "Minimum bid 140 shares");
+  fireEvent.keyDown(lens, { key: "End" });
+  fireEvent.keyDown(lens, { key: "ArrowDown" });
+  expect(lens).toHaveAttribute("aria-valuenow", "3");
+  // jsdom has the element but lacks the browser's dialog methods.
+  const modal = screen.getByRole("dialog", { hidden: true }) as HTMLDialogElement;
+  modal.showModal = () => {
+    modal.open = true;
+  };
+  modal.close = () => {
+    modal.open = false;
+  };
+  fireEvent.click(screen.getByRole("button", { name: "View source · p. 1" }));
+  const source = screen.getByRole("dialog");
+  expect(source).toHaveTextContent("21.00 TIMES");
+  expect(screen.getByRole("link", { name: /Open original PDF/ })).toHaveAttribute(
+    "href",
+    "/examples/price-band.pdf",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close source" }));
+  expect(source).not.toHaveAttribute("open");
+});
+
+test("switching price scenarios reconciles both market caps", () => {
+  show();
+  expect(screen.getByText("₹52.50 crore")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /₹100 floor/ }));
+  expect(screen.getByText("₹50.00 crore")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /₹105 cap/ })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("commits on click, then enters the workspace after the page turn", () => {
+  vi.useFakeTimers();
+  show();
+  fireEvent.click(screen.getAllByRole("link", { name: /Open workbench/ })[0]!);
+  expect(screen.getByText("Opening…")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(500));
+  expect(screen.getByText("Workspace")).toBeInTheDocument();
+});
+
+test("the compact menu closes on Escape and returns focus to its toggle", () => {
+  show();
+  const toggle = screen.getByRole("button", { name: "Open menu" });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  fireEvent.keyDown(screen.getByRole("link", { name: "How it works" }), { key: "Escape" });
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+test("reduced motion navigates immediately", () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({
+    matches: q.includes("reduce"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  show();
+  fireEvent.click(screen.getAllByRole("link", { name: /Open workbench/ })[0]!);
+  expect(screen.getByText("Workspace")).toBeInTheDocument();
 });

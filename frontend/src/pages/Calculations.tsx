@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { factsApi, type MetricRead } from "../api";
+import { demo, factsApi, type MetricRead } from "../api";
 import { Badge, ErrorNote, Loading } from "../components";
 import { useLoad } from "../hooks";
 
@@ -65,9 +65,11 @@ export default function Calculations({ runId }: { runId: string }) {
   return (
     <>
       <div className="toolbar">
-        <button className="btn btn-primary" disabled={pending} onClick={calculate}>
-          {pending ? "Calculating…" : rows.length ? "Recalculate metrics" : "Calculate metrics"}
-        </button>
+        {!demo && (
+          <button className="btn btn-primary" disabled={pending} onClick={calculate}>
+            {pending ? "Calculating…" : rows.length ? "Recalculate metrics" : "Calculate metrics"}
+          </button>
+        )}
         <span className="muted" role="status">
           {rows.length
             ? `${rows.length - blocked} computed · ${blocked} blocked · Saved for draft reports`
@@ -76,7 +78,7 @@ export default function Calculations({ runId }: { runId: string }) {
       </div>
       {error && <ErrorNote message={error} />}
       {rows.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-label="Metric results" tabIndex={0}>
           <table className="table facts" aria-label="Financial calculations">
             <thead>
               <tr><th>Metric and formula</th><th>Value</th><th>Status</th><th>Checks and warnings</th></tr>

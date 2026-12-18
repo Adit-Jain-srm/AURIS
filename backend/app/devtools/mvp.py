@@ -368,6 +368,9 @@ def main() -> None:
     parser.add_argument(
         "--recalculate", action="store_true", help="Verify using LibreOffice Docker"
     )
+    parser.add_argument(
+        "--web-demo", action="store_true", help="Refresh the public read-only synthetic workbench"
+    )
     args = parser.parse_args()
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpx2").setLevel(logging.WARNING)
@@ -389,6 +392,10 @@ def main() -> None:
         with TestClient(create_app(settings)) as client:
             Base.metadata.create_all(client.app.state.services.engine)  # type: ignore[attr-defined]
             path = _run(client, Path("var/demo"), recalculate=args.recalculate)
+            if args.web_demo:
+                from app.devtools.web_demo import snapshot
+
+                snapshot(client, path, PACKET.parents[2] / "frontend")
     print(f"SYNTHETIC DRAFT · {path.resolve() / 'index.html'}")
     print(path.resolve().parent / f"AURIS-UC2-SYNTHETIC-{path.name}.zip")
 

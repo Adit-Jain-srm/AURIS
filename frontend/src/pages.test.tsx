@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { DocumentDetail, DocumentRead, PageDetail, Stats } from "./api";
 import Dashboard from "./pages/Dashboard";
@@ -70,7 +71,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("Dashboard", () => {
   it("shows counts from the server and warns about scanned pages that were not read", async () => {
-    route({ "/api/stats": stats, "/api/documents": [doc] });
+    route({ "/api/stats": stats, "/api/documents": [doc], "/api/runs": [] });
     render(
       <MemoryRouter>
         <Dashboard />
@@ -82,8 +83,78 @@ describe("Dashboard", () => {
     expect(await screen.findByRole("link", { name: "synthetic_rhp.pdf" })).toBeInTheDocument();
   });
 
+  it("takes the analyst to a paused review ahead of newer completed work", async () => {
+    route({
+      "/api/stats": { ...stats, runs: 2 },
+      "/api/documents": [doc],
+      "/api/runs": [
+        { id: "done", status: "completed", document_ids: ["d1"], created_at: doc.ingested_at },
+        { id: "waiting", status: "interrupted", document_ids: ["d1"], created_at: doc.ingested_at },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Review exceptions" })).toHaveAttribute(
+      "href",
+      "/runs/waiting",
+    );
+    expect(screen.getByRole("link", { name: /Open run done/ })).toHaveAttribute("href", "/runs/done");
+    expect(screen.getByRole("link", { name: "View all documents" })).toHaveAttribute(
+      "href",
+      "/documents#register",
+    );
+  });
+
+  it("offers a starting point without implying that an empty workspace has a review", async () => {
+    route({
+      "/api/stats": {
+        ...stats,
+        documents: 0,
+        synthetic_documents: 0,
+        evidence: 0,
+        pages: 0,
+        scanned_pages: 0,
+        pages_needing_ocr_review: 0,
+      },
+      "/api/documents": [],
+      "/api/runs": [],
+    });
+    render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("link", { name: "Add documents" })).toHaveAttribute("href", "/documents");
+    expect(screen.getByText("No files to check")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Review exceptions" })).not.toBeInTheDocument();
+  });
+
+  it("includes unsupported documents in the file warning", async () => {
+    route({
+      "/api/stats": { ...stats, documents_by_status: { unsupported: 1 }, pages_needing_ocr_review: 0 },
+      "/api/documents": [{ ...doc, status: "unsupported" }],
+      "/api/runs": [],
+    });
+    render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/1 unsupported file/)).toBeInTheDocument();
+    expect(screen.getByText("1 file issue")).toBeInTheDocument();
+    expect(screen.queryByText("No file issues detected")).not.toBeInTheDocument();
+  });
+
   it("shows an error with a retry when the server is down", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
     render(
       <MemoryRouter>
         <Dashboard />
@@ -95,6 +166,31 @@ describe("Dashboard", () => {
 });
 
 describe("Documents", () => {
+  it("confirms an upload in place and resets only the file input", async () => {
+    const user = userEvent.setup();
+    route({ "/api/documents": [] });
+    render(
+      <MemoryRouter>
+        <Documents />
+      </MemoryRouter>,
+    );
+    const file = screen.getByLabelText(/File \(PDF recommended\)/);
+    const submit = screen.getByRole("button", { name: "Upload and read" });
+    const pdf = new File(["sample"], "notice.pdf", { type: "application/pdf" });
+    await user.type(screen.getByLabelText("Version"), "June");
+    await user.upload(file, pdf);
+    expect(submit).toBeEnabled();
+    // jsdom's native required-file check ignores user-event's simulated FileList.
+    fireEvent.submit(submit.closest("form")!);
+    expect(await screen.findByRole("button", { name: "Uploaded" })).toBe(submit);
+    expect(submit).toBeDisabled();
+    expect(file).toHaveValue("");
+    expect(screen.getByLabelText("Version")).toHaveValue("June");
+    await user.upload(file, pdf);
+    expect(screen.getByRole("button", { name: "Upload and read" })).toBe(submit);
+    expect(submit).toBeEnabled();
+  });
+
   it("lists documents with a synthetic label and a shortened hash", async () => {
     route({ "/api/documents": [doc] });
     render(
@@ -131,6 +227,41 @@ describe("Documents", () => {
 });
 
 describe("DocumentView", () => {
+  it("previews the matching source on focus and only selects it on activation", async () => {
+    const user = userEvent.setup();
+    const region = {
+      id: "ev1",
+      text: "Price band",
+      bbox: [12, 22, 100, 36],
+      page_number: 2,
+      document_id: "d1",
+      method: "native_text",
+      document_sha256: doc.sha256,
+      confidence: 1,
+      created_at: doc.ingested_at,
+    };
+    route({
+      "/api/documents/d1": detail,
+      "/api/documents/d1/pages/2": { ...scannedPage, evidence: [region] },
+    });
+    const { container } = render(
+      <MemoryRouter initialEntries={["/documents/d1?page=2"]}>
+        <Routes>
+          <Route path="/documents/:documentId" element={<DocumentView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const source = await screen.findByRole("button", { name: "Price band" });
+    fireEvent.focus(source);
+    expect(container.querySelector(".box-preview")).toHaveAttribute("title", "Price band");
+    expect(source).toHaveAttribute("aria-pressed", "false");
+    fireEvent.blur(source);
+    expect(container.querySelector(".box-preview")).toBeNull();
+    await user.click(source);
+    expect(source).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Selected evidence")).toBeInTheDocument();
+  });
+
   it("says an unread scanned page is unknown rather than showing guessed values", async () => {
     route({ "/api/documents/d1": detail, "/api/documents/d1/pages/2": scannedPage });
     render(

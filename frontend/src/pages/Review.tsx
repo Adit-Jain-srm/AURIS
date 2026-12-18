@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useReviewDraft } from "../useReviewDraft";
 import {
   api,
+  demo,
   reviewApi,
   type Comparison,
   type DecisionResult,
-  type EvidenceRead,
   type FieldRow,
   type FieldSpecInfo,
   type GateCategory,
@@ -37,7 +39,13 @@ function severityTone(severity: string): "bad" | "warn" | "neutral" {
 
 /** Who is acting. There is no login yet, so the name is self-declared and kept in this browser. */
 function useActor(): [string, (value: string) => void] {
-  const [actor, setActor] = useState(() => (typeof localStorage !== "undefined" ? localStorage.getItem(ACTOR_KEY) ?? "" : ""));
+  const [actor, setActor] = useState(() => {
+    try {
+      return localStorage.getItem(ACTOR_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
   const update = (value: string) => {
     setActor(value);
     try {
@@ -84,39 +92,45 @@ function Outcome({ result }: { result: DecisionResult }) {
 
 // ------------------------------------------------------------------ comparison and decision
 
+function focusComparison(panel: HTMLElement | null) {
+  panel?.focus({ preventScroll: true });
+  panel?.scrollIntoView?.({ block: "start", behavior: "instant" });
+}
+
 function ComparisonPanel({
-  runId,
+  run,
   item,
   actor,
   specs,
   onDecided,
+  onReturn,
+  panel,
 }: {
-  runId: string;
+  run: RunRead;
   item: QueueItem;
   actor: string;
   specs: Map<string, FieldSpecInfo>;
-  onDecided: () => void;
+  onDecided: (result: DecisionResult) => void;
+  onReturn: () => void;
+  panel: React.RefObject<HTMLElement | null>;
 }) {
   const e = item.exception;
+  const runId = run.id;
+  const slides = new Set(run.manifest?.documents.filter(d => /\.pptx$/i.test(d.filename)).map(d => d.document_id));
   const comparison = useLoad(() => reviewApi.compare(runId, e.id), [runId, e.id]);
   const ruleId = (e.details?.rule_id as string | undefined) ?? null;
-  const [action, setAction] = useState<"correct" | "confirm" | "waive" | "comment" | "determine">(
-    ruleId ? "determine" : item.current_field_id ? "confirm" : "correct",
-  );
-  const [value, setValue] = useState("");
-  const [unit, setUnit] = useState("");
-  const [period, setPeriod] = useState(typeof e.details?.period === "string" ? e.details.period : "");
-  const [targetId, setTargetId] = useState(item.current_field_id ?? "");
-  const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<EvidenceRead[] | null>(null);
+  const { draft, update } = useReviewDraft(item, actor, comparison.data);
+  const { action, value, unit, period, targetId, query, matches, evidenceId, candidateId, outcome, rationale, busy } = draft;
   const [searching, setSearching] = useState(false);
-  const [evidenceId, setEvidenceId] = useState("");
-  const [candidateId, setCandidateId] = useState("");
-  const [outcome, setOutcome] = useState<PolicyOutcome>("conditional");
-  const [rationale, setRationale] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<DecisionResult | null>(null);
+  const active = useRef(false);
+  const ready = !!comparison.data;
+  useEffect(() => {
+    active.current = true;
+    // Arrow-key navigation should keep focus on the selected tab.
+    if (ready && !document.activeElement?.matches('[role="tab"]')) focusComparison(panel.current);
+    return () => { active.current = false; };
+  }, [ready, panel]);
 
   if (comparison.error) return <ErrorNote message={comparison.error} onRetry={comparison.reload} />;
   if (!comparison.data) return <Loading what="evidence comparison" />;
@@ -126,14 +140,14 @@ function ComparisonPanel({
     (row.period === current.period && row.entity === current.entity && row.accounting_basis === current.accounting_basis)));
   const regions = [...new Map([...c.evidence, ...(matches ?? [])].map(region => [region.id, region])).values()];
   const spec = e.field_key ? specs.get(e.field_key) : undefined;
-  const closed = e.status !== "open";
+  const closed = e.status !== "open" || c.exception.status !== "open";
 
   async function search() {
     setSearching(true);
     setError(null);
     try {
-      setMatches(await reviewApi.searchEvidence(runId, query.trim()));
-      setEvidenceId("");
+      const results = await reviewApi.searchEvidence(runId, query.trim());
+      if (active.current) update({ matches: results, evidenceId: "" });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -144,10 +158,13 @@ function ComparisonPanel({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
-    setResult(null);
+    if (busy || searching) return;
     if (!actor.trim()) return setError("Enter your name as the reviewer first.");
     if (rationale.trim().length < 3) return setError("A rationale is required for every decision.");
-    setBusy(true);
+    if ((action === "correct" || action === "confirm") && c.current.length > 1 && !current) {
+      return setError("Choose the fact you are reviewing.");
+    }
+    update({ busy: true });
     try {
       let outcomeResult: DecisionResult;
       if (action === "determine" && ruleId) {
@@ -157,7 +174,6 @@ function ComparisonPanel({
       } else if (action === "comment") {
         outcomeResult = await reviewApi.comment(runId, e.id, { actor, rationale });
       } else {
-        if (c.current.length > 1 && !current) return setError("Choose the fact you are reviewing.");
         outcomeResult = await reviewApi.decideFact(runId, {
           actor,
           rationale,
@@ -173,14 +189,12 @@ function ComparisonPanel({
           exception_id: e.id,
         });
       }
-      setResult(outcomeResult);
-      setRationale("");
+      update(null);
       comparison.reload();
-      onDecided();
+      onDecided(outcomeResult);
     } catch (err) {
+      update({ busy: false });
       setError(errorText(err));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -201,7 +215,8 @@ function ComparisonPanel({
   );
 
   return (
-    <section className="card review-compare" aria-label="Evidence comparison">
+    <section className="card review-compare" aria-label="Evidence comparison" tabIndex={-1} ref={panel}>
+      <button type="button" className="link return-queue" onClick={onReturn}>← Back to queue</button>
       <div className="row-between">
         <h3>{e.title}</h3>
         <Badge tone={severityTone(e.severity)}>{SEVERITY_LABELS[e.severity]}</Badge>
@@ -232,7 +247,7 @@ function ComparisonPanel({
       )}
 
       {(c.history.length > 0 || c.candidates.length > 0) && (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-label="Compare readings" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>
@@ -257,10 +272,17 @@ function ComparisonPanel({
         <div className="evidence-strip" aria-label="Source regions">
           {regions.map((ev) => (
             <figure key={ev.id} className={evidenceId === ev.id ? "selected" : ""}>
-              <img src={api.evidenceCropUrl(ev.id)} alt={`Source region on page ${ev.page_number}`} loading="lazy" />
+              {!slides.has(ev.document_id) && (
+                <img src={api.evidenceCropUrl(ev.id)} alt={`Source region on page ${ev.page_number}`} loading="lazy" />
+              )}
               <figcaption className="small">
                 p.{ev.page_number} · <code>{ev.id.slice(0, 11)}</code>
                 <span className="muted"> {ev.text.slice(0, 80)}</span>
+                <Link className="inspect-source"
+                  to={`/documents/${ev.document_id}?page=${ev.page_number}&evidence=${encodeURIComponent(ev.id)}`}
+                  aria-label={`Inspect source on page ${ev.page_number} · ${ev.id.slice(0, 11)}`}>
+                  Inspect original page →
+                </Link>
               </figcaption>
             </figure>
           ))}
@@ -280,48 +302,50 @@ function ComparisonPanel({
         </details>
       )}
 
-      {closed ? (
-        <p className="muted">This item is {e.status}. Its history is kept above.</p>
+      {demo ? (
+        <p className="muted">Decisions are disabled in this read-only example.</p>
+      ) : closed ? (
+        <p className="muted">This item is {e.status === "open" ? c.exception.status : e.status}. Its history is kept above.</p>
       ) : (
         <form className="review-form" onSubmit={submit}>
-          <fieldset>
+          <fieldset disabled={busy || searching}>
             <legend>Decision</legend>
             <div className="toolbar">
               {ruleId ? (
                 <>
                   <label className="check">
-                    <input type="radio" checked={action === "determine"} onChange={() => setAction("determine")} /> Record outcome
+                    <input type="radio" name="decision" checked={action === "determine"} onChange={() => update({ action: "determine" })} /> Record outcome
                   </label>
                   <label className="check">
-                    <input type="radio" checked={action === "waive"} onChange={() => setAction("waive")} /> Defer (stays pending)
+                    <input type="radio" name="decision" checked={action === "waive"} onChange={() => update({ action: "waive" })} /> Defer (stays pending)
                   </label>
                 </>
               ) : (
                 <>
                   {c.current.length > 0 && (
                     <label className="check">
-                      <input type="radio" checked={action === "confirm"} onChange={() => setAction("confirm")} /> Confirm current
+                      <input type="radio" name="decision" checked={action === "confirm"} onChange={() => update({ action: "confirm" })} /> Confirm current
                     </label>
                   )}
                   <label className="check">
-                    <input type="radio" checked={action === "correct"} onChange={() => setAction("correct")} /> Correct
+                    <input type="radio" name="decision" checked={action === "correct"} onChange={() => update({ action: "correct" })} /> Correct
                   </label>
                   {e.severity !== "blocking" && (
                     <label className="check">
-                      <input type="radio" checked={action === "waive"} onChange={() => setAction("waive")} /> Waive
+                      <input type="radio" name="decision" checked={action === "waive"} onChange={() => update({ action: "waive" })} /> Waive
                     </label>
                   )}
                 </>
               )}
               <label className="check">
-                <input type="radio" checked={action === "comment"} onChange={() => setAction("comment")} /> Comment only
+                <input type="radio" name="decision" checked={action === "comment"} onChange={() => update({ action: "comment" })} /> Comment only
               </label>
             </div>
 
             {action === "determine" && (
               <label>
                 Outcome
-                <select value={outcome} onChange={(ev) => setOutcome(ev.target.value as PolicyOutcome)}>
+                <select value={outcome} onChange={(ev) => update({ outcome: ev.target.value as PolicyOutcome })}>
                   <option value="pass">Pass</option>
                   <option value="conditional">Conditional</option>
                   <option value="fail">Fail</option>
@@ -333,10 +357,7 @@ function ComparisonPanel({
               <label>
                 Fact to review
                 <select value={current?.id ?? ""} onChange={(ev) => {
-                  setTargetId(ev.target.value);
-                  setCandidateId("");
-                  setEvidenceId("");
-                  setValue("");
+                  update({ targetId: ev.target.value, candidateId: "", evidenceId: "", value: "", unit: "", rationale: "" });
                 }}>
                   <option value="">Choose a period and entity</option>
                   {c.current.map(row => (
@@ -352,7 +373,7 @@ function ComparisonPanel({
                 {candidates.length > 0 && (
                   <label>
                     Adopt a reading
-                    <select value={candidateId} onChange={(ev) => { setCandidateId(ev.target.value); setEvidenceId(""); }}>
+                    <select value={candidateId} onChange={(ev) => update({ candidateId: ev.target.value, evidenceId: "" })}>
                       <option value="">— type a value instead —</option>
                       {candidates.map((row) => (
                         <option key={row.id} value={row.id}>
@@ -366,18 +387,18 @@ function ComparisonPanel({
                   <>
                     <label>
                       Value
-                      <input value={value} onChange={(ev) => setValue(ev.target.value)} placeholder={spec?.unit ?? ""} />
+                      <input value={value} onChange={(ev) => update({ value: ev.target.value })} placeholder={spec?.unit ?? ""} />
                     </label>
                     <label>
                       Unit
-                      <input value={unit} onChange={(ev) => setUnit(ev.target.value)} placeholder={spec?.unit ?? "catalogue unit"} />
+                      <input value={unit} onChange={(ev) => update({ unit: ev.target.value })} placeholder={spec?.unit ?? "catalogue unit"} />
                     </label>
                   </>
                 )}
                 {spec && spec.periodic !== "none" && !current && !candidateId && (
                   <label>
                     Period
-                    <input value={period} onChange={(ev) => setPeriod(ev.target.value)} placeholder="FY2026" />
+                    <input value={period} onChange={(ev) => update({ period: ev.target.value })} placeholder="FY2026" />
                   </label>
                 )}
               </div>
@@ -388,7 +409,7 @@ function ComparisonPanel({
               <div className="toolbar">
                 <label>
                   Find a source in this run
-                  <input type="search" maxLength={160} value={query} onChange={ev => setQuery(ev.target.value)}
+                  <input type="search" maxLength={160} value={query} onChange={ev => update({ query: ev.target.value })}
                     onKeyDown={ev => {
                       if (ev.key === "Enter") {
                         ev.preventDefault();
@@ -403,7 +424,7 @@ function ComparisonPanel({
               </div>
               <label>
                 Cite source region
-                <select value={evidenceId} onChange={(ev) => setEvidenceId(ev.target.value)}>
+                <select value={evidenceId} onChange={(ev) => update({ evidenceId: ev.target.value })}>
                   <option value="">{current?.evidence_id ? "keep the current citation" : "— choose evidence —"}</option>
                   {regions.map((ev) => (
                     <option key={ev.id} value={ev.id}>
@@ -415,7 +436,7 @@ function ComparisonPanel({
               </>
             )}
 
-            <Rationale value={rationale} onChange={setRationale} />
+            <Rationale value={rationale} onChange={text => update({ rationale: text })} />
             <button className="btn btn-primary" type="submit" disabled={busy}>
               {busy ? "Recording…" : "Record decision"}
             </button>
@@ -423,7 +444,6 @@ function ComparisonPanel({
         </form>
       )}
       {error && <ErrorNote message={error} />}
-      {result && <Outcome result={result} />}
     </section>
   );
 }
@@ -431,21 +451,42 @@ function ComparisonPanel({
 // ------------------------------------------------------------------ queue
 
 function Queue({
-  runId,
+  run,
   actor,
   specs,
   onChanged,
 }: {
-  runId: string;
+  run: RunRead;
   actor: string;
   specs: Map<string, FieldSpecInfo>;
   onChanged: () => void;
 }) {
-  const queue = useLoad(() => reviewApi.queue(runId), [runId]);
-  const [status, setStatus] = useState("open");
-  const [severity, setSeverity] = useState("all");
-  const [gate, setGate] = useState("all");
-  const [selected, setSelected] = useState<string | null>(null);
+  const queue = useLoad(() => reviewApi.queue(run.id), [run.id]);
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status") ?? "open";
+  const severity = params.get("severity") ?? "all";
+  const gate = params.get("gate") ?? "all";
+  const selected = params.get("exception");
+  const [result, setResult] = useState<DecisionResult | null>(null);
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result) confirmation.current?.focus();
+  }, [result]);
+
+  function select(key: string, value: string) {
+    if (key === "exception" && value === selected) {
+      focusComparison(panel.current);
+      return;
+    }
+    const next = new URLSearchParams(params);
+    next.set("tab", "review");
+    if (key !== "exception") next.delete("exception");
+    next.set(key, value);
+    setResult(null);
+    setParams(next, { preventScrollReset: true });
+  }
 
   const items = useMemo(
     () =>
@@ -467,7 +508,7 @@ function Queue({
       <div className="toolbar">
         <label>
           Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select value={status} onChange={(e) => select("status", e.target.value)}>
             <option value="open">Open ({queue.data.counts.status.open ?? 0})</option>
             <option value="resolved">Resolved ({queue.data.counts.status.resolved ?? 0})</option>
             <option value="waived">Waived ({queue.data.counts.status.waived ?? 0})</option>
@@ -476,7 +517,7 @@ function Queue({
         </label>
         <label>
           Severity
-          <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+          <select value={severity} onChange={(e) => select("severity", e.target.value)}>
             <option value="all">All</option>
             {Object.entries(SEVERITY_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -487,7 +528,7 @@ function Queue({
         </label>
         <label>
           Interrupts the run
-          <select value={gate} onChange={(e) => setGate(e.target.value)}>
+          <select value={gate} onChange={(e) => select("gate", e.target.value)}>
             <option value="all">All</option>
             {Object.entries(GATE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
@@ -499,6 +540,9 @@ function Queue({
         </label>
         <span className="muted small">{items.length} item(s)</span>
       </div>
+      {result && (
+        <div ref={confirmation} tabIndex={-1} className="decision-result"><Outcome result={result} /></div>
+      )}
       {items.length === 0 ? (
         <EmptyState title="Nothing here">No exceptions match these filters.</EmptyState>
       ) : (
@@ -508,7 +552,8 @@ function Queue({
               <li key={i.exception.id}>
                 <button
                   className={`queue-item ${selected === i.exception.id ? "active" : ""}`}
-                  onClick={() => setSelected(i.exception.id)}
+                  ref={selected === i.exception.id ? selectedButton : null}
+                  onClick={() => select("exception", i.exception.id)}
                   aria-pressed={selected === i.exception.id}
                 >
                   <span className="row-between">
@@ -528,17 +573,22 @@ function Queue({
             {chosen ? (
               <ComparisonPanel
                 key={chosen.exception.id}
-                runId={runId}
+                panel={panel}
+                run={run}
                 item={chosen}
                 actor={actor}
                 specs={specs}
-                onDecided={() => {
+                onReturn={() => selectedButton.current?.focus()}
+                onDecided={(decision) => {
+                  setResult(decision);
                   queue.reload();
                   onChanged();
                 }}
               />
             ) : (
-              <EmptyState title="Choose an item">Pick an exception to compare its sources and record a decision.</EmptyState>
+              <EmptyState title="Choose an item">
+                {demo ? "Pick an exception to inspect its sources." : "Pick an exception to compare its sources and record a decision."}
+              </EmptyState>
             )}
           </div>
         </div>
@@ -602,30 +652,32 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
         </dd>
       </dl>
 
-      <table className="table" aria-label="Policy outcomes">
-        <thead>
-          <tr>
-            <th>Rule</th>
-            <th>Criterion</th>
-            <th>Outcome</th>
-            <th>Decided by</th>
-          </tr>
-        </thead>
-        <tbody>
-          {s.policies.map((p) => (
-            <tr key={p.rule_id}>
-              <td>{p.rule_id}</td>
-              <td>{p.criterion}</td>
-              <td>
-                <Badge tone={p.failed ? "bad" : p.pending ? "warn" : "good"}>
-                  {p.pending ? "Pending" : p.outcome.replace("_", " ")}
-                </Badge>
-              </td>
-              <td>{p.actor ?? (p.source === "engine" ? "engine (manual review)" : "-")}</td>
+      <div className="table-wrap" role="region" aria-label="Policy results" tabIndex={0}>
+        <table className="table" aria-label="Policy outcomes">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Criterion</th>
+              <th>Outcome</th>
+              <th>Decided by</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {s.policies.map((p) => (
+              <tr key={p.rule_id}>
+                <td>{p.rule_id}</td>
+                <td>{p.criterion}</td>
+                <td>
+                  <Badge tone={p.failed ? "bad" : p.pending ? "warn" : "good"}>
+                    {p.pending ? "Pending" : p.outcome.replace("_", " ")}
+                  </Badge>
+                </td>
+                <td>{p.actor ?? (p.source === "engine" ? "engine (manual review)" : "-")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       {!s.authorized_approvers_configured && (
         <div className="note note-warn">No authorised approvers are configured (AURIS_AUTHORIZED_APPROVERS), so nothing can be approved.</div>
@@ -642,21 +694,25 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
           </div>
         </div>
       )}
-      <Rationale value={rationale} onChange={setRationale} label="Sign-off rationale (required)" />
-      <div className="toolbar">
-        <button className="btn" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
-          Submit as maker
-        </button>
-        <button className="btn btn-primary" disabled={busy || !s.maker || s.approval_valid} onClick={() => act("approve")}>
-          Approve as checker
-        </button>
-        <button className="btn" disabled={busy || !s.maker} onClick={() => act("reject")}>
-          Reject
-        </button>
-        <button className="btn btn-primary" disabled={busy || !s.can_release} onClick={() => act("release")}>
-          Release
-        </button>
-      </div>
+      {!demo && (
+        <>
+          <Rationale value={rationale} onChange={setRationale} label="Sign-off rationale (required)" />
+          <div className="toolbar">
+            <button className="btn" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
+              Submit as maker
+            </button>
+            <button className="btn btn-primary" disabled={busy || !s.maker || s.approval_valid} onClick={() => act("approve")}>
+              Approve as checker
+            </button>
+            <button className="btn" disabled={busy || !s.maker} onClick={() => act("reject")}>
+              Reject
+            </button>
+            <button className="btn btn-primary" disabled={busy || !s.can_release} onClick={() => act("release")}>
+              Release
+            </button>
+          </div>
+        </>
+      )}
       {error && <ErrorNote message={error} />}
       {s.history.length > 0 && (
         <details>
@@ -764,32 +820,60 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
 
   return (
     <>
-      <div className="toolbar">
-        <label>
-          Reviewer
-          <input value={actor} onChange={(e) => setActor(e.target.value)} placeholder="your name or e-mail" aria-label="Reviewer name" />
-        </label>
-        <span className="small muted">Self-declared: there is no login yet. Every decision records this name.</span>
-      </div>
+      {!demo && <div className="review-controls">
+        <div className="reviewer">
+          <label>
+            Reviewer
+            <input
+              value={actor}
+              onChange={(e) => setActor(e.target.value)}
+              placeholder="your name or e-mail"
+              aria-label="Reviewer name"
+            />
+          </label>
+          <span className="small muted">Each decision records this self-declared name.</span>
+        </div>
 
-      {run.status === "interrupted" && (
-        <div className="note note-warn" role="status">
-          <div>
-            <strong>The workflow is paused for review.</strong> Resolve the items that interrupt it, then resume: corrected
-            facts are re-verified and everything that depends on them is recomputed. The run continues from its checkpoint
-            {checkpoint.data ? ` (thread ${checkpoint.data.thread_id}, ${checkpoint.data.checkpoints} checkpoints${checkpoint.data.durable ? ", survives a restart" : ""})` : ""}.
-            <div className="toolbar">
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="note for the audit trail" aria-label="Resume note" />
+        {run.status === "interrupted" && (
+          <div className="review-resume">
+            <div role="status">
+              <strong>The workflow is paused for review.</strong> Resolve blockers before resuming to verify
+              corrections and recalculate figures.
+              {checkpoint.data && (
+                <details className="checkpoint-details">
+                  <summary>
+                    {checkpoint.data.checkpoints} checkpoints
+                    {checkpoint.data.durable ? " · survives a restart" : ""}
+                  </summary>
+                  Workflow thread <code>{checkpoint.data.thread_id}</code>
+                </details>
+              )}
+            </div>
+            <div className="resume-actions">
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="note for the audit trail"
+                aria-label="Resume note"
+              />
               <button className="btn btn-primary" onClick={resume} disabled={busy}>
                 {busy ? "Resuming…" : "Resume workflow"}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>}
       {error && <ErrorNote message={error} />}
 
-      <Queue runId={run.id} actor={actor} specs={specs} onChanged={bump} />
+      <Queue
+        run={run}
+        actor={actor}
+        specs={specs}
+        onChanged={() => {
+          bump();
+          onRunChanged();
+        }}
+      />
       <SignOff runId={run.id} actor={actor} version={refresh} />
       <LineageView runId={run.id} version={refresh} />
     </>
