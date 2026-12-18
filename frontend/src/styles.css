@@ -6,8 +6,14 @@
   align-items: center;
   font: 800 32px/1 var(--sans);
   gap: 9px;
-  letter-spacing: -0.065em;
+  letter-spacing: -0.05em;
   text-decoration: none;
+}
+.identity .brand-au {
+  color: #ff5400;
+}
+.identity .brand-ris {
+  color: #0a1128;
 }
 .skip {
   position: fixed;

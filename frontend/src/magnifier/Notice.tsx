@@ -38,17 +38,24 @@ export default function Notice({ selected }: { selected: number }) {
           </text>
         </g>
         {readings.map((r, i) => (
-          <g key={r.label} transform={`translate(0 ${firstLine + i * step})`}>
-            <text x="46" y="6" fontSize="16" fontWeight="600">
+          <g
+            key={r.label}
+            className={selected === i ? undefined : "print-neighbor"}
+            transform={`translate(0 ${firstLine + i * step})`}
+          >
+            {selected === i && (
+              <g>
+                <rect x="34" y="-26" width="372" height="52" fill="#fff6e8" />
+                <rect x="34" y="-16" width="3" height="32" rx="1.5" fill="#ff671e" />
+              </g>
+            )}
+            <text x="46" y="6" fontSize="16" fontWeight={selected === i ? 800 : 600}>
               {r.label}
             </text>
             {selected === i && (
-              <path
-                className="print-marker"
-                d="M-61 -11 58 -15 62 10 -62 14Z"
-                transform={`translate(${valueX} 0)`}
-                fill="#ffdb86"
-              />
+              <g transform={`translate(${valueX} 0)`} fill="#ffdb86">
+                <path className="print-marker" d="M-59-12 57-14 60 11-58 14-61 9Z" />
+              </g>
             )}
             <text x={valueX} y="6" textAnchor="middle" fontSize="18" fontWeight="800" letterSpacing="-.35">
               {r.value}

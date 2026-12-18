@@ -1,5 +1,5 @@
 .instrument {
-  width: min(100%, 76svh, 760px);
+  width: min(100%, clamp(480px, 76svh, 760px));
   position: relative;
   aspect-ratio: 1;
   perspective: 1200px;
@@ -17,7 +17,7 @@
   width: 66.667%;
   left: 17%;
   top: 6%;
-  transform: rotate(-7deg);
+  transform: rotate(-6deg);
   transform-style: preserve-3d;
 }
 .sheet,
@@ -75,130 +75,139 @@
   width: 100%;
   display: block;
 }
-.print-marker {
-  animation: ink-in 0.42s var(--out) both;
+.print-row {
+  position: absolute;
+  left: 7.73%;
+  width: 38%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  -webkit-tap-highlight-color: #ff830027;
+  border-radius: 3px;
+}
+.print-row:is(:hover, :focus-visible):not([aria-pressed="true"]) {
+  background: #6634be10;
+  box-shadow: inset 3px 0 var(--violet);
 }
 .lens {
+  --power: 1.3;
+  --aperture: 0.83;
   position: absolute;
   aspect-ratio: 1;
-  transform: translate(-50%, calc(-50% + var(--position))) translateZ(14px);
-  transition: transform 0.48s var(--out);
+  transform: translate(-50%, calc(-50% + var(--position))) translateZ(9px);
+  transition: transform 0.52s var(--out);
   border-radius: 50%;
   background: conic-gradient(
-    from -30deg,
-    #9695a9,
-    #2d283e 10%,
-    #131021 15%,
-    #b0afbf 25%,
-    #4e4e67 32%,
-    #131222 45%,
-    #494359 55%,
-    #171321 60%,
-    #9692a8 70%,
-    #eeeffa 75%,
-    #474354 85%,
-    #100e1f 94%,
-    #9695a9
+    from 45deg, #141733, #a2a9bb 13%, #282941 21%, #0b1125 42%, #8b95ac 55%, #1a233b 63%,
+    #f6f8ff 74%, #858da2 78%, #11162b 89%, #141733
   );
   box-shadow:
-    0 0 0 1px #514959,
-    0 0.55cqw 0.15cqw #262332,
-    0.6cqw 1.2cqw 1.1cqw #201b354d,
-    1.5cqw 3cqw 3.5cqw #21154235;
+    0 0 0 1px #27283a,
+    0 0.55cqw 0.1cqw #13182e,
+    0.4cqw 1.1cqw 1.1cqw #16143357,
+    1.5cqw 2.7cqw 3.3cqw #19103538;
   cursor: grab;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
-.lens::before {
+.lens-bezel {
+  position: absolute;
+  inset: 1.5%;
+  border-radius: 50%;
+  background: linear-gradient(142deg, #505971, #131933 35%, #080e22 70%, #3c4762);
+  box-shadow: inset 0 0 0 1px #101224, 0 0 0 0.12cqw #d7d9e9;
+}
+.lens-bezel::before,
+.lens-bezel::after {
   content: "";
   position: absolute;
-  inset: 1.2%;
-  border-radius: 50%;
-  background: conic-gradient(
-    from -55deg,
-    #312e3d,
-    #fff,
-    #727580 15%,
-    #e4e1ff,
-    #333346 42%,
-    #c9cad3,
-    #fff,
-    #1d1b2d 80%,
-    #ddd,
-    #312e3d
-  );
-  box-shadow: inset 0 0 0 0.35cqw #252233;
+  inset: 1.4%;
+  border-radius: inherit;
+  background: repeating-conic-gradient(#edf0ff80 0deg 0.6deg, transparent 0.9deg 6deg);
+  mask: radial-gradient(closest-side, transparent 95%, black 96%);
+}
+.lens-bezel::after {
+  background: linear-gradient(transparent 49.2%, #ff8638 49.2% 50.8%, transparent 50.8%);
+  mask: radial-gradient(closest-side, transparent 90%, black 91%);
 }
 .optic {
   position: absolute;
-  inset: 6%;
+  inset: calc((1 - var(--aperture)) * 50%);
   border-radius: 50%;
   overflow: hidden;
-  background: #fafafe;
+  background: #fdfdff;
   box-shadow:
-    0 0 0 0.6cqw #1b192b,
-    0 0 0 0.85cqw #e3e2ed;
+    0 0 0 0.32cqw #0c1021,
+    0 0 0 0.46cqw #cdd3e5;
   isolation: isolate;
 }
 .zoom-page {
   position: absolute;
-  width: 332%;
+  width: calc(var(--print-width) * var(--power) / var(--aperture));
   left: 50%;
   top: 50%;
   transform: translate(calc(-1 * var(--value-x)), var(--zoom-position));
-  transition: transform 0.48s var(--out);
+  transition: transform 0.52s var(--out);
+}
+.zoom-page .print-neighbor {
+  opacity: 0.2;
 }
 .dragging {
   cursor: grabbing;
 }
 .dragging,
+.dragging .lens-handle,
 .dragging .zoom-page {
   transition: none;
+  will-change: transform;
 }
+.optic::before,
 .optic::after {
   position: absolute;
   content: "";
+  z-index: 1;
+}
+.optic::before {
+  top: 9%;
+  left: 8%;
+  width: 54%;
+  height: 20%;
+  border-radius: 100%;
+  transform: rotate(calc(-27deg + 2 * var(--ry, 0deg)));
+  transition: transform 0.55s var(--out);
+  background: linear-gradient(#fffe, #ffffff18);
+}
+.optic::after {
   inset: 0;
   border-radius: inherit;
   background:
-    radial-gradient(ellipse at 45% 46%, transparent 51%, #9398df24 75%, #77639b44),
-    linear-gradient(130deg, #fff9 6%, #ffffff05 28%, transparent 75%, #fff9);
+    radial-gradient(ellipse at 45% 46%, transparent 49%, #9398df1b 75%, #77639b44),
+    linear-gradient(177deg, #eeeefd77 4%, transparent 40% 65%, #e9eafecc 94%);
   box-shadow:
     inset 0.6cqw 0.9cqw 2.1cqw #1014304a,
     inset -0.4cqw -0.3cqw 0.55cqw #fff;
 }
-.optic::before {
-  content: "";
+.glass-light {
   position: absolute;
-  z-index: 1;
-  top: 10%;
-  left: 10%;
-  width: 53%;
-  height: 22%;
-  transform: rotate(-26deg);
-  border-radius: 90% 60%;
-  background: linear-gradient(#fffd, #ffffff0d);
+  inset: 0;
+  background: linear-gradient(116deg, transparent 30%, #ffffff75 46%, #fff0 46.5% 49%, #fff5 49.5% 52%, transparent 52.5%);
+  transform: translateX(-100%);
 }
 .lens-handle {
   position: absolute;
-  width: 104%;
-  height: 17%;
+  width: 99%;
+  height: 18%;
   left: 50%;
-  top: 41.5%;
+  top: 41%;
   transform-origin: left center;
-  transform: rotate(51deg) translateX(46%);
+  transform: rotate(var(--grip-angle)) translateX(48%);
+  transition: transform 0.55s var(--out);
   border-radius: 1cqw 4cqw 4cqw 1cqw;
-  background: linear-gradient(
-    #151323 0%,
-    #363448 9%,
-    #726f84 19%,
-    #464159 28%,
-    #242036 46%,
-    #131025 70%,
-    #080517 86%,
-    #373148
-  );
+  background:
+    linear-gradient(90deg, transparent 91%, #03071a55 93%, #ffffff1f, transparent 96%),
+    repeating-linear-gradient(90deg, #0606165c 0 1px, #ffffff12 1px 2px, transparent 2px 4px) 72% 50% / 42% 100% no-repeat,
+    linear-gradient(#151932, #313853 9%, #778399 19%, #404d69 28%, #1c2541 46%, #10172c 70%, #060b1c 86%, #33394e);
   box-shadow:
     inset -2px 0 3px #060219,
     0.9cqw 1cqw 0.9cqw #27203942,
@@ -231,8 +240,9 @@
 .reading-slip {
   position: absolute;
   left: 1%;
-  bottom: 11%;
-  min-width: min(259px, 46cqw);
+  /* Keep the third printed row exposed on short and narrow desktops. */
+  bottom: clamp(0px, 35% - 158px, 11%);
+  width: clamp(226px, 44cqw, 295px);
   padding: 0 clamp(12px, 3cqw, 21px);
   border: 1px solid #fff;
   border-radius: clamp(14px, 3cqw, 21px);
@@ -253,13 +263,8 @@
   border-bottom: 1px solid #e6e3f0;
 }
 .slip-icon {
-  background: #efeafb;
-  color: var(--accent);
-  border-radius: 12px;
-  width: clamp(30px, 7cqw, 44px);
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
+  width: clamp(24px, 5cqw, 34px);
+  height: auto;
 }
 .slip-result {
   display: grid;
@@ -267,17 +272,15 @@
 }
 .slip-result strong {
   animation: clarify 0.28s ease-out;
+  font-size: clamp(17px, 3.75cqw, 24px);
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  line-height: 1.28;
 }
 .slip-result span {
   font-size: clamp(11px, 2.2cqw, 14px);
   color: var(--muted);
   font-weight: 650;
-}
-.slip-result strong {
-  font-size: clamp(17px, 3.75cqw, 24px);
-  letter-spacing: -0.055em;
-  white-space: nowrap;
-  line-height: 1.28;
 }
 .slip-nav {
   display: grid;
@@ -299,9 +302,10 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  background: radial-gradient(circle, #f3f0fc 52%, transparent 54%);
 }
 .slip-nav button:hover {
-  background: #ebe6fc;
+  background: radial-gradient(circle, #e7dffc 55%, transparent 57%);
 }
 .source-link {
   width: 100%;
@@ -382,9 +386,9 @@ body:has(.source-dialog[open]) {
     display: flex;
   }
   .reading-slip {
-    bottom: 0;
+    bottom: min(-2%, 30% - 106px);
     left: 0;
-    min-width: 0;
+    width: clamp(206px, 56cqw, 275px);
   }
   .slip-icon {
     display: none;
@@ -394,12 +398,88 @@ body:has(.source-dialog[open]) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .paper-stack {
-    animation: drift 7s ease-in-out infinite alternate;
+  /* The two copies of the type move in opposite directions under the glass. */
+  .zoom-page {
+    --travel: calc(-1 * var(--power));
   }
-  @keyframes drift {
+  .instrument:not([data-inspecting]) :is(.lens, .zoom-page) {
+    animation: find-price 1.12s cubic-bezier(0.25, 0.12, 0.15, 1);
+  }
+  .sheet-mid,
+  .sheet-back {
+    animation: open-file 0.96s var(--out);
+  }
+  .instrument:not([data-inspecting]) .reading-slip {
+    animation: lift-slip 0.62s 0.53s var(--out) backwards;
+  }
+  .print-marker {
+    transform-box: fill-box;
+    transform-origin: left;
+    animation: mark-reading 0.42s 0.15s var(--out) backwards;
+  }
+  .instrument:not([data-inspecting]) .print-marker {
+    animation-delay: 0.4s;
+  }
+  .dragging .print-marker {
+    animation: none;
+  }
+  .glass-light {
+    animation: glass-pass 6.4s 0.72s ease-in-out infinite;
+  }
+  .backing {
+    animation: open-file 0.96s var(--out), flex-file 5.4s 1s ease-in-out infinite alternate;
+  }
+  .lens-handle {
+    animation: balance 6.4s ease-in-out infinite;
+  }
+  .instrument:not([data-inspecting]) :is(.lens, .zoom-page, .reading-slip),
+  .instrument :is(.backing, .sheet-back, .sheet-mid, .lens-handle, .glass-light, .print-marker) {
+    animation-play-state: var(--playback, running);
+  }
+  .instrument:focus-within :is(.lens-handle, .backing) {
+    animation-play-state: paused;
+  }
+  @keyframes balance {
+    40%, 64% {
+      rotate: -3deg;
+    }
+  }
+  @keyframes flex-file {
     to {
-      transform: translateY(-1.1%) rotate(-5.7deg);
+      rotate: -2deg;
+      translate: -0.7% -0.8%;
+    }
+  }
+  @keyframes open-file {
+    from {
+      transform: translate(0, 0.5%) rotate(2deg);
+    }
+  }
+  @keyframes find-price {
+    from {
+      translate: calc(-10cqw * var(--travel, 1)) calc(3cqw * var(--travel, 1));
+    }
+    55% {
+      translate: calc(-1cqw * var(--travel, 1)) 0;
+    }
+    to {
+      translate: 0 0;
+    }
+  }
+  @keyframes mark-reading {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes lift-slip {
+    from {
+      opacity: 0;
+      transform: translateY(14%) rotate(-2deg);
+    }
+  }
+  @keyframes glass-pass {
+    24%, 100% {
+      transform: translateX(100%);
     }
   }
 }

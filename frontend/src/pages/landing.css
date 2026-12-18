@@ -122,7 +122,7 @@
 .film :is(#method, #outputs) {
   scroll-margin-top: var(--mast);
 }
-.hero-stage::after,
+.hero-stage::before,
 .outputs::before {
   content: "";
   position: absolute;
@@ -157,20 +157,19 @@
   background: radial-gradient(ellipse closest-side, #ffffffba, #fefeff80 37%, #fcfbff2b 71%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .engraving .contours {
+  .engraving .contours:not(.counterprint) {
     animation: engraved-lines 10s -3.5s ease-in-out infinite alternate;
   }
   .engraving .counterprint {
-    animation: counter-drift 13s -5s ease-in-out infinite alternate;
+    transform: translateY(calc(5% * var(--sp, 0)));
   }
   .engraving::before {
     animation: slide-light 12s -4s ease-in-out infinite alternate;
   }
-  .hero-stage:is(.covered, :has(dialog[open])) {
+  .hero-stage:is(.covered, :has(dialog[open], .lens.dragging)) {
     --playback: paused;
   }
-  .hero-stage .paper-stack,
-  .engraving .contours,
+  .engraving .contours:not(.counterprint),
   .engraving::before {
     animation-play-state: var(--playback, running);
   }
@@ -181,14 +180,6 @@
   }
   to {
     transform: translate3d(3.5%, -4.2%, 0);
-  }
-}
-@keyframes counter-drift {
-  from {
-    transform: translate3d(3.5%, -3.5%, 0) rotate(-1deg);
-  }
-  to {
-    transform: translate3d(-4%, 4%, 0) rotate(4deg);
   }
 }
 @keyframes slide-light {

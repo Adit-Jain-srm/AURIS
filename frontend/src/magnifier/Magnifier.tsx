@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, ScanLine, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, X } from "lucide-react";
 import Notice from "./Notice";
 import { firstLine, readings, scan, sheet, step, valueX } from "./page";
 import "./magnifier.css";
@@ -10,6 +10,7 @@ const bound = (value: number) => Math.max(0, Math.min(last, value));
 export default function Magnifier() {
   const [index, setIndex] = useState(0);
   const [offset, setOffset] = useState<number | null>(null);
+  const [inspecting, setInspecting] = useState(false);
   const drag = useRef<{ start: number; pitch: number; index: number } | null>(null);
   const paper = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -49,7 +50,14 @@ export default function Magnifier() {
   }
 
   return (
-    <div className="instrument" role="group" aria-label="Inspect a synthetic IPO notice">
+    <div
+      className="instrument"
+      role="group"
+      aria-label="Inspect a synthetic IPO notice"
+      data-inspecting={inspecting || undefined}
+      onFocus={() => setInspecting(true)}
+      onPointerDown={() => setInspecting(true)}
+    >
       <div className="paper-pose">
         <div className="paper-stack" ref={paper} style={{ aspectRatio: sheet.width / sheet.height }}>
           <div className="backing" />
@@ -57,6 +65,19 @@ export default function Magnifier() {
           <div className="sheet sheet-mid" />
           <div className="sheet sheet-face">
             <Notice selected={index} />
+            {readings.map((reading, row) => (
+              <button
+                key={reading.label}
+                className="print-row"
+                aria-label={`Inspect ${reading.label}`}
+                aria-pressed={index === row}
+                onClick={() => setIndex(row)}
+                style={{
+                  top: `${((firstLine + (row - 0.5) * step) / sheet.height) * 100}%`,
+                  height: `${(step / sheet.height) * 100}%`,
+                }}
+              />
+            ))}
           </div>
           <div
             role="slider"
@@ -80,26 +101,28 @@ export default function Magnifier() {
                 "--position": `${((y - firstLine) / sheet.lens) * 100}%`,
                 "--zoom-position": `${(-y / sheet.height) * 100}%`,
                 "--value-x": `${(valueX / sheet.width) * 100}%`,
+                "--grip-angle": `${52 - (offset ?? index) * 3}deg`,
+                "--print-width": `${(sheet.width / sheet.lens) * 100}%`,
                 width: `${(sheet.lens / sheet.width) * 100}%`,
                 left: "var(--value-x)",
                 top: `${(firstLine / sheet.height) * 100}%`,
               } as CSSProperties
             }
           >
-            <span className="lens-handle" />
+            <span className="lens-handle" aria-hidden="true" />
+            <span className="lens-bezel" aria-hidden="true" />
             <div className="optic">
               <div className="zoom-page">
                 <Notice selected={index} />
               </div>
+              <div className="glass-light" />
             </div>
           </div>
         </div>
       </div>
       <aside className="reading-slip">
         <div className="slip-row">
-          <span className="slip-icon">
-            <ScanLine size={21} />
-          </span>
+          <img className="slip-icon" src="/auris.svg" width="28" height="33" alt="" />
           <div className="slip-result" aria-live="polite" aria-atomic="true">
             <span>{fact.label}</span>
             <strong key={index}>{fact.value}</strong>

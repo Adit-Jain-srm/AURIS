@@ -44,6 +44,27 @@ test("keeps the decorative background out of the reading controls", () => {
   expect(screen.getByRole("slider")).toHaveAttribute("aria-valuetext", "Minimum bid 140 shares");
 });
 
+test("selecting a printed row moves the lens, result and source to the same reading", () => {
+  const { container } = show();
+  const lens = screen.getByRole("slider");
+  const result = container.querySelector(".slip-result");
+  const row = screen.getByRole("button", { name: "Inspect Minimum bid" });
+  fireEvent.focus(row);
+  expect(container.querySelector(".instrument")).toHaveAttribute("data-inspecting");
+  fireEvent.click(row);
+  expect(row).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Inspect Price band" })).toHaveAttribute("aria-pressed", "false");
+  expect(lens).toHaveAttribute("aria-valuetext", "Minimum bid 140 shares");
+  expect(result).toHaveTextContent("140 shares");
+  expect(screen.getByRole("dialog", { hidden: true })).toHaveTextContent("MINIMUM OF 140 EQUITY SHARES");
+
+  fireEvent.keyDown(lens, { key: "ArrowDown" });
+  expect(screen.getByRole("button", { name: "Inspect P/E at cap" })).toHaveAttribute("aria-pressed", "true");
+  expect(result).toHaveTextContent("21.00×");
+  fireEvent.click(screen.getByRole("button", { name: "Next reading" }));
+  expect(screen.getByRole("button", { name: "Inspect Price band" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the lens, keyboard and citation track the same readings with bounded arrow navigation", () => {
   show();
   const lens = screen.getByRole("slider");
