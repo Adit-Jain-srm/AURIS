@@ -222,10 +222,11 @@ export const api = {
     demo ? `/examples/${EXPORT_FILES[kind]}` : `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
 };
 
-export type ExportKind = "ipo-working" | "ic-note" | "exceptions-compliance" | "audit";
+export type ExportKind = "ipo-working" | "ic-note" | "ic-note-pdf" | "exceptions-compliance" | "audit";
 const EXPORT_FILES: Record<ExportKind, string> = {
   "ipo-working": "ipo-working.xlsx",
   "ic-note": "ic-note.docx",
+  "ic-note-pdf": "ic-note.pdf",
   "exceptions-compliance": "exceptions-compliance.xlsx",
   audit: "audit.zip",
 };

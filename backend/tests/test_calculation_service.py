@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.calculations.contracts import CalculationStatus
-from app.calculations.service import run_calculations
+from app.calculations.contracts import CalculationStatus, CalculationWarning
+from app.calculations.service import PeriodChoice, run_calculations
 from app.db import Base, make_engine
 from app.models import (
     Confidentiality,
@@ -159,44 +159,207 @@ def test_nonfinite_exact_extracted_values_become_structured_blocks(
         engine.dispose()  # type: ignore[attr-defined]
 
 
-def test_growth_with_more_than_two_periods_blocks_instead_of_selecting_latest() -> None:
+_DOC_ID = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+_DOC_HASH = "b" * 64
+_COUNTER = {"n": 0}
+
+
+def _fact(
+    session: Session,
+    run_id: uuid.UUID,
+    key: str,
+    value: str,
+    period: str,
+    end: date,
+    months: int | None,
+) -> None:
+    """One valid, evidence-backed canonical fact (so only period selection decides the result)."""
+    if session.get(Document, _DOC_ID) is None:
+        session.add(
+            Document(
+                id=_DOC_ID,
+                filename="synthetic-rhp.pdf",
+                doc_type=DocumentType.RHP,
+                classification_method="manual",
+                content_type="application/pdf",
+                size_bytes=1,
+                sha256=_DOC_HASH,
+                confidentiality=Confidentiality.PUBLIC,
+                is_synthetic=True,
+                storage_key="synthetic/rhp.pdf",
+            )
+        )
+        session.flush()
+    _COUNTER["n"] += 1
+    evidence_id = f"ev_period_{_COUNTER['n']}"
+    session.add(
+        Evidence(
+            id=evidence_id,
+            document_id=_DOC_ID,
+            document_sha256=_DOC_HASH,
+            page_number=1,
+            bbox=[0, 0, 1, 1],
+            text=value,
+            method=ExtractionMethod.NATIVE_TEXT,
+            origin=EvidenceOrigin.EXTRACTION,
+        )
+    )
+    session.add(
+        ExtractedField(
+            run_id=run_id,
+            document_id=_DOC_ID,
+            field_key=key,
+            role=FieldRole.CANONICAL,
+            raw_value=value,
+            value_decimal=Decimal(value),
+            value_decimal_exact=value,
+            original_value=Decimal(value),
+            original_value_exact=value,
+            original_unit="INR_crore",
+            normalized_unit="INR_crore",
+            period=period,
+            period_start=None,  # extraction does not record a year's start date
+            period_end=end,
+            period_months=months,
+            accounting_basis="consolidated_restated",
+            evidence_id=evidence_id,
+            method=ExtractionMethod.NATIVE_TEXT,
+            validation_status=ValidationStatus.VALID,
+        )
+    )
+
+
+def _three_years_and_a_stub(session: Session) -> uuid.UUID:
+    run = Run(status=RunStatus.CREATED, thread_id=str(uuid.uuid4()), document_ids=[])
+    session.add(run)
+    session.flush()
+    for year, revenue, pat in ((2024, "100", "10"), (2025, "200", "30"), (2026, "400", "80")):
+        _fact(
+            session,
+            run.id,
+            "fin.revenue_from_operations",
+            revenue,
+            f"FY{year}",
+            date(year, 3, 31),
+            12,
+        )
+        _fact(session, run.id, "fin.pat", pat, f"FY{year}", date(year, 3, 31), 12)
+        _fact(session, run.id, "fin.total_income", revenue, f"FY{year}", date(year, 3, 31), 12)
+    # A 3-month stub that must never be mixed with the full years.
+    _fact(
+        session,
+        run.id,
+        "fin.revenue_from_operations",
+        "999",
+        "3M_to_2026-06-30",
+        date(2026, 6, 30),
+        3,
+    )
+    _fact(session, run.id, "fin.pat", "999", "3M_to_2026-06-30", date(2026, 6, 30), 3)
+    _fact(session, run.id, "fin.total_income", "999", "3M_to_2026-06-30", date(2026, 6, 30), 3)
+    session.flush()
+    return run.id
+
+
+def _metric(results: tuple, key: str):  # type: ignore[no-untyped-def]
+    return next(r for r in results if r.metric_key == key)
+
+
+def test_growth_defaults_to_the_latest_two_full_years_and_ignores_the_stub() -> None:
     session, engine = _session()
     try:
-        run = Run(status=RunStatus.CREATED, thread_id=str(uuid.uuid4()), document_ids=[])
-        session.add(run)
-        session.flush()
-        for year in (2024, 2025, 2026):
-            value = str(year)
-            session.add(
-                ExtractedField(
-                    run_id=run.id,
-                    field_key="fin.revenue_from_operations",
-                    role=FieldRole.CANONICAL,
-                    raw_value=value,
-                    value_decimal=Decimal(value),
-                    value_decimal_exact=value,
-                    original_value=Decimal(value),
-                    original_value_exact=value,
-                    original_unit="INR_crore",
-                    normalized_unit="INR_crore",
-                    period=f"FY{year}",
-                    period_end=date(year, 3, 31),
-                    period_months=12,
-                    method=ExtractionMethod.NATIVE_TEXT,
-                    validation_status=ValidationStatus.VALID,
-                )
-            )
-        session.flush()
-        result = next(
-            r
-            for r in run_calculations(session, run.id)
-            if r.metric_key == "financial.revenue_growth"
+        run_id = _three_years_and_a_stub(session)
+        results = run_calculations(session, run_id)
+        revenue = _metric(results, "financial.revenue_growth")
+        assert revenue.status == CalculationStatus.COMPUTED
+        assert revenue.value == Decimal("100")  # FY2026 400 vs FY2025 200
+        assert {i.period.label for i in revenue.inputs if i.period} == {"FY2025", "FY2026"}
+        assert _metric(results, "financial.pat_growth").value == Decimal("166.67")
+        assert CalculationWarning.DEFAULT_PERIOD_SELECTED in revenue.warnings
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_margins_use_the_current_year_only() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        margin = _metric(run_calculations(session, run_id), "financial.pat_margin_total_income")
+        assert margin.status == CalculationStatus.COMPUTED
+        assert margin.value == Decimal("20")  # FY2026: 80 / 400
+        assert CalculationWarning.DEFAULT_PERIOD_SELECTED in margin.warnings
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_a_reviewer_can_choose_the_years_and_the_default_note_goes_away() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        results = run_calculations(session, run_id, PeriodChoice(current="FY2025", prior="FY2024"))
+        revenue = _metric(results, "financial.revenue_growth")
+        assert revenue.value == Decimal("100")  # 200 vs 100
+        assert CalculationWarning.DEFAULT_PERIOD_SELECTED not in revenue.warnings
+        assert _metric(results, "financial.pat_margin_total_income").value == Decimal(
+            "15"
+        )  # 30/200
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_a_chosen_year_that_does_not_exist_blocks_instead_of_guessing() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        results = run_calculations(session, run_id, PeriodChoice(current="FY2030", prior="FY2029"))
+        assert _metric(results, "financial.revenue_growth").status == CalculationStatus.BLOCKED
+        assert (
+            _metric(results, "financial.pat_margin_total_income").status
+            == CalculationStatus.BLOCKED
         )
-        assert result.status == CalculationStatus.BLOCKED
-        assert len(result.inputs) == 3
-        assert any(
-            issue.reason.value == "period_incompatible" for issue in result.validation_issues
-        )
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_roe_averages_the_previous_and_current_year_end_equity() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        for end, label, equity in (
+            (date(2025, 3, 31), "AS_AT_2025-03-31", "100"),
+            (date(2026, 3, 31), "AS_AT_2026-03-31", "300"),
+            (date(2026, 6, 30), "AS_AT_2026-06-30", "777"),
+        ):
+            _fact(session, run_id, "fin.total_equity", equity, label, end, None)
+        session.flush()
+        roe = _metric(run_calculations(session, run_id), "financial.roe_average_equity")
+        assert roe.status == CalculationStatus.COMPUTED
+        assert roe.value == Decimal("40")  # FY2026 PAT 80 / ((100 + 300) / 2)
+    finally:
+        session.close()
+        engine.dispose()  # type: ignore[attr-defined]
+
+
+def test_debt_to_equity_reads_the_balance_sheet_at_the_current_year_end() -> None:
+    session, engine = _session()
+    try:
+        run_id = _three_years_and_a_stub(session)
+        for end, label, equity in (
+            (date(2025, 3, 31), "AS_AT_2025-03-31", "500"),
+            (date(2026, 3, 31), "AS_AT_2026-03-31", "1000"),
+            (date(2026, 6, 30), "AS_AT_2026-06-30", "777"),
+        ):
+            _fact(session, run_id, "fin.total_equity", equity, label, end, None)
+            _fact(session, run_id, "fin.borrowings_long_term", "200", label, end, None)
+            _fact(session, run_id, "fin.borrowings_short_term", "100", label, end, None)
+        session.flush()
+        ratio = _metric(run_calculations(session, run_id), "financial.debt_to_equity")
+        assert ratio.status == CalculationStatus.COMPUTED
+        assert ratio.value == Decimal("0.3")  # (200 + 100) / 1000 at 31-Mar-2026
     finally:
         session.close()
         engine.dispose()  # type: ignore[attr-defined]

@@ -33,10 +33,22 @@ function result(metric: MetricRead): string {
   }
 }
 
+// Warning codes from the engine, in plain words for a reviewer.
+const warningText: Record<string, string> = {
+  default_period_selected:
+    "Years chosen by the default rule: the latest full financial year (growth compares it with the year before).",
+  negative_revenue: "Revenue is negative.",
+  negative_total_income: "Total income is negative.",
+};
+
 function notes(metric: MetricRead): string {
   const issues = metric.validation_issues.map((issue) => issue.detail).filter(Boolean);
   if (!issues.length && metric.blocked_reason) issues.push(metric.blocked_reason.replaceAll("_", " "));
-  return [...issues, ...metric.warnings].join(" ");
+  // The default-years note only matters for a number that was actually produced.
+  const warnings = metric.warnings
+    .filter((code) => code !== "default_period_selected" || metric.status === "computed")
+    .map((code) => warningText[code] ?? code.replaceAll("_", " "));
+  return [...issues, ...warnings].join(" ");
 }
 
 export default function Calculations({ runId }: { runId: string }) {

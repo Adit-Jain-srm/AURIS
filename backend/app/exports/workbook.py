@@ -226,6 +226,12 @@ def _exceptions(ws: Worksheet, data: ExportData) -> None:
             ws.cell(row=row, column=col, value=value)
 
 
+_GROWTH_FIELDS = {
+    "financial.revenue_growth": "fin.revenue_from_operations",
+    "financial.pat_growth": "fin.pat",
+}
+
+
 def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
     """Only interpolate cell addresses generated here, never source text or formula IDs."""
 
@@ -235,7 +241,25 @@ def _comparison(key: str, refs: dict[str, list[str]]) -> str | None:
             raise KeyError(name)
         return cells[0]
 
+    def pair(name: str) -> tuple[str, str]:
+        # Two facts of one field, oldest first (the caller orders them by period end).
+        cells = refs.get(name, [])
+        if len(cells) != 2:
+            raise KeyError(name)
+        return cells[0], cells[1]
+
     try:
+        if key in _GROWTH_FIELDS:
+            before, after = pair(_GROWTH_FIELDS[key])
+            return f"=ROUND(({after}-{before})/{before}*100,2)"
+        if key == "financial.pat_margin_total_income":
+            return f"=ROUND({one('fin.pat')}*100/{one('fin.total_income')},2)"
+        if key == "financial.roe_average_equity":
+            opening, closing = pair("fin.total_equity")
+            return f"=ROUND({one('fin.pat')}*100/(({opening}+{closing})/2),2)"
+        if key == "financial.debt_to_equity":
+            debt = f"{one('fin.borrowings_long_term')}+{one('fin.borrowings_short_term')}"
+            return f"=ROUND(({debt})/{one('fin.total_equity')},2)"
         if key == CONCENTRATION and 0 < len(refs.get(INVESTOR, [])) <= 255:
             return f"=ROUND(MAX({','.join(refs[INVESTOR])})*100/{one(TOTAL)},2)"
         if key == ALLOCATION:
@@ -279,7 +303,10 @@ def _checks(wb: Workbook, data: ExportData) -> Formulas:
             continue
         recorded = _excel_number(Decimal(m.exact_value))
         refs: dict[str, list[str]] = defaultdict(list)
-        for source in m.inputs:
+        # Oldest period first, so a growth check reads (later - earlier) / earlier.
+        for source in sorted(
+            m.inputs, key=lambda item: (item.get("period") or {}).get("end") or ""
+        ):
             key = source.get("field_key", "")
             if not source.get("normalized_value"):
                 break

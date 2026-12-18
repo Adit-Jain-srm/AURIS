@@ -53,6 +53,7 @@ class CalculationWarning(StrEnum):
 
     NEGATIVE_REVENUE = "negative_revenue"
     NEGATIVE_TOTAL_INCOME = "negative_total_income"
+    DEFAULT_PERIOD_SELECTED = "default_period_selected"
 
 
 @dataclass(frozen=True)

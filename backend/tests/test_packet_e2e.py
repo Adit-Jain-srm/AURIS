@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -129,14 +130,14 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
         for r in summary["citations"]
         if r["field"].startswith("policy.")
     )
-    assert len(summary["blocked"]) == 8
+    assert len(summary["blocked"]) == 3  # EBITDA margin and the two holding metrics
     assert summary["spreadsheet_checks"] is None
     # Every rule is evaluated, conservatively: manual review, never a pass.
     assert summary["approved"] is False and summary["policy_evaluations"] == 7
     assert summary["informational"] == ["placeholder", "redacted_value"]
     with ZipFile(next(tmp_path.glob("AURIS-UC2-*.zip"))) as bundle:
         assert len(bundle.namelist()) == 80 + len(summary["input_sources"])
-        assert len(summary["metric_inputs"]) == 7
+        assert len(summary["metric_inputs"]) == 12  # one per computed metric
         for inputs in summary["metric_inputs"].values():
             for fid in inputs:
                 assert summary["input_sources"][fid]["crop"] in bundle.namelist()
@@ -145,9 +146,14 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     path = target / "ipo-working.xlsx"
     workbook = load_workbook(path)
     checks = [row for row in workbook["Financials"].rows if row[2].data_type == "f"]
-    assert len(checks) == len(summary["computed"]) == 7
+    # Every computed metric has an independent spreadsheet check.
+    assert len(checks) == len(summary["computed"]) == 12
+    facts = workbook["Facts"]
     for row in checks:
         assert "Facts!N" in row[2].value and row[3].data_type == "f"
+        # Evaluate the Excel formula here, on the cited Facts cells, and compare it with the
+        # Decimal result the engine recorded. This is a separate code path from the engine.
+        assert _evaluate_check(row[2].value, facts) == Decimal(str(row[1].value)), row[0].value
     with pytest.raises(ValueError, match="spreadsheet check"):
         verify_excel(path)  # An uncalculated workbook cannot count as reconciled.
 
@@ -193,6 +199,23 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
     for result in (bad["spec_vs_sample"], bad["workbook_vs_spec"]):
         assert "Expected Return" in result["working_labels_missing"]
         assert "Upper Band" in result["summary_out_of_order"]
+
+
+def _evaluate_check(formula: str, facts) -> Decimal:  # type: ignore[no-untyped-def]
+    """Evaluate the small ROUND/MAX arithmetic used by the checks, on Decimal values."""
+    import re
+    from decimal import ROUND_HALF_UP
+
+    def cell(match: re.Match[str]) -> str:
+        return f"Decimal('{facts[match.group(1)].value}')"
+
+    def rnd(value: Decimal, places: int) -> Decimal:
+        return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+
+    expression = re.sub(r"Facts!(N\d+)", cell, formula.lstrip("="))
+    expression = re.sub(r"(?<![\w.])(\d+)(?![\w.']*')", r"Decimal('\1')", expression)
+    expression = expression.replace("ROUND(", "rnd(").replace("MAX(", "max(")
+    return eval(expression, {"Decimal": Decimal, "rnd": rnd, "max": max, "__builtins__": {}})
 
 
 def test_conflicts_and_superseded_versions_are_raised_not_resolved(ocr_client: TestClient) -> None:

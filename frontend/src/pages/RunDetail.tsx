@@ -1,7 +1,7 @@
 import { ArrowLeft, Download, FileSpreadsheet, FileText, ListChecks, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } from "../api";
+import { api, demo, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } from "../api";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
 import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
 import { useLoad } from "../hooks";
@@ -360,6 +360,17 @@ export default function RunDetail() {
                 <FileText size={16} />
                 Draft IC Note
               </a>
+              {!demo && (
+                <a
+                  className="btn btn-small"
+                  href={api.exportUrl(r.id, "ic-note-pdf")}
+                  aria-label="Draft IC Note (PDF)"
+                  download
+                >
+                  <FileText size={16} />
+                  IC Note PDF
+                </a>
+              )}
               <a
                 className="btn btn-small"
                 href={api.exportUrl(r.id, "exceptions-compliance")}

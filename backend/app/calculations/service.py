@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal, DecimalException, InvalidOperation
 from typing import Any
 
@@ -18,10 +19,15 @@ from app.calculations.contracts import (
     CalculationLineage,
     CalculationResult,
     CalculationStatus,
+    CalculationWarning,
 )
 from app.calculations.growth import calculate_pat_growth, calculate_revenue_growth
 from app.calculations.margins import calculate_ebitda_margin, calculate_pat_margin
-from app.calculations.ratios import calculate_debt_to_equity, calculate_roe
+from app.calculations.ratios import (
+    calculate_debt_to_equity,
+    calculate_roe,
+    full_year_opening_date,
+)
 from app.calculations.share_capital import (
     calculate_bank_holding,
     calculate_free_float,
@@ -55,7 +61,81 @@ _OUTPUT_UNITS = {
 }
 
 
-def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationResult, ...]:
+_FY = re.compile(r"^FY\d{4}$")
+_FLOW_KEYS = ("fin.revenue_from_operations", "fin.pat", "fin.total_income", "kpi.ebitda")
+_BALANCE_KEYS = ("fin.total_equity", "fin.borrowings_long_term", "fin.borrowings_short_term")
+
+
+@dataclass(frozen=True)
+class PeriodChoice:
+    """Which financial years the period-dependent metrics use.
+
+    Left empty, the default rule applies: the latest full financial year is the current one
+    and the year before it is the prior one. A part-year stub (e.g. ``3M_to_2026-06-30``) is
+    never mixed with full years. A reviewer can name the years explicitly.
+    """
+
+    current: str | None = None
+    prior: str | None = None
+
+
+def _select_periods(
+    by_key: dict[str, list[ExtractedField]], choice: PeriodChoice | None
+) -> tuple[dict[str, list[ExtractedField]], dict[str, list[ExtractedField]], bool]:
+    """Narrow ambiguous multi-period facts to the chosen years.
+
+    Returns the facts for the current year, the facts for the current and prior year (for
+    growth) and whether the default rule picked them. Keys with a single fact are left alone,
+    so a one-period packet behaves as before. Nothing is guessed when a year is not found:
+    the key becomes empty and the metric blocks as a missing input.
+    """
+    choice = choice or PeriodChoice()
+    years = {
+        row.period: row.period_end
+        for key in _FLOW_KEYS
+        for row in by_key.get(key, [])
+        if row.period and _FY.match(row.period) and row.period_end is not None
+    }
+    ordered = sorted(years, key=lambda label: (years[label], label))
+    current = choice.current or (ordered[-1] if ordered else None)
+    if choice.prior:
+        prior = choice.prior
+    elif current in ordered and ordered.index(current) > 0:
+        prior = ordered[ordered.index(current) - 1]
+    else:
+        prior = None
+    defaulted = choice.current is None or choice.prior is None
+    current_end = years.get(current) if current else None
+
+    now = dict(by_key)
+    pair = dict(by_key)
+    for key in _FLOW_KEYS:
+        rows = by_key.get(key, [])
+        if len(rows) > 1:
+            now[key] = [row for row in rows if row.period == current]
+            pair[key] = [row for row in rows if row.period in (current, prior)]
+    for key in _BALANCE_KEYS:
+        rows = by_key.get(key, [])
+        if len(rows) > 1:
+            now[key] = [
+                row for row in rows if row.period_end == current_end and row.period_months is None
+            ]
+    return now, pair, defaulted
+
+
+def _note_default(result: CalculationResult, defaulted: bool, ambiguous: bool) -> CalculationResult:
+    """Mark a result whose periods came from the default rule, so it is never a silent choice."""
+    if (
+        not (defaulted and ambiguous)
+        or CalculationWarning.DEFAULT_PERIOD_SELECTED in result.warnings
+    ):
+        return result
+    return replace(result, warnings=(*result.warnings, CalculationWarning.DEFAULT_PERIOD_SELECTED))
+
+
+def run_calculations(
+    session: Session, run_id: uuid.UUID, periods: PeriodChoice | None = None
+) -> tuple[CalculationResult, ...]:
     """Calculate one unambiguous run-scoped result per metric, blocking ambiguous selections."""
     rows = list(
         session.scalars(
@@ -70,16 +150,18 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
             )
         )
     )
-    by_key: dict[str, list[ExtractedField]] = {}
+    all_by_key: dict[str, list[ExtractedField]] = {}
     for row in rows:
-        by_key.setdefault(row.field_key, []).append(row)
+        all_by_key.setdefault(row.field_key, []).append(row)
+    by_key, pair_by_key, defaulted = _select_periods(all_by_key, periods)
+    ambiguous = {key for key in (*_FLOW_KEYS, *_BALANCE_KEYS) if len(all_by_key.get(key, [])) > 1}
     adapted: dict[uuid.UUID, tuple[CalculationInput, ValidationIssue | None]] = {
         row.id: _adapt(row) for row in rows
     }
 
     results: list[CalculationResult] = []
     revenue_pair = _period_pair(
-        by_key.get("fin.revenue_from_operations", []),
+        pair_by_key.get("fin.revenue_from_operations", []),
         adapted,
         "financial.revenue_growth",
         "financial.revenue_growth.v1",
@@ -98,7 +180,7 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
         )
     )
     pat_pair = _period_pair(
-        by_key.get("fin.pat", []), adapted, "financial.pat_growth", "financial.pat_growth.v1"
+        pair_by_key.get("fin.pat", []), adapted, "financial.pat_growth", "financial.pat_growth.v1"
     )
     results.append(
         _with_adapter_issues(
@@ -157,7 +239,9 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
         )
     )
 
-    roe = _roe_inputs(by_key, adapted)
+    roe = _roe_inputs(
+        {**by_key, "fin.total_equity": all_by_key.get("fin.total_equity", [])}, adapted
+    )
     results.append(roe)
     debt_inputs = tuple(
         _one(key, by_key, adapted, "financial.debt_to_equity", "financial.debt_to_equity.v1")
@@ -288,15 +372,37 @@ def run_calculations(session: Session, run_id: uuid.UUID) -> tuple[CalculationRe
     for result in calculate_anchor([adapted[row.id][0] for row in anchor_rows]):
         issues = [issue for source in result.inputs if (issue := adapted[source.field_id][1])]
         results.append(_with_adapter_issues(result, issues))
-    return tuple(results)
+    return tuple(_annotate(result, defaulted, ambiguous) for result in results)
 
 
-def refresh_run_metrics(session: Session, run_id: uuid.UUID) -> tuple[Metric, ...]:
+_PERIOD_DEPENDENT = {
+    "financial.revenue_growth": ("fin.revenue_from_operations",),
+    "financial.pat_growth": ("fin.pat",),
+    "financial.ebitda_margin": ("fin.revenue_from_operations", "kpi.ebitda"),
+    "financial.pat_margin_total_income": ("fin.pat", "fin.total_income"),
+    "financial.roe_average_equity": ("fin.pat", "fin.total_equity"),
+    "financial.debt_to_equity": (
+        "fin.borrowings_long_term",
+        "fin.borrowings_short_term",
+        "fin.total_equity",
+    ),
+}
+
+
+def _annotate(result: CalculationResult, defaulted: bool, ambiguous: set[str]) -> CalculationResult:
+    keys = _PERIOD_DEPENDENT.get(result.metric_key, ())
+    return _note_default(result, defaulted, any(key in ambiguous for key in keys))
+
+
+def refresh_run_metrics(
+    session: Session, run_id: uuid.UUID, periods: PeriodChoice | None = None
+) -> tuple[Metric, ...]:
     # Serialize refreshes with replacement of this run's source fields.
     if session.get(Run, run_id, with_for_update=True) is None:
         raise LookupError("run not found")
     rows = tuple(
-        persist_result(session, run_id, result) for result in run_calculations(session, run_id)
+        persist_result(session, run_id, result)
+        for result in run_calculations(session, run_id, periods)
     )
     return rows
 
@@ -405,7 +511,8 @@ def _roe_inputs(by_key: dict, adapted: dict) -> CalculationResult:
         )
     pat = adapted[pats[0].id][0]
     period = pat.period
-    if period is None or period.start is None:
+    opening_end = None if period is None else (period.start or full_year_opening_date(period))
+    if period is None or opening_end is None:
         return _blocked(
             "financial.roe_average_equity",
             "financial.roe_average_equity.v1",
@@ -414,7 +521,7 @@ def _roe_inputs(by_key: dict, adapted: dict) -> CalculationResult:
             "PAT period boundaries are insufficient to select opening equity",
         )
     equities = by_key.get("fin.total_equity", [])
-    opening_rows = [r for r in equities if r.period_end == period.start and r.period_months is None]
+    opening_rows = [r for r in equities if r.period_end == opening_end and r.period_months is None]
     closing_rows = [r for r in equities if r.period_end == period.end and r.period_months is None]
     opening = _one_from_rows(
         opening_rows,

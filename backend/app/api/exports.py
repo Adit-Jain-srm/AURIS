@@ -10,6 +10,7 @@ from app.api.deps import DbSession, ServicesDep
 from app.exports.audit import build_audit
 from app.exports.data import ExportData, load_export
 from app.exports.ic_note import build_ic_note
+from app.exports.ic_note_pdf import build_ic_note_pdf
 from app.exports.workbook import build_review_report, build_workbook
 from app.models import Run, RunStatus, SignOff
 from app.review.signoff import current_release
@@ -77,6 +78,12 @@ def ipo_working(run_id: uuid.UUID, db: DbSession) -> Response:
 def ic_note(run_id: uuid.UUID, db: DbSession) -> Response:
     data = _completed(db, run_id)
     return _file(build_ic_note(data), DOCX, _name(data, "IC_Note", "docx"))
+
+
+@router.get("/{run_id}/exports/ic-note.pdf")
+def ic_note_pdf(run_id: uuid.UUID, db: DbSession) -> Response:
+    data = _completed(db, run_id)
+    return _file(build_ic_note_pdf(data), "application/pdf", _name(data, "IC_Note", "pdf"))
 
 
 @router.get("/{run_id}/exports/exceptions-compliance.xlsx")

@@ -32,6 +32,12 @@ REPORTS = ("ipo-working.xlsx", "ic-note.docx", "exceptions-compliance.xlsx")
 MEMBERS = {*REPORTS, "lineage.json", "review-events.json"}
 # Known answers for this packet only. Never passed to extraction or calculations.
 EXPECTED = {
+    # Period-dependent metrics use the default rule: latest full year (FY2026), prior FY2025.
+    "financial.revenue_growth": "-4.76",  # (10 - 10.5) / 10.5
+    "financial.pat_growth": "-16.67",  # (2.5 - 3) / 3
+    "financial.pat_margin_total_income": "24.51",  # 2.5 / 10.2
+    "financial.roe_average_equity": "13.55",  # 2.5 / ((17.2 + 19.7) / 2)
+    "financial.debt_to_equity": "0.17",  # (2.1 + 1.2) / 19.7 at 31-Mar-2026
     "capital.post_issue_shares": "5000000",
     "valuation.post_issue_market_cap_floor": "50.00",
     "valuation.post_issue_market_cap_cap": "52.50",
