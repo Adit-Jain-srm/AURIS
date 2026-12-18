@@ -6,12 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:demo": "tsc -b && vite build --mode demo && tar -xzf demo.tar.gz -C dist",
     "preview": "vite preview",
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

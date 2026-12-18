@@ -40,6 +40,24 @@ See the [open policy definitions](Docs/contracts/policy-rules.md) and
 
 **Real documents are never in the repo.** Tests run on clearly labelled **synthetic** fixtures. The real Tonbo packet was loaded only into a local, git-ignored copy of the app.
 
+## Public demo
+
+Open the [landing page](https://auris-red.vercel.app) or go straight to the
+[read-only workbench](https://auris-red.vercel.app/dashboard). The demo includes one
+synthetic appraisal. Inspect its source pages, compare exceptions and download the same
+verified drafts from the landing page or the Reports tab. Uploads, changes and approvals
+require the [local application](#quick-start-docker).
+
+The Vercel project `aj5/auris` builds `frontend/` from GitHub. Pushes to `main` deploy
+to production. Other branches get previews. The Vercel build runs `npm run build:demo`,
+which adds the synthetic snapshot to the static site. The ordinary `npm run build` and
+Docker builds still use the local API. The public deployment needs no database or API keys.
+
+To refresh the snapshot, install the rehearsal dependencies below, then run
+`python -m app.devtools.mvp --web-demo` from `backend/`. Commit `frontend/demo.tar.gz`
+and the four updated files in `frontend/public/examples/` together. Preview them from
+`frontend/` with `npm run build:demo` followed by `npm run preview`.
+
 ## Synthetic UC2 rehearsal
 
 From `backend/` with a Python 3.11+ virtual environment active and Docker running, run

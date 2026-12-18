@@ -1,5 +1,6 @@
+import { ArrowLeft, Download, FileSpreadsheet, FileText, ListChecks, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, factsApi, type ExceptionRow, type FieldRow, type FieldSpecInfo } from "../api";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
 import { formatDateTime, formatValue, GROUP_LABELS, methodLabel, SEVERITY_LABELS, SEVERITY_ORDER } from "../format";
@@ -34,7 +35,7 @@ function Sources({ fieldId, names, specLabel }: { fieldId: string; names: Map<st
     ...detail.data.competing.map((row) => ({ row, role: "Disagrees" })),
   ];
   return (
-    <div className="sources" aria-label={`Sources for ${specLabel}`}>
+    <div className="sources" role="region" aria-label={`Sources for ${specLabel}`}>
       <table className="table">
         <thead>
           <tr>
@@ -126,7 +127,7 @@ function Facts({ runId, specs }: { runId: string; specs: Map<string, FieldSpecIn
         </label>
         <span className="muted small">{rows.length} of {fields.data.length} facts</span>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" role="region" aria-label="Extracted facts" tabIndex={0}>
         <table className="table facts">
           <thead>
             <tr>
@@ -294,8 +295,19 @@ function CoverageTab({ runId }: { runId: string }) {
 
 export default function RunDetail() {
   const { runId = "" } = useParams();
-  const [tab, setTab] = useState<Tab | null>(null);
-  const run = useLoad(() => factsApi.run(runId), [runId], (r) => r.status === "created" || r.status === "running");
+  const [query, setQuery] = useSearchParams();
+  const tab = (Object.keys(tabs) as Tab[]).find((key) => key === query.get("tab"));
+  function setTab(key: Tab) {
+    if (key === tab) return;
+    const next = new URLSearchParams(query);
+    next.set("tab", key);
+    setQuery(next, { preventScrollReset: true });
+  }
+  const run = useLoad(
+    () => factsApi.run(runId),
+    [runId],
+    (r) => r.status === "created" || r.status === "running",
+  );
   const catalog = useLoad(factsApi.catalog, []);
   const coverage = useLoad(() => factsApi.coverage(runId), [runId, run.data?.status]);
   const specs = useMemo(() => new Map((catalog.data ?? []).map((s) => [s.key, s])), [catalog.data]);
@@ -312,61 +324,151 @@ export default function RunDetail() {
 
   return (
     <>
-      <p className="small">
-        <Link to="/runs">← Runs</Link>
-      </p>
+      <div className="trail">
+        <Link to="/runs">
+          <ArrowLeft size={16} /> Runs
+        </Link>
+        <RunBadge status={r.status} />
+      </div>
       <PageHeader
         title={`Run ${r.id.slice(0, 8)}`}
-        subtitle={<>Started {formatDateTime(r.created_at)} · {r.document_ids.length} document(s) · extraction {r.manifest?.extraction?.extraction_version ?? "-"}</>}
-        actions={
+        subtitle={
           <>
-            {settled && (
-              <>
-                <a className="btn btn-small" href={api.exportUrl(r.id, "ipo-working")} download>
-                  IPO Working (XLSX)
-                </a>
-                <a className="btn btn-small" href={api.exportUrl(r.id, "ic-note")} download>
-                  Draft IC Note (DOCX)
-                </a>
-                <a className="btn btn-small" href={api.exportUrl(r.id, "exceptions-compliance")} download>
-                  Exceptions and compliance (XLSX)
-                </a>
-                <a className="btn btn-small" href={api.exportUrl(r.id, "audit")} download>
-                  Audit package (ZIP)
-                </a>
-              </>
-            )}
-            <RunBadge status={r.status} />
+            Started {formatDateTime(r.created_at)} · {r.document_ids.length}{" "}
+            {r.document_ids.length === 1 ? "document" : "documents"} · extraction{" "}
+            {r.manifest?.extraction?.extraction_version ?? "–"}
           </>
+        }
+        actions={
+          settled && (
+            <div className="run-downloads" role="group" aria-label="Download drafts">
+              <a
+                className="btn btn-small"
+                href={api.exportUrl(r.id, "ipo-working")}
+                aria-label="IPO Working (XLSX)"
+                download
+              >
+                <FileSpreadsheet size={16} />
+                IPO Working
+              </a>
+              <a
+                className="btn btn-small"
+                href={api.exportUrl(r.id, "ic-note")}
+                aria-label="Draft IC Note (DOCX)"
+                download
+              >
+                <FileText size={16} />
+                Draft IC Note
+              </a>
+              <a
+                className="btn btn-small"
+                href={api.exportUrl(r.id, "exceptions-compliance")}
+                aria-label="Exceptions and compliance (XLSX)"
+                download
+              >
+                <ListChecks size={16} />
+                Exceptions
+              </a>
+              <a
+                className="btn btn-small btn-primary"
+                href={api.exportUrl(r.id, "audit")}
+                aria-label="Audit package (ZIP)"
+                download
+              >
+                <Download size={16} />
+                Audit package
+              </a>
+            </div>
+          )
         }
       />
       {r.status === "running" || r.status === "created" ? (
         <Loading what="results (the run is still reading documents)" />
       ) : (
         <>
-          <section className="tiles" aria-label="Run summary">
-            <div className="tile"><span className="tile-value">{coverage.data?.canonical ?? "-"}</span><span className="tile-label">Facts</span><span className="tile-hint small muted">from {coverage.data?.candidates ?? "-"} readings</span></div>
-            <div className={`tile ${coverage.data?.needing_review ? "tile-warn" : ""}`}><span className="tile-value">{coverage.data?.needing_review ?? "-"}</span><span className="tile-label">Need review</span></div>
-            <div className={`tile ${blocking ? "tile-warn" : ""}`}><span className="tile-value">{blocking}</span><span className="tile-label">Serious exceptions</span><span className="tile-hint small muted">{open["conditional"] ?? 0} conditional · {open["informational"] ?? 0} info</span></div>
-            <div className="tile"><span className="tile-value">{coverage.data ? `${coverage.data.mandatory_found}/${coverage.data.mandatory_total}` : "-"}</span><span className="tile-label">Mandatory fields</span></div>
+          <section className="tiles run-totals" aria-label="Run summary">
+            <div className="tile">
+              <span className="tile-value">{coverage.data?.canonical ?? "-"}</span>
+              <span className="tile-label">Facts</span>
+              <span className="tile-hint small muted">from {coverage.data?.candidates ?? "-"} readings</span>
+            </div>
+            <div className={`tile ${coverage.data?.needing_review ? "tile-warn" : ""}`}>
+              <span className="tile-value">{coverage.data?.needing_review ?? "-"}</span>
+              <span className="tile-label">Need review</span>
+            </div>
+            <div className={`tile ${blocking ? "tile-warn" : ""}`}>
+              <span className="tile-value">{coverage.data ? blocking : "–"}</span>
+              <span className="tile-label">Serious exceptions</span>
+              <span className="tile-hint small muted">
+                {coverage.data && (
+                  <>
+                    {open["conditional"] ?? 0} conditional · {open["informational"] ?? 0} info
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="tile">
+              <span className="tile-value">
+                {coverage.data ? `${coverage.data.mandatory_found}/${coverage.data.mandatory_total}` : "-"}
+              </span>
+              <span className="tile-label">Mandatory fields</span>
+            </div>
           </section>
+          {coverage.error && <ErrorNote message={coverage.error} onRetry={coverage.reload} />}
           {r.manifest?.review_required && (
-            <div className="note note-warn" role="status">
-              A person must review this run before anything is relied on: draft policy rules need authorised validation,
-              and any exceptions below need a decision. Nothing here is an approval.
+            <div className="review-caution" role="status">
+              <ShieldAlert size={19} />
+              <span>
+                Draft rules require authorised validation. Review all exceptions before relying on this run.
+                Nothing here is an approval.
+              </span>
             </div>
           )}
-          <div className="tabs" role="tablist">
+          <div
+            className="tabs"
+            role="tablist"
+            aria-label="Run details"
+            onKeyDown={(e) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+              const controls = Array.from(e.currentTarget.querySelectorAll("button"));
+              const pos = controls.indexOf(e.target as HTMLButtonElement);
+              const index =
+                e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? controls.length - 1
+                    : (pos + (e.key === "ArrowLeft" ? -1 : 1) + controls.length) % controls.length;
+              e.preventDefault();
+              controls[index]?.focus();
+              controls[index]?.click();
+            }}
+          >
             {(Object.keys(tabs) as Tab[]).map((t) => {
               if ((t === "calculations" || t === "review") && !settled) return null;
               return (
-                <button key={t} role="tab" aria-selected={activeTab === t} className={activeTab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
+                <button
+                  key={t}
+                  role="tab"
+                  tabIndex={activeTab === t ? 0 : -1}
+                  aria-selected={activeTab === t}
+                  className={activeTab === t ? "tab active" : "tab"}
+                  onClick={() => setTab(t)}
+                >
                   {tabs[t]}
                 </button>
               );
             })}
           </div>
-          {activeTab === "review" && <Review run={r} specs={specs} onRunChanged={run.reload} />}
+          {activeTab === "review" && (
+            <Review
+              run={r}
+              specs={specs}
+              onRunChanged={() => {
+                run.reload();
+                coverage.reload();
+              }}
+            />
+          )}
           {activeTab === "facts" && <Facts runId={r.id} specs={specs} />}
           {activeTab === "exceptions" && <Exceptions runId={r.id} />}
           {activeTab === "coverage" && <CoverageTab runId={r.id} />}

@@ -147,11 +147,24 @@ function describe(detail: unknown, fallback: string): string {
   return fallback;
 }
 
+// Only the explicitly selected Vercel demo build serves static synthetic records.
+export const demo = import.meta.env.MODE === "demo";
+
+function demoPath(path: string) {
+  const [route, query] = path.split("?");
+  const node = query?.startsWith("node=") ? "/" + query.slice(5).replace(/[^a-zA-Z0-9_-]/g, "_") : "";
+  return `/demo${route}${node}.json`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (demo && init?.method && init.method !== "GET") {
+    throw new ApiError(405, "The public demo is read-only.", null);
+  }
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, init);
+    response = await fetch(demo ? demoPath(path) : `/api${path}`, init);
   } catch {
+    if (demo) throw new ApiError(0, "Could not load the synthetic example. Check your connection.", null);
     throw new ApiError(0, "Cannot reach the AURIS server. Is the backend running?", null);
   }
   if (!response.ok) {
@@ -201,10 +214,12 @@ export const api = {
     return request<DocumentRead>("/documents", { method: "POST", body: form });
   },
   pageImageUrl: (id: string, page: number, dpi = 110) =>
-    `/api/documents/${id}/pages/${page}/image?dpi=${dpi}`,
-  evidenceCropUrl: (evidenceId: string) => `/api/evidence/${evidenceId}/crop`,
-  originalUrl: (id: string) => `/api/documents/${id}/file`,
-  exportUrl: (runId: string, kind: ExportKind) => `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
+    demo ? `/demo/documents/${id}/pages/${page}.png` : `/api/documents/${id}/pages/${page}/image?dpi=${dpi}`,
+  evidenceCropUrl: (id: string) => demo ? `/demo/evidence/${id}.png` : `/api/evidence/${id}/crop`,
+  originalUrl: (id: string, filename: string) =>
+    demo ? `/demo/originals/${encodeURIComponent(filename)}` : `/api/documents/${id}/file`,
+  exportUrl: (runId: string, kind: ExportKind) =>
+    demo ? `/examples/${EXPORT_FILES[kind]}` : `/api/runs/${runId}/exports/${EXPORT_FILES[kind]}`,
 };
 
 export type ExportKind = "ipo-working" | "ic-note" | "exceptions-compliance" | "audit";

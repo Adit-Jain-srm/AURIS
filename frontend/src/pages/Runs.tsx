@@ -1,17 +1,31 @@
+import { ArrowRight, Files, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, demo } from "../api";
 import { EmptyState, ErrorNote, Loading, PageHeader, RunBadge } from "../components";
 import { formatDateTime, shortHash } from "../format";
 import { useLoad } from "../hooks";
 
 export default function Runs() {
-  const runs = useLoad(api.runs, [], (list) => list.some((r) => r.status === "created" || r.status === "running"));
+  const runs = useLoad(api.runs, [], (list) =>
+    list.some((r) => r.status === "created" || r.status === "running"),
+  );
 
   return (
     <>
       <PageHeader
         title="Runs"
-        subtitle="Each run is one pass of the appraisal workflow. Its manifest records exactly which files and versions it used."
+        subtitle={
+          demo
+            ? "Inspect the synthetic appraisal, its sources and exceptions."
+            : "Inspect an appraisal, review exceptions or pick up where a run paused."
+        }
+        actions={
+          !demo && (
+            <Link className="btn btn-primary" to="/documents">
+              <Plus size={17} /> Select documents
+            </Link>
+          )
+        }
       />
       {runs.error && <ErrorNote message={runs.error} onRetry={runs.reload} />}
       {!runs.data && !runs.error && <Loading what="runs" />}
@@ -21,22 +35,40 @@ export default function Runs() {
         </EmptyState>
       )}
       {runs.data?.map((run) => (
-        <article className="card" key={run.id}>
-          <div className="row-between">
-            <h3>
-              <Link to={`/runs/${run.id}`}>
-                Run <code>{run.id.slice(0, 8)}</code>
-              </Link>
-            </h3>
-            <RunBadge status={run.status} />
+        <article className="card run-summary" key={run.id}>
+          <div className="run-strip">
+            <span className="run-stack">
+              <Files size={23} />
+            </span>
+            <div className="run-info">
+              <div className="run-title">
+                <h3>
+                  <Link to={`/runs/${run.id}`}>
+                    Run <code>{run.id.slice(0, 8)}</code>
+                  </Link>
+                </h3>
+                <RunBadge status={run.status} />
+              </div>
+              <p className="small muted">
+                Started {formatDateTime(run.created_at)}
+                {run.finished_at && <> · Finished {formatDateTime(run.finished_at)}</>} ·{" "}
+                {run.document_ids.length} {run.document_ids.length === 1 ? "document" : "documents"}
+              </p>
+            </div>
+            <Link className="btn" to={`/runs/${run.id}`}>
+              {run.status === "interrupted" ? "Continue review" : "Inspect run"} <ArrowRight size={16} />
+            </Link>
           </div>
-          <p className="small muted">
-            Started {formatDateTime(run.created_at)} · finished {formatDateTime(run.finished_at)} ·{" "}
-            {run.document_ids.length} document(s)
-          </p>
           {run.error && <ErrorNote message={run.error} />}
           {run.manifest && (
-            <>
+            <details>
+              <summary>
+                Source files and versions
+                <span>
+                  {run.manifest.documents[0]?.filename}
+                  {run.manifest.documents.length > 1 && ` + ${run.manifest.documents.length - 1} more`}
+                </span>
+              </summary>
               <p className="small">
                 {run.manifest.workflow_version} · {run.manifest.ingest_version} · OCR:{" "}
                 {run.manifest.ocr_engine ?? "none"}
@@ -44,8 +76,8 @@ export default function Runs() {
               <ul className="small">
                 {run.manifest.documents.map((d) => (
                   <li key={d.document_id}>
-                    <Link to={`/documents/${d.document_id}`}>{d.filename}</Link> · <code>{shortHash(d.sha256)}</code>{" "}
-                    · {d.status}
+                    <Link to={`/documents/${d.document_id}`}>{d.filename}</Link> ·{" "}
+                    <code>{shortHash(d.sha256)}</code> · {d.status}
                   </li>
                 ))}
               </ul>
@@ -61,7 +93,7 @@ export default function Runs() {
               ) : (
                 <p className="small muted">No ingestion issues recorded.</p>
               )}
-            </>
+            </details>
           )}
         </article>
       ))}
