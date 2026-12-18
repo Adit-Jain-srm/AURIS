@@ -3,7 +3,7 @@ import { ArrowUpRight, Download } from "lucide-react";
 import { Contours } from "../landing/Contours";
 import FileMark from "../workbench/FileMark";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, type ExportKind, type RunRead } from "../api";
+import { api, demo, type ExportKind, type RunRead } from "../api";
 import { EmptyState, ErrorNote, Loading, PageHeader } from "../components";
 import { formatDateTime } from "../format";
 import { useLoad } from "../hooks";
@@ -34,6 +34,12 @@ const DELIVERABLES: Deliverable[] = [
     kind: "ic-note",
     format: "DOCX",
     contents: "Cited appraisal and policy outcomes with space for a recommendation and sign-off.",
+  },
+  {
+    name: "Draft IC Note (PDF)",
+    kind: "ic-note-pdf",
+    format: "PDF",
+    contents: "The same note as the Word file, ready to read or print, with a draft banner and page number on every page.",
   },
   {
     name: "Exceptions and compliance",
@@ -104,7 +110,7 @@ export default function Reports() {
         )}
       </div>
       <div className="report-cards">
-        {DELIVERABLES.map((item) => (
+        {DELIVERABLES.filter((item) => !(demo && item.kind === "ic-note-pdf")).map((item) => (
           <article key={item.kind} className={item.kind === "audit" ? "audit-pack" : "draft-file"}>
             {item.kind === "audit" && <Contours />}
             <FileMark name={item.format} />

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useReviewDraft } from "../useReviewDraft";
 import {
   api,
+  factsApi,
   demo,
   reviewApi,
   type Comparison,
@@ -936,6 +937,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const checkpoint = useLoad(() => reviewApi.checkpoint(run.id), [run.id, run.status, version]);
   const bump = () => setVersion((v) => v + 1);
   // Reload the panels after a decision here, and whenever the run itself moves on.
@@ -943,11 +945,29 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
 
   async function resume() {
     setError(null);
+    setOutcome(null);
     if (!actor.trim()) return setError("Enter your name as the reviewer first.");
     setBusy(true);
     try {
       await reviewApi.resume(run.id, actor, note || "resumed after review");
       setNote("");
+      // The server answers at once and works in the background: wait for it to settle, then say what happened.
+      let latest = await factsApi.run(run.id);
+      for (let i = 0; i < 40 && (latest.status === "running" || latest.status === "created"); i++) {
+        await new Promise((r) => setTimeout(r, 750));
+        latest = await factsApi.run(run.id);
+      }
+      const gates = (latest.manifest as { review_gate?: { gates?: unknown[] } } | null)?.review_gate?.gates?.length ?? 0;
+      if (latest.status === "interrupted") {
+        setOutcome({
+          ok: false,
+          text: `Resumed and re-checked, but the run is paused again: ${gates} item(s) still need a reviewer decision. Resolve them and resume again.`,
+        });
+      } else if (latest.status === "completed") {
+        setOutcome({ ok: true, text: "Resumed: the workflow finished its review gate and completed." });
+      } else {
+        setOutcome({ ok: false, text: `Resumed, but the run ended as "${latest.status}".` });
+      }
       onRunChanged();
     } catch (err) {
       setError(errorText(err));
@@ -1001,6 +1021,11 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
           </div>
         )}
       </div>}
+      {outcome && (
+        <div className={`note ${outcome.ok ? "note-good" : "note-warn"}`} role="status">
+          {outcome.text}
+        </div>
+      )}
       {error && <ErrorNote message={error} />}
 
       <Queue

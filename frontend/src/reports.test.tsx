@@ -78,6 +78,7 @@ describe("Reports", () => {
       within(card("Draft IC Note (DOCX)")).getByRole("link", { name: /Download Draft IC Note/ }),
     ).toHaveAttribute("href", "/api/runs/cccccccc-0000/exports/ic-note.docx");
     for (const [name, filename] of [
+      ["Draft IC Note (PDF)", "ic-note.pdf"],
       ["Exceptions and compliance", "exceptions-compliance.xlsx"],
       ["Audit package", "audit.zip"],
     ] as const) {
@@ -112,7 +113,7 @@ describe("Reports", () => {
     );
     expect(await screen.findByText("No completed runs yet")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Download/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Download" })).toHaveLength(4);
+    expect(screen.getAllByRole("button", { name: "Download" })).toHaveLength(5);
     expect(within(card("IPO Working (XLSX)")).getByRole("button", { name: "Download" })).toBeDisabled();
   });
 });

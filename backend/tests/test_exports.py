@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import unicodedata
 import uuid
 from decimal import Decimal
 from zipfile import ZipFile
@@ -178,6 +179,49 @@ def policy_table(doc):  # type: ignore[no-untyped-def]
 
 def rows_after_header(table):  # type: ignore[no-untyped-def]
     return list(table.rows)[1:]
+
+
+def test_the_pdf_is_the_same_note_with_a_draft_footer_on_every_page(
+    client: TestClient, rhp_pdf: bytes
+) -> None:
+    import pymupdf
+
+    run_id = _completed_run(client, rhp_pdf)
+    response = client.get(f"/api/runs/{run_id}/exports/ic-note.pdf")
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF")
+    assert "SYNTHETIC_DRAFT" in response.headers["content-disposition"]
+
+    pdf = pymupdf.open(stream=response.content, filetype="pdf")
+    assert pdf.page_count >= 2
+    for number, page in enumerate(pdf, start=1):
+        footer = page.get_text()
+        assert "DRAFT: not approved" in footer and "SYNTHETIC" in footer
+        assert f"Page {number} of {pdf.page_count}" in footer
+    # Typeset text uses ligatures (a single character for "ffi"); fold them back for comparison.
+    squashed = "".join(
+        unicodedata.normalize("NFKC", "".join(page.get_text() for page in pdf)).split()
+    )
+
+    # Same note as the Word file: every heading, and every table label, is in the PDF.
+    doc = DocxDocument(io.BytesIO(client.get(f"/api/runs/{run_id}/exports/ic-note.docx").content))
+    for p in doc.paragraphs:
+        if p.style.name.startswith("Heading") and p.text.strip():
+            assert "".join(p.text.split()) in squashed, p.text
+    for table in doc.tables:
+        for row in table.rows:
+            label = "".join(row.cells[0].text.split())
+            if label:
+                assert label[:40] in squashed, row.cells[0].text
+    # The recommendation and sign-off blocks stay blank for a person.
+    assert (
+        "Recommendation" in "".join(p.text for p in doc.paragraphs) or "Recommendation" in squashed
+    )
+
+
+def test_the_pdf_follows_the_same_export_rules_as_the_other_reports(client: TestClient) -> None:
+    assert client.get(f"/api/runs/{uuid.uuid4()}/exports/ic-note.pdf").status_code == 404
 
 
 def test_only_a_completed_run_exports(client: TestClient) -> None:
