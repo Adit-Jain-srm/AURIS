@@ -4,6 +4,8 @@ httpx>=0.27,<1
 python-multipart>=0.0.20
 pydantic-settings>=2.3,<3
 sqlalchemy>=2.0.36,<3
+# app.db imports Alembic at start-up and upgrades each exercise database with it.
+alembic>=1.13,<2
 # Rendering only. The 2.x distribution bundles layout models and ONNX.
 # Keep fixture generation and private extraction pinned separately in backend/.
 pymupdf==1.28.2

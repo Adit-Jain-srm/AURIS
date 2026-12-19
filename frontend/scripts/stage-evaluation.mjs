@@ -23,3 +23,16 @@ cpSync(source, target, {
 for (const file of samples) {
   if (!existsSync(resolve(target, "scenarios", file))) throw new Error("Missing scenario file " + file);
 }
+
+// app.db.upgrade_database() finds alembic.ini and the migration scripts one level above
+// app/. Without them every exercise fails when it opens its database.
+const migrations = resolve(root, "../backend/alembic");
+const migrationConfig = resolve(root, "../backend/alembic.ini");
+if (!existsSync(resolve(migrations, "env.py")) || !existsSync(migrationConfig)) {
+  throw new Error("Missing backend/alembic or backend/alembic.ini.");
+}
+cpSync(migrations, resolve(root, "_server/alembic"), {
+  recursive: true,
+  filter: (path) => basename(path) !== "__pycache__",
+});
+cpSync(migrationConfig, resolve(root, "_server/alembic.ini"));

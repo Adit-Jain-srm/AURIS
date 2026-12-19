@@ -27,7 +27,7 @@ _migration_lock = RLock()
 # no DEFAULT '[]' (the archives predate migration 0002). Data is deliberately
 # excluded so user/evaluation rows do not affect recognition.
 _LEGACY_0008_COMPATIBLE_SCHEMA_SHA256 = (
-    "dd3d45f04696ace5cd64d23933eb78d888d8d0b333e1c3fc80eb5b4f9a50ac05"
+    "4318cd585135a127435d8aa6b599ce319b2022c5e36df2f1a083980070a1d731"
 )
 
 
@@ -41,11 +41,13 @@ def is_legacy_0008_compatible_sqlite_schema(connection: Connection) -> bool:
             "ORDER BY type, name, tbl_name, sql"
         ).all()
     ]
-    tables = [
+    # PRAGMA table_list returns rows in SQLite's internal hash order, which differs between
+    # SQLite builds. Sort them so the fingerprint is the same on every platform.
+    tables = sorted(
         tuple(row)
         for row in connection.exec_driver_sql("PRAGMA table_list").all()
         if not str(row[1]).startswith("sqlite_")
-    ]
+    )
     signature = json.dumps(
         {"objects": objects, "tables": tables}, separators=(",", ":"), ensure_ascii=True
     )
