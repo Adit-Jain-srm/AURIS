@@ -116,3 +116,19 @@ ADDITIONS: dict[str, str] = {
 
 UNAVAILABLE = "Not available in source: analyst to complete"
 REVIEWER_INPUT = "Reviewer input (not from source)"
+
+# Why a policy input is missing, in plain words. Each is shown only while its calculation has no
+# result, so a figure that arrives (from a source or a reviewer) removes the note by itself.
+POLICY_INPUT_NOTES = {
+    "R04": (
+        "holding.free_float_pct",
+        "No post-issue free-float figure is stated in the source documents. The RHP's post-offer "
+        "shareholding table shows [●] until the offer is final, and the NSE pages do not give one. "
+        "The free-float definition is still to be confirmed, so the analyst completes this.",
+    ),
+    "R05": (
+        "holding.bank_post_issue_pct",
+        "The bank's existing shares and its proposed allotment are not in any source document: the "
+        "proposing analyst supplies them. Until then the bank holding cannot be calculated.",
+    ),
+}
