@@ -29,7 +29,7 @@ export default function Proof() {
               </button>
             ))}
           </div>
-          <small>Example Optics Limited · Synthetic example</small>
+          <small>Illustrative valuation using synthetic offer data</small>
         </div>
         <ol className="ledger">
           <li>

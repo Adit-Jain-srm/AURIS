@@ -94,10 +94,22 @@ ReviewEvent). Kinds: `missing_field`, `source_conflict`, `low_confidence`, `stal
 
 ## API routes
 
+Use the [session API](../workbench-access.md#sessions-and-exercises) before accessing
+workbench data. The server checks the session cookie on reads and writes. Send
+`X-Auris-Request: 1` on writes. An absent session returns 401, a role or actor mismatch
+returns 403, and concurrent exercise edits return 409. The private API exposes liveness
+without sign-in.
+
 All under `/api`. Interactive documentation is served at `/docs`.
+
+`GET /runs` includes a nullable `review_stage` for the dashboard. It is a navigation hint.
+Read `decision_version` from `GET /runs/{id}/signoff`. Send it as `expected_version` with
+`actor` and `rationale` when submitting, approving, rejecting or releasing. A missing or
+outdated version returns 409. Fetch the new state and have the user review it again.
 
 | Method and path | Purpose |
 |---|---|
+| `GET /session/events`, `GET /session/version` | Authenticated SSE and fallback revision check. Reconnect to get the latest revision. See [live review](../workbench-access.md#live-review). |
 | `GET /health`, `GET /stats` | Liveness (database, storage, OCR engine) and counts |
 | `POST /documents` | Upload (multipart: `file`, optional `doc_type`, `version_label`, `document_date`, `owner`, `confidentiality`, `is_synthetic`). 201; 409 duplicate SHA-256; 413 too large (default 200 MB); 415 unsupported or mismatched format |
 | `GET /documents` | List (filters: `doc_type`, `status`) |

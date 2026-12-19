@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import DbSession, ServicesDep
+from app.api.deps import DbSession, ServicesDep, actor_for
 from app.api.review import _decide, _run
 from app.narrative import LABEL, SECTIONS
 from app.narrative.service import (
@@ -95,7 +95,7 @@ def narrative_generate(
 ) -> dict[str, Any]:
     run = _run(db, run_id, lock=True)
     try:
-        _decide(db, lambda: generate(db, services.settings, run, body.actor))
+        _decide(db, lambda: generate(db, services.settings, run, actor_for(db, body.actor)))
     except NarrativeUnavailable as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -114,7 +114,13 @@ def narrative_accept(
     _decide(
         db,
         lambda: decide(
-            db, run, section_key, body.section_id, body.actor, body.rationale, accept=True
+            db,
+            run,
+            section_key,
+            body.section_id,
+            actor_for(db, body.actor),
+            body.rationale,
+            accept=True,
         ),
     )
     return _state(db, services, run_id)
@@ -132,7 +138,13 @@ def narrative_reject(
     _decide(
         db,
         lambda: decide(
-            db, run, section_key, body.section_id, body.actor, body.rationale, accept=False
+            db,
+            run,
+            section_key,
+            body.section_id,
+            actor_for(db, body.actor),
+            body.rationale,
+            accept=False,
         ),
     )
     return _state(db, services, run_id)

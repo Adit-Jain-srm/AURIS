@@ -13,6 +13,7 @@ from app.calculations import (
     CalculationStatus,
     CalculationWarning,
     InputRequirement,
+    ValidationIssue,
     build_result,
     calculate_debt_to_equity,
     calculate_ebitda_margin,
@@ -507,6 +508,22 @@ def test_non_finite_original_value_returns_structured_blocked_result() -> None:
 
     assert result.status == CalculationStatus.BLOCKED
     assert BlockingReason.INVALID_FACT in result.blocking_reasons
+
+
+def test_validation_issues_about_nan_are_equal_on_every_python_version() -> None:
+    # Python 3.13 changed dataclass equality to compare field by field, and NaN != NaN.
+    # Two reports of the same NaN problem must still count as one.
+    first = ValidationIssue(BlockingReason.INVALID_FACT, field_key="k", actual_value=Decimal("NaN"))
+    second = ValidationIssue(
+        BlockingReason.INVALID_FACT, field_key="k", actual_value=Decimal("NaN")
+    )
+    assert first == second and hash(first) == hash(second)
+    assert len({first, second}) == 1 and [first].count(second) == 1
+    other = ValidationIssue(BlockingReason.INVALID_FACT, field_key="k", actual_value=Decimal("1"))
+    assert first != other
+    assert first != ValidationIssue(
+        BlockingReason.INVALID_FACT, field_key="k", actual_value=Decimal("-NaN")
+    )
 
 
 def test_non_finite_original_value_produces_one_validation_issue() -> None:

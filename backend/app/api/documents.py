@@ -21,9 +21,7 @@ from app.ingestion.files import (
     read_and_hash,
     safe_filename,
 )
-from app.ingestion.imaging import encode_png, render_page_rgb
 from app.ingestion.pdf import open_pdf
-from app.ingestion.pipeline import pdf_overview, run_extraction
 from app.models import (
     Confidentiality,
     Document,
@@ -80,6 +78,8 @@ def upload_document(
     confidentiality: Annotated[Confidentiality, Form()] = Confidentiality.CONFIDENTIAL,
     is_synthetic: Annotated[bool, Form()] = False,
 ) -> Document:
+    from app.ingestion.pipeline import pdf_overview, run_extraction
+
     settings = services.settings
     filename = safe_filename(file.filename or "unnamed")
     try:
@@ -174,6 +174,8 @@ def reextract_document(
     document_id: uuid.UUID, background: BackgroundTasks, services: ServicesDep, db: DbSession
 ) -> Document:
     document = _get_document(db, document_id)
+    from app.ingestion.pipeline import run_extraction
+
     if document.status == DocumentStatus.EXTRACTING:
         raise HTTPException(status_code=409, detail="extraction already in progress")
     background.add_task(
@@ -243,6 +245,11 @@ def page_image(
         with open_pdf(store.get(document.storage_key)) as pdf:
             if not 1 <= page_number <= pdf.page_count:
                 raise HTTPException(status_code=404, detail="page not found")
-            png = encode_png(render_page_rgb(pdf[page_number - 1], dpi))
+            if services.settings.evaluation_only:
+                png = pdf[page_number - 1].get_pixmap(dpi=dpi, alpha=False).tobytes("png")
+            else:
+                from app.ingestion.imaging import encode_png, render_page_rgb
+
+                png = encode_png(render_page_rgb(pdf[page_number - 1], dpi))
         store.put(key, png, "image/png")
     return Response(content=png, media_type="image/png", headers=_IMMUTABLE_CACHE)

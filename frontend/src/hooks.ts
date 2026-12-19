@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
+
+export const WorkspaceVersion = createContext("");
 
 export interface Loaded<T> {
   data: T | null;
@@ -17,6 +19,7 @@ export function useLoad<T>(
   pollWhile?: (data: T) => boolean,
   intervalMs = 1500,
 ): Loaded<T> {
+  const version = useContext(WorkspaceVersion);
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,7 +54,7 @@ export function useLoad<T>(
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, tick, intervalMs]);
+  }, [...deps, tick, intervalMs, version]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, reload };

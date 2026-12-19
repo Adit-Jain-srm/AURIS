@@ -1,9 +1,10 @@
+import { useCanIngest } from "../Session";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, CloudUpload, Upload } from "lucide-react";
 import FileMark from "../workbench/FileMark";
 import FeedbackButton from "../FeedbackButton";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { api, ApiError, demo, type Confidentiality, type DocumentType } from "../api";
+import { api, ApiError, type Confidentiality, type DocumentType } from "../api";
 import {
   DocTypeLabel,
   EmptyState,
@@ -168,6 +169,7 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
 }
 
 export default function Documents() {
+  const canIngest = useCanIngest();
   const docs = useLoad(api.documents, [], (list) => list.some((d) => isBusy(d.status)));
   const navigate = useNavigate();
   const { hash } = useLocation();
@@ -205,24 +207,24 @@ export default function Documents() {
       <PageHeader
         title="Documents"
         subtitle={
-          demo
-            ? "Open a file to inspect the evidence used in the synthetic appraisal."
+          !canIngest
+            ? "Open a file to inspect the evidence used in the appraisal."
             : "Add an offer packet, then select the source files to appraise together."
         }
         actions={
-          !demo && (
+          canIngest && (
             <a className="btn" href="#register">
               Go to registry <ArrowDown size={16} />
             </a>
           )
         }
       />
-      {!demo && <UploadForm onUploaded={docs.reload} />}
+      {canIngest && <UploadForm onUploaded={docs.reload} />}
 
       <section id="register">
         <div className="row-between registry-head">
           <h2>Document registry</h2>
-          {!demo && (
+          {canIngest && (
             <button className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
               {starting ? "Starting…" : selected.size ? `Start run · ${selected.size} selected` : "Start run"}
             </button>
@@ -233,7 +235,8 @@ export default function Documents() {
         {!docs.data && !docs.error && <Loading what="documents" />}
         {docs.data?.length === 0 && (
           <EmptyState title="Nothing registered yet">
-            Upload a file above. Scanned pages are detected and read automatically.
+            {canIngest ? "Upload a file above. Scanned pages are detected and read automatically."
+              : "Documents will appear here after an analyst uploads them."}
           </EmptyState>
         )}
         {docs.data && docs.data.length > 0 && (
@@ -241,7 +244,7 @@ export default function Documents() {
             <table className="table">
               <thead>
                 <tr>
-                  {!demo && <th aria-label="Select" />}
+                  {canIngest && <th aria-label="Select" />}
                   <th>Document</th>
                   <th>Reading status</th>
                   <th>Pages / size</th>
@@ -253,7 +256,7 @@ export default function Documents() {
               <tbody>
                 {docs.data.map((d) => (
                   <tr key={d.id} className={selected.has(d.id) ? "checked-row" : undefined}>
-                    {!demo && (
+                    {canIngest && (
                       <td>
                         <label className="select-doc">
                           <input

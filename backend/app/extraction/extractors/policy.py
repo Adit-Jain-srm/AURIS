@@ -23,23 +23,29 @@ from app.models import DocumentType, ValidationStatus
 _Q = r"[“”\"'’]?"
 _NUM = r"\d+(?:\.\d+)?"
 
-_MAIN_START = re.compile(r"\bvi\.\s+Equity\s*[-–]\s*IPO/FPO/OFS/QIB", re.I)
-_SME_START = re.compile(r"\bvii\.\s+Equity\s+Primary\s+Issuance", re.I)
-_SME_END = re.compile(r"Portfolio\s+wise\s+Risk\s+Limits", re.I)
+_MAIN_START = re.compile(
+    r"\bvi\.\s+Equity\s*[-–]\s*IPO/FPO/OFS/QIB|\bSection\s+A\s*[-–:]\s*Main\s*Board\s+issues", re.I
+)
+_SME_START = re.compile(
+    r"\bvii\.\s+Equity\s+Primary\s+Issuance|\bSection\s+B\s*[-–:]\s*SME\s+issues", re.I
+)
+_SME_END = re.compile(
+    r"Portfolio\s+wise\s+Risk\s+Limits|\bSection\s+C\s*[-–:]\s*Portfolio\s+risk\s+limits", re.I
+)
 
 
 @dataclass(frozen=True)
 class _Rule:
     key: str
     unit: Unit
-    pattern: re.Pattern[str]
+    patterns: tuple[re.Pattern[str], ...]
     group: str
     scope: str  # "mainboard" | "sme" | "any"
     clause: str  # short name of what the clause is
 
 
 def _r(key: str, unit: Unit, pattern: str, group: str, scope: str, clause: str) -> _Rule:
-    return _Rule(key, unit, re.compile(pattern, re.I | re.S), group, scope, clause)
+    return _Rule(key, unit, (re.compile(pattern, re.I | re.S),), group, scope, clause)
 
 
 _RULES: tuple[_Rule, ...] = (
@@ -189,9 +195,84 @@ _RULES: tuple[_Rule, ...] = (
     ),
 )
 
+# A second accepted wording for each clause, written for this project and not taken from any
+# bank document. The synthetic packet and the tests use it, so no sentence of the bank's policy
+# is copied into this repository's documents or tests. The patterns above read the bank's own
+# wording; they are exercised only against the real packet, locally, and never in CI.
+_ALT: dict[tuple[str, str], str] = {
+    ("policy.mainboard.rating_min", "mainboard"): (
+        r"long-?term\s+credit\s+rating\s+of\s+(?P<v>(?:AAA|AA|A|BBB|BB|B)[+-]?)\s+or\s+better,?"
+        r"\s+with\s+a\s+(?:stable|positive)\s+outlook"
+    ),
+    ("policy.mainboard.rating_outlook", "mainboard"): (
+        r"long-?term\s+credit\s+rating\s+of\s+(?:AAA|AA|A|BBB|BB|B)[+-]?\s+or\s+better,?"
+        r"\s+with\s+a\s+(?P<v>stable|positive)\s+outlook"
+    ),
+    ("policy.mainboard.post_issue_mcap_min", "mainboard"): (
+        r"post-?\s*issue\s+market\s+capitali[sz]ation\s+must\s+be\s+at\s+least"
+        r"\s+Rs\.?\s*(?P<v>\d[\d,]*)\s*crores?"
+    ),
+    ("policy.mainboard.profit_years", "mainboard"): (
+        r"reported\s+a\s+profit\s+in\s+each\s+of\s+the\s+last\s+(?P<v>\d+)\s+years"
+    ),
+    ("policy.mainboard.profit_years_tech", "mainboard"): (
+        r"technology-?\s*led\s+companies\s+need\s+only\s+(?P<v>\d+)\s+years"
+    ),
+    ("policy.mainboard.free_float_min_pct", "mainboard"): (
+        rf"free\s+float\s+after\s+listing\s+must\s+be\s+no\s+lower\s+than\s+(?P<v>{_NUM})\s*%"
+    ),
+    ("policy.mainboard.bank_holding_max_pct", "mainboard"): (
+        rf"bank'?s\s+post-?listing\s+stake\s+must\s+stay\s+under\s+(?P<v>{_NUM})\s*%"
+    ),
+    ("policy.mainboard.concentration_max", "mainboard"): (
+        r"allotments?\s+to\s+a\s+single\s+industry\s+or\s+group\s+may\s+not\s+exceed"
+        r"\s+Rs\.?\s*(?P<v>\d[\d,]*)\s+crores?"
+    ),
+    ("policy.mainboard.limit_total_pct_networth", "mainboard"): (
+        rf"total\s+IPO\s+subscriptions\s+may\s+not\s+exceed\s+(?P<v>{_NUM})\s*%"
+        r"\s+of\s+(?:the\s+)?Bank'?s\s+net\s*worth"
+    ),
+    ("policy.mainboard.limit_single_pct_networth", "mainboard"): (
+        rf"no\s+single\s+IPO\s+may\s+take\s+more\s+than\s+(?P<v>{_NUM})\s*%\s+of\s+net\s*worth"
+    ),
+    ("policy.sme.profit_years", "sme"): (
+        r"reported\s+a\s+profit\s+in\s+each\s+of\s+the\s+last\s+(?P<v>\d+)\s+years"
+    ),
+    ("policy.sme.free_float_min_pct", "sme"): (
+        rf"free\s+float\s+after\s+listing\s+must\s+be\s+no\s+lower\s+than\s+(?P<v>{_NUM})\s*%"
+    ),
+    ("policy.sme.bank_holding_max_pct", "sme"): (
+        rf"bank'?s\s+post-?listing\s+stake\s+must\s+stay\s+under\s+(?P<v>{_NUM})\s*%"
+    ),
+    ("policy.sme.limit_pct_networth", "sme"): (
+        rf"SME\s+IPO\s+subscriptions\s+may\s+not\s+exceed\s+(?P<v>{_NUM})\s*%"
+        r"\s+of\s+(?:the\s+)?Bank'?s\s+net\s*worth"
+    ),
+}
+
+
+def _with_alternative(rule: _Rule) -> _Rule:
+    alternative = _ALT.get((rule.key, rule.scope))
+    if alternative is None:
+        return rule
+    return _Rule(
+        rule.key,
+        rule.unit,
+        (*rule.patterns, re.compile(alternative, re.I | re.S)),
+        rule.group,
+        rule.scope,
+        rule.clause,
+    )
+
+
+_RULES = tuple(_with_alternative(rule) for rule in _RULES)
+
 _STOP_LOSS = re.compile(
     rf"Equity-?\s*IPO\s+Mainline\s*/\s*SME\s+Equity\s+Stop\s+Loss\s+(?P<pct>{_NUM})\s*%\s+from\s+(?P<basis>Acquisition\s+Price)",
     re.I,
+)
+_STOP_LOSS_ALT = re.compile(
+    rf"stop\s+loss\s+of\s+(?P<pct>{_NUM})\s*%\s+below\s+the\s+(?P<basis>acquisition\s+price)", re.I
 )
 _STOP_LOSS_DEF = re.compile(
     r"Stop\s+loss\s+shall\s+be\s+computed\s+by\s+comparing\s+the\s+current\s+market\s+price\s+with\s+the\s+book\s+value",
@@ -210,7 +291,7 @@ class PolicyExtractor:
         for rule in _RULES:
             pages = windows.get(rule.scope)
             scoped = Finder(ctx, pages=pages) if pages is not None else finder
-            hit = scoped.first(rule.pattern)
+            hit = next((h for p in rule.patterns if (h := scoped.first(p)) is not None), None)
             if hit is None:
                 em.not_found(rule.key, f"clause not found for {rule.clause} ({rule.scope})")
                 continue
@@ -256,7 +337,7 @@ class PolicyExtractor:
 
     @staticmethod
     def _stop_loss(em: Emitter, finder: Finder) -> None:
-        hit = finder.first(_STOP_LOSS)
+        hit = finder.first(_STOP_LOSS) or finder.first(_STOP_LOSS_ALT)
         if hit is None:
             em.not_found(
                 "policy.stop_loss.pct",

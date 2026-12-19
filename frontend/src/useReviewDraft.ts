@@ -39,9 +39,9 @@ export function useReviewDraft(item: QueueItem, actor: string, comparison: Compa
     comparison?.policy_test?.evaluated_at,
     comparison?.events.map((event) => event.id),
   ]);
-  const key = actor.trim() ? JSON.stringify([scope, actor.trim()]) : scope;
+  const key = JSON.stringify([scope, actor]);
   const initial: Draft = {
-    action: e.details?.rule_id ? "determine" : item.current_field_id ? "confirm" : "correct",
+    action: e.details?.rule_id ? "determine" : item.current_field_id && e.kind !== "validation_failure" ? "confirm" : "correct",
     outcome: "conditional",
     targetId: item.current_field_id ?? "",
     candidateId: "",
@@ -55,13 +55,11 @@ export function useReviewDraft(item: QueueItem, actor: string, comparison: Compa
     busy: false,
   };
   function read(entries: Map<string, Draft>) {
-    // A reviewer may enter their name after they have started typing.
-    return entries.get(key) ?? entries.get(scope) ?? initial;
+    return entries.get(key) ?? initial;
   }
   function update(changes: Partial<Draft> | null) {
     setDrafts((previous) => {
       const next = new Map(previous);
-      if (!previous.has(key)) next.delete(scope);
       if (changes) next.set(key, { ...read(previous), ...changes });
       else next.delete(key);
       return next;

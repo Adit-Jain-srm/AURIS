@@ -93,23 +93,6 @@
   padding: 22px 24px;
   margin-bottom: 24px;
 }
-.reviewer {
-  flex: 0 1 225px;
-}
-.reviewer:only-child {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-.reviewer label {
-  gap: 6px;
-}
-.reviewer .muted {
-  display: block;
-  margin-top: 6px;
-  font-size: 12.5px;
-}
 .review-resume {
   display: flex;
   align-items: center;
@@ -339,9 +322,6 @@
     border-top: 1px solid var(--line);
     padding: 16px 0 0;
     margin-top: 16px;
-  }
-  .reviewer:only-child {
-    display: block;
   }
   .shell .run-totals .tile-label {
     font-size: 12px;

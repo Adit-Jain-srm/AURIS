@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -103,10 +103,18 @@ class Settings(BaseSettings):
     # Where LangGraph checkpoints are kept when the database is SQLite. Unset: next to the
     # SQLite database file. (PostgreSQL deployments keep checkpoints in PostgreSQL.)
     checkpoint_path: Path | None = None
-    # Who may approve a run as the checker in maker-checker sign-off. Empty: nobody can, so
-    # nothing is ever released by accident. There is no login yet: the actor is self-declared,
-    # so this is a guard against mistakes, not an access control.
+    # Staff identities are exact, lower-case account names. Only listed staff may check.
+    staff_passwords: dict[str, str] = Field(default_factory=dict, repr=False)
     authorized_approvers: list[str] = []
+    session_db: Path = Path("./var/sessions.db")
+    guest_access: bool = True
+    # Never enabled on a server that has a private team workspace.
+    evaluation_only: bool = False
+
+    @field_validator("authorized_approvers")
+    @classmethod
+    def normalize_approvers(cls, names: list[str]) -> list[str]:
+        return [name.strip().lower() for name in names if name.strip()]
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
