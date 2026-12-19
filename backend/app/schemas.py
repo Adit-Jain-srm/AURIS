@@ -22,6 +22,8 @@ from app.models import (
     PageKind,
     PolicyOutcome,
     ReviewAction,
+    ReviewCaseStatus,
+    ReviewDisposition,
     RunStatus,
     Severity,
     SignOffStage,
@@ -250,7 +252,40 @@ class ReviewEventRead(ReviewEventCreate, ORMModel):
     id: uuid.UUID
     run_id: uuid.UUID | None
     exception_id: uuid.UUID | None
+    review_case_id: uuid.UUID | None = None
+    case_revision: int | None = None
+    actor_ref: str | None = None
     created_at: UtcDatetime
+
+
+class ReviewCaseRead(ORMModel):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    target_kind: str
+    target_key: str
+    generation_id: uuid.UUID
+    generation_sha256: str
+    finding_id: uuid.UUID | None
+    fact_id: uuid.UUID | None
+    policy_batch_id: uuid.UUID | None
+    anchor_schema_version: str
+    anchor_payload: str
+    anchor_sha256: str
+    status: ReviewCaseStatus
+    disposition: ReviewDisposition
+    revision: int
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class ReviewCaseEventAppend(BaseModel):
+    expected_revision: int = Field(ge=0)
+    # Opaque caller reference only; this contract does not authenticate or authorize it.
+    actor_ref: str = Field(min_length=1, max_length=128)
+    action: ReviewAction
+    rationale: str = Field(min_length=3)
+    status: ReviewCaseStatus
+    disposition: ReviewDisposition
 
 
 # --------------------------------------------------------------------------- system
