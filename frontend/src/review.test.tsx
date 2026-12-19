@@ -93,7 +93,18 @@ const narrative: NarrativeState = {
 
 const posted: { url: string; body: unknown }[] = [];
 
-function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
+const event = {
+  id: "e9", run_id: run.id, exception_id: null, actor: "analyst@example", action: "comment",
+  target_type: "run", target_id: run.id, before: null, after: null, rationale: "checked the cover page",
+  created_at: "2026-12-15T11:00:00Z",
+};
+
+function route(
+  readings: Comparison = comparison,
+  items: ReviewQueue = queue,
+  events: unknown[] = [],
+  chain: unknown = { valid: true, total: 0, chained: 0, unchained: 0, head: null, problems: [] },
+) {
   posted.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -126,7 +137,8 @@ function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
         [`${base}/review/exceptions/x1`]: readings,
         [`${base}/review/evidence`]: comparison.evidence,
                 [`${base}/signoff`]: signoff,
-        [`${base}/review/events`]: [],
+        [`${base}/review/events`]: events,
+        [`${base}/review/audit-chain`]: chain,
         [`${base}/narrative`]: narrative,
         [`${base}/lineage`]: { run_id: run.id, focus: null, nodes: [], edges: [] },
         [`${base}/checkpoint`]: { thread_id: run.thread_id, checkpoint_id: "c", next: ["await_review"], checkpoints: 12, review_rounds: 0, durable: true },
@@ -249,6 +261,23 @@ describe("Review", () => {
     expect(within(outcomes).getByText("fail")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve as checker" })).not.toBeInTheDocument();
+  });
+
+  it("says the decision history is intact when its hash chain checks out", async () => {
+    route(comparison, queue, [event], {
+      valid: true, total: 1, chained: 1, unchained: 0, head: "3f9a1c0b7e22d4a1", problems: [],
+    });
+    render(<Workspace />);
+    expect(await screen.findByText(/Audit trail intact: 1 decision linked by hash \(head 3f9a1c0b7e22/)).toBeInTheDocument();
+  });
+
+  it("warns when the decision history no longer matches its hashes", async () => {
+    route(comparison, queue, [event], {
+      valid: false, total: 1, chained: 1, unchained: 0, head: null,
+      problems: ["event 1 was changed: its hash does not match its content"],
+    });
+    render(<Workspace />);
+    expect(await screen.findByText(/Audit trail broken: event 1 was changed/)).toBeInTheDocument();
   });
 
   it("only offers checker controls to a configured reviewer", async () => {

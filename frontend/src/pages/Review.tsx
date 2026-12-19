@@ -597,11 +597,22 @@ function Queue({
 
 function DecisionLog({ runId, version }: { runId: string; version: string }) {
   const events = useLoad(() => reviewApi.events(runId), [runId, version]);
+  // The static demo has no chain check; a missing answer simply hides the line.
+  const chain = useLoad(() => (demo ? Promise.resolve(null) : reviewApi.auditChain(runId)), [runId, version]);
   if (events.error) return <ErrorNote message={events.error} onRetry={events.reload} />;
   if (!events.data?.length) return null;
+  const linked = chain.data && chain.data.chained > 0 ? chain.data : null;
   return (
     <details className="decision-log">
       <summary>Decision history ({events.data.length})</summary>
+      {linked && (
+        <p className={linked.valid ? "small muted" : "note note-warn"} role="status">
+          {linked.valid
+            ? `Audit trail intact: ${linked.chained} decision${linked.chained === 1 ? "" : "s"} linked by hash`
+              + ` (head ${linked.head?.slice(0, 12)}…).`
+            : `Audit trail broken: ${linked.problems.join(" ")}`}
+        </p>
+      )}
       <ol className="audit">
         {[...events.data].reverse().map(event => (
           <li key={event.id}>

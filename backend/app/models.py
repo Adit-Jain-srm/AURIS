@@ -29,11 +29,14 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     event,
+    inspect,
+    select,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, Mapper, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Mapper, Session, aliased, mapped_column, relationship
 
+from app.audit_chain import GENESIS, content_of, digest
 from app.db import Base
 
 JSONType = JSON().with_variant(JSONB(), "postgresql")
@@ -490,6 +493,7 @@ class ReviewEvent(Base):
     """Append-only audit record of every human decision. Never updated or deleted."""
 
     __tablename__ = "review_events"
+    __table_args__ = (Index("ix_review_events_prev_hash", "prev_hash"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("runs.id"))
@@ -502,6 +506,10 @@ class ReviewEvent(Base):
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
     rationale: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # A tamper-evident chain over the events of one run (see app/audit_chain.py). Events from
+    # before the chain existed have no hashes.
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    event_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class SignOff(Base):
@@ -610,6 +618,46 @@ class ChangePropagation(Base):
 
 class AppendOnlyViolation(RuntimeError):
     pass
+
+
+def _chain_head(session: Session, run_id: uuid.UUID) -> str:
+    """The latest chained event of a run: the one no other event names as its predecessor."""
+    later = aliased(ReviewEvent)
+    head = session.scalars(
+        select(ReviewEvent.event_hash)
+        .where(
+            ReviewEvent.run_id == run_id,
+            ReviewEvent.event_hash.is_not(None),
+            ~select(later.id).where(later.prev_hash == ReviewEvent.event_hash).exists(),
+        )
+        .order_by(ReviewEvent.created_at.desc(), ReviewEvent.id.desc())
+        .limit(1)
+    ).first()
+    return head or GENESIS
+
+
+@event.listens_for(Session, "before_flush")
+def _chain_review_events(session: Session, _context: Any, _instances: Any) -> None:
+    """Give each new event of a run the hash of its predecessor, in the order they were added."""
+    fresh = [
+        obj
+        for obj in session.new
+        if isinstance(obj, ReviewEvent) and obj.run_id is not None and obj.event_hash is None
+    ]
+    if not fresh:
+        return
+    fresh.sort(key=lambda obj: inspect(obj).insert_order or 0)
+    heads: dict[uuid.UUID, str] = {}
+    with session.no_autoflush:
+        for item in fresh:
+            item.id = item.id or uuid.uuid4()
+            item.created_at = item.created_at or utcnow()
+            assert item.run_id is not None
+            if item.run_id not in heads:
+                heads[item.run_id] = _chain_head(session, item.run_id)
+            item.prev_hash = heads[item.run_id]
+            item.event_hash = digest(content_of(item), item.prev_hash)
+            heads[item.run_id] = item.event_hash
 
 
 @event.listens_for(ReviewEvent, "before_update")

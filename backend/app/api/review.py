@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import DbSession, ServicesDep, actor_for
+from app.audit_chain import verify_run
 from app.models import (
     ChangePropagation,
     Evidence,
@@ -42,6 +43,7 @@ from app.review.facts import active_canonical, chain_of, matches_exception
 from app.review.gates import gate_category, open_gates, summarize
 from app.review.lineage import RULES, build_lineage, focus
 from app.schemas import (
+    AuditChainRead,
     ChangePropagationRead,
     ComparisonRead,
     Decision,
@@ -400,6 +402,13 @@ def fact_history(run_id: uuid.UUID, field_id: uuid.UUID, db: DbSession) -> FactH
             ReviewEventRead.model_validate(e) for e in _events_for(db, run_id) if e.target_id in ids
         ],
     )
+
+
+@router.get("/review/audit-chain", response_model=AuditChainRead)
+def audit_chain(run_id: uuid.UUID, db: DbSession) -> dict[str, Any]:
+    """Recompute the run's event hashes: any change made outside the app breaks the chain."""
+    _run(db, run_id)
+    return verify_run(db, run_id).as_dict()
 
 
 @router.get("/review/events", response_model=list[ReviewEventRead])

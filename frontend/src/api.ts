@@ -596,8 +596,18 @@ function post<T>(path: string, body: unknown): Promise<T> {
 type Who = { actor: string; rationale: string };
 type SignOffDecision = Who & { expected_version: string };
 
+export interface AuditChain {
+  valid: boolean;
+  total: number;
+  chained: number;
+  unchained: number;
+  head: string | null;
+  problems: string[];
+}
+
 export const reviewApi = {
   events: (id: string) => request<ReviewEventRow[]>(`/runs/${id}/review/events`),
+  auditChain: (id: string) => request<AuditChain>(`/runs/${id}/review/audit-chain`),
   searchEvidence: (runId: string, query: string) =>
     request<EvidenceRead[]>(`/runs/${runId}/review/evidence?q=${encodeURIComponent(query)}`),
   queue: (runId: string) => request<ReviewQueue>(`/runs/${runId}/review/queue`),

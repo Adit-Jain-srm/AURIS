@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from app.audit_chain import verify_records
 from app.exports.data import TEMPLATE_VERSION, ExportData
 from app.exports.ic_note import build_ic_note
 from app.exports.workbook import build_review_report, build_workbook
@@ -123,6 +124,9 @@ def build_audit(data: ExportData, release: Mapping[str, Any] | None = None) -> b
             for d in data.documents
         ],
         "review_event_ids": [event["id"] for event in events],
+        # The head hash anchors the chain: keep a released package, and a later edit, deletion
+        # or truncation of the recorded events shows up against it.
+        "audit_chain": verify_records(events).as_dict(),
         "outputs": {
             name: {"sha256": hashlib.sha256(content).hexdigest(), "size_bytes": len(content)}
             for name, content in outputs.items()

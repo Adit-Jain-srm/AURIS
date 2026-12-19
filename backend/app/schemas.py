@@ -256,6 +256,20 @@ class ReviewEventRead(ReviewEventCreate, ORMModel):
     run_id: uuid.UUID | None
     exception_id: uuid.UUID | None
     created_at: UtcDatetime
+    # The tamper-evident chain: absent on events older than the chain.
+    prev_hash: str | None = None
+    event_hash: str | None = None
+
+
+class AuditChainRead(BaseModel):
+    """Whether a run's review events still form an unbroken hash chain."""
+
+    valid: bool
+    total: int
+    chained: int
+    unchained: int
+    head: str | None
+    problems: list[str]
 
 
 # --------------------------------------------------------------------------- system
