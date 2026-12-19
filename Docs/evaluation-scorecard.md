@@ -9,7 +9,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 | Criterion | Weight | Target | Result | Status |
 |---|---:|---|---|---|
 | Extraction | 20% | ≥ 95% of mandatory fields | **57 / 57** mandatory key facts and **114 / 114** key facts match, hand-verified; **54 / 54** mandatory fields found | Measured on a development set (see limits) |
-| Numerical accuracy | 20% | 100% formula-driven | All metrics are exact-Decimal formulas; **254** known-answer and boundary tests; **17 / 19** compute on the real packet, 2 refuse (missing input). The 19 count the four exposure headroom metrics from a pull request still open at the time of writing (15 are on `main`) | Measured; LibreOffice recalculation not yet run |
+| Numerical accuracy | 20% | 100% formula-driven | All metrics are exact-Decimal formulas; **254** known-answer and boundary tests; **17 / 19** compute on the real packet, 2 refuse (missing input); **16 / 16** spreadsheet check formulas recalculated in LibreOffice match the engine exactly (difference 0), and CI repeats this on every change | Measured |
 | Traceability | 15% | 100% of material facts cited | **590 / 590** canonical facts of the real run are cited to a document of the run, with a page and region; page images retrieve for **585 / 585** PDF facts (the other 5 are slide text); the cited region prints the value for **562 / 590** on a strict check, and the 28 misses are all explained, none a wrong citation (below); **114 / 114** key facts cite the expected page | Measured |
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
 | Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
@@ -45,11 +45,14 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
   valuation, share capital, anchor, exposure headroom, units and persistence.
 - Hand-checked on the synthetic packet: revenue growth, PAT growth, PAT margin, ROE, debt to
   equity and the four exposure headroom metrics.
-- Every computed metric has an independent spreadsheet formula (16 / 16 on the synthetic packet),
-  evaluated separately from the engine in the test suite. **LibreOffice recalculation of the real
-  workbook has not run** (it needs Docker): `python -m app.devtools.mvp --recalculate`.
-- Real packet: **17 / 19** metrics compute. Free float and bank holding refuse because the
-  post-offer shareholding table is not extracted.
+- Every computed metric has an independent spreadsheet formula (16 / 16 on the synthetic packet).
+- **LibreOffice recalculation (19 Dec):** `python -m app.devtools.mvp --recalculate` has LibreOffice
+  recalculate the generated workbook. All **16 / 16** check rows are live formulas whose recalculated
+  value equals the engine's exact Decimal result (difference 0). CI runs the same check on every
+  change. It uses the synthetic packet; the real workbook was not recalculated.
+- Real packet: **17 / 19** metrics compute. Free float and bank holding refuse because no source
+  document states their inputs: the RHP's post-offer shareholding table is [●] until the offer is
+  final, and the bank's holding and proposed allotment are the analyst's inputs.
 
 ## Traceability
 
@@ -104,8 +107,8 @@ classify by pattern were opened and read by hand. The other 16 were classified b
 3. **No time-saved result.** The machine side is measured (2.69 min); a like-for-like manual versus assisted timing, with the reviewer's stopwatch time, has not been run.
 4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
 5. **Access** uses individual password accounts and a configured approver list. Guest decisions are isolated from staff work.
-6. LibreOffice recalculation, IC Note section-population percentage and an independent
-   security audit remain outstanding.
+6. The IC Note section-population percentage and an independent security audit remain
+   outstanding.
 
 ## Reproduce
 
