@@ -1,0 +1,602 @@
+.trace {
+  justify-self: end;
+  align-self: center;
+  width: 100%;
+  max-width: 620px;
+  /* Leave with the headline as the next section slides up, instead of being cut in half. */
+  transform: translate3d(0, calc(-30svh * var(--sp, 0)), 0) scale(calc(1 - 0.08 * var(--sp, 0)));
+  opacity: calc(1 - 1.1 * var(--sp, 0));
+  transform-origin: 50% 0;
+}
+
+/* A deep sky, with the page above and the workbook below */
+.trace-board {
+  position: relative;
+  isolation: isolate;
+  /* clip, not hidden: focus must never scroll the board's contents */
+  overflow: clip;
+  display: grid;
+  gap: clamp(64px, 9svh, 92px);
+  padding: clamp(20px, 2.2vw, 30px) clamp(20px, 2.2vw, 30px) 18px;
+  border-radius: 28px;
+  transform: perspective(1400px) rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg));
+  transition: transform 0.7s var(--out);
+  background:
+    radial-gradient(120% 70% at 85% 0%, #5fc4fb66, transparent 60%),
+    radial-gradient(90% 60% at 0% 100%, #9fdcff55, transparent 60%),
+    linear-gradient(176deg, #064a8c, #0b64ae 38%, #1f8ad3 72%, #5bb9ef);
+  box-shadow: 0 40px 80px -42px #05325f99;
+}
+/* Light falling across the panel, slow enough to feel like weather */
+.trace-board::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: -1;
+  background: conic-gradient(from 200deg at 60% 40%, #ffffff00, #ffffff14 12%, #ffffff00 22%);
+  animation: drift 16s ease-in-out infinite alternate;
+}
+.trace-board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/grain.svg");
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+}
+@keyframes drift {
+  to {
+    transform: rotate(14deg) translateX(4%);
+  }
+}
+
+/* The page, seen through a lens that scrolls to the cited line */
+.lens {
+  position: relative;
+  z-index: 1;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 1px 0 #ffffffb0 inset,
+    0 24px 40px -22px #031e3b99;
+  transform: rotate(-0.6deg);
+}
+.lens-head,
+.cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #edf2f5;
+  font: 500 11.5px/1.3 var(--mono);
+  color: #6a7176;
+}
+.lens-head span:first-child,
+.cell-head span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+}
+.lens-head b {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--ink);
+  animation: tick-in 0.4s var(--out);
+}
+.lens-view {
+  position: relative;
+  height: clamp(150px, 21svh, 196px);
+  overflow: hidden;
+  mask: linear-gradient(#0000, #000 26%, #000 74%, #0000);
+}
+.lens-page {
+  padding: 46px 22px 46px 14px;
+  transition: transform 0.62s cubic-bezier(0.65, 0, 0.35, 1);
+  font: 500 clamp(12.5px, 1.02vw, 14.5px) / 1.6 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 0.005em;
+  color: #2b2f31;
+}
+.line {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 12px;
+  padding: 3px 0;
+  opacity: 0.26;
+  filter: blur(0.4px);
+  transition:
+    opacity 0.5s,
+    filter 0.5s;
+}
+.line.on {
+  opacity: 1;
+  filter: none;
+}
+.ln {
+  font: 500 11px/2.05 var(--mono);
+  color: #93a0a8;
+  text-align: right;
+}
+.line.on .ln {
+  color: var(--accent);
+}
+.redact {
+  display: inline-block;
+  width: 10em;
+  height: 1.1em;
+  vertical-align: -0.2em;
+  background: #141516;
+}
+.src {
+  font-weight: inherit;
+  border-radius: 3px;
+}
+.src.lit {
+  color: #1b1d1e;
+  font-weight: 700;
+  background: linear-gradient(#ffd866, #ffd866) no-repeat 0 0 / 100% 100%;
+  box-shadow:
+    -3px 0 0 #ffd866,
+    3px 0 0 #ffd866;
+  animation: marker 0.5s 0.42s var(--out) both;
+}
+@keyframes marker {
+  from {
+    background-size: 0% 100%;
+    box-shadow: none;
+  }
+}
+
+/* The wire, only ever across open sky */
+.wires {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.wires .wire {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: draw 0.55s 0.1s var(--out) both;
+}
+.wires .port {
+  fill: #ffd866;
+  stroke: #fff;
+  stroke-width: 2.5;
+  animation: fade-in 0.25s both;
+}
+.wires .spark {
+  fill: #ffd866;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The workbook cell */
+.cell {
+  position: relative;
+  z-index: 1;
+  width: 86%;
+  margin-left: auto;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 0 0 6px #ffffff2e,
+    0 30px 50px -24px #031e3bb3;
+  transition: opacity 0.4s;
+}
+.cell-tab {
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: #e6f4fd;
+  color: var(--accent);
+}
+.cell-body {
+  display: grid;
+  gap: 2px;
+  padding: 16px 22px 20px;
+}
+.cell-body small {
+  font-size: 14px;
+  font-weight: 650;
+  color: #555a5e;
+  animation: rise-in 0.45s 0.15s var(--out) both;
+}
+.film .cell-body strong {
+  font-size: clamp(40px, 4.2vw, 64px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.film .cell-body p {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: #60666a;
+}
+.cell:not(.landed) .cell-body :is(strong, p) {
+  opacity: 0;
+}
+.cell.landed {
+  animation: bump 0.55s var(--out);
+}
+.cell.landed .cell-body strong {
+  animation: land-in 0.5s var(--out);
+}
+.cell.landed .cell-body p {
+  animation: rise-in 0.45s 0.25s var(--out) both;
+}
+.cell-body p span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+}
+.cell-body .formula {
+  font: 600 14px/1.6 var(--mono);
+  color: var(--ink);
+}
+.cell-body .formula mark {
+  background: #ffe7a3;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--ink);
+}
+.cell-body .formula span {
+  font: 550 12.5px var(--sans);
+  color: #60666a;
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+/* Story-style progress */
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: calc(-1 * clamp(64px, 9svh, 92px) + 18px);
+}
+.film .steps button {
+  flex: 1;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.steps i {
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff40;
+  transition: background-color 0.2s;
+}
+.steps button:hover i {
+  background: #ffffff80;
+}
+.steps i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.steps .done i::after,
+.steps .on i::after {
+  transform: none;
+}
+.steps .run i::after {
+  animation: fill var(--step) linear both;
+}
+.steps button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.steps .count {
+  margin-left: 8px;
+  font: 500 11.5px var(--mono);
+  color: #e3f4fe;
+  white-space: nowrap;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Caption */
+.trace-foot {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 56px;
+  padding: 12px 4px 0;
+}
+.trace-reading {
+  margin-right: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  line-height: 1.3;
+}
+.trace-reading span {
+  font-size: 14px;
+  font-weight: 650;
+  color: #4b5054;
+}
+.trace-reading strong {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.trace-reading small {
+  flex-basis: 100%;
+  font: 500 12px/1.5 var(--mono);
+  color: var(--accent);
+}
+.film .source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid #a3a7aa;
+  border-radius: 40px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.source-link:hover {
+  border-color: var(--brand);
+  color: var(--accent);
+}
+
+/* Light that follows the pointer */
+.sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(420px circle at var(--lx, 75%) var(--ly, 15%), #ffffff30, transparent 65%);
+  transition: background-position 0.3s;
+}
+
+/* The figure in flight */
+.chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: #ffd866;
+  color: #1b1d1e;
+  font: 800 clamp(13px, 1.05vw, 15px) / 1.3 var(--sans);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.flying .src.lit {
+  animation: none;
+  background-size: 100% 100%;
+  opacity: 0.55;
+  transition: opacity 0.3s;
+}
+
+/* The landing */
+.ripple {
+  position: absolute;
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  border: 2px solid #ffd866;
+  pointer-events: none;
+  animation: ripple 0.9s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.ripple::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  animation: ripple 0.9s 0.12s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.flash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px #ffd866,
+    0 0 46px 4px #ffd86699;
+  animation: flash 1.1s ease-out forwards;
+}
+@keyframes ripple {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(9);
+    opacity: 0;
+  }
+}
+@keyframes flash {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes bump {
+  30% {
+    transform: translateY(3px) scale(1.012);
+  }
+}
+@keyframes land-in {
+  from {
+    transform: scale(1.14);
+    filter: blur(3px);
+    opacity: 0.4;
+  }
+}
+
+@media (max-width: 960px) {
+  .trace {
+    transform: none;
+    opacity: 1;
+    justify-self: center;
+    max-width: 600px;
+  }
+}
+@media (max-width: 560px) {
+  .trace-board {
+    gap: 58px;
+  }
+  .cell {
+    width: 94%;
+  }
+  .steps {
+    margin-top: -40px;
+  }
+  .trace-foot {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-board::before,
+  .lens-page,
+  .line,
+  .src.lit,
+  .wires *,
+  .cell-body *,
+  .lens-head b,
+  .cell,
+  .trace-board {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Source dialog */
+body:has(.source-dialog[open]) {
+  overflow: hidden;
+}
+.source-dialog {
+  width: min(92vw, 710px);
+  max-height: 90svh;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  color: var(--ink);
+  box-shadow: 0 28px 76px #0e0e0f4d;
+}
+.source-dialog > div {
+  padding: clamp(22px, 5vw, 40px);
+}
+.source-dialog::backdrop {
+  background: #0d0d0e67;
+  backdrop-filter: blur(6px);
+}
+.film .source-dialog h2 {
+  margin: 22px 0 6px;
+  font-size: 1.6rem;
+  line-height: 1.15;
+  letter-spacing: -0.05em;
+}
+.film .source-dialog p:not(.eyeline) {
+  margin-bottom: 18px;
+}
+.scan-proof {
+  position: relative;
+  border: 1px solid #d4d6d7;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.scan-proof img {
+  width: 100%;
+  display: block;
+  height: auto;
+}
+.scan-proof span {
+  position: absolute;
+  left: 3%;
+  height: 3.7%;
+  background: #ffda72;
+  mix-blend-mode: multiply;
+  animation: ink-in 0.42s var(--out);
+}
+.source-dialog blockquote {
+  margin: 16px 0;
+  background: #f1f6f9;
+  padding: 16px;
+  border-radius: 10px;
+  font: 500 0.82rem/1.9 var(--mono);
+}
+.source-dialog mark {
+  background: #ffdf9b;
+  color: var(--ink);
+  box-shadow:
+    3px 0 #ffdf9b,
+    -3px 0 #ffdf9b;
+}
+.close-source {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+@keyframes ink-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}

@@ -243,7 +243,7 @@ describe("Review", () => {
     expect(await screen.findByText(/survives a restart/)).toBeInTheDocument();
     const items = await screen.findByRole("list", { name: "Queue items" });
     expect(within(items).getByText("Upper band disagrees")).toBeInTheDocument();
-    expect(within(items).getByText(/Material conflict/)).toBeInTheDocument();
+    expect(within(items).getByRole("button", { name: /Upper band disagrees/ })).toHaveAttribute("title", expect.stringMatching(/two sources disagree/));
     const outcomes = await screen.findByRole("table", { name: "Policy outcomes" });
     expect(within(outcomes).getByText("Pending")).toBeInTheDocument();
     expect(within(outcomes).getByText("fail")).toBeInTheDocument();
@@ -287,7 +287,7 @@ describe("Review", () => {
     render(<Workspace />);
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
-    expect(within(panel).getByText("104")).toBeInTheDocument(); // the competing reading is shown
+    expect(within(panel).getAllByText(/104/).length).toBeGreaterThan(0); // the competing reading is shown
     expect(within(panel).getByAltText("Source region on page 1")).toBeInTheDocument();
 
     await user.click(within(panel).getByRole("button", { name: "Record decision" }));

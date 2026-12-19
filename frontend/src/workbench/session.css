@@ -1,7 +1,7 @@
 .access {
   min-height: 100svh;
   color: var(--ink);
-  background: radial-gradient(ellipse at 85% 10%, #e8e3fc, transparent 52%), var(--bg);
+  background: radial-gradient(ellipse at 85% 10%, #d0eafa, transparent 52%), var(--bg);
   padding: 25px clamp(18px, 6vw, 96px) 56px;
 }
 .access header,
@@ -65,7 +65,7 @@
   font: inherit;
   border: 1px solid var(--line);
   background: var(--panel);
-  box-shadow: 0 6px 38px -15px #341e5024;
+  box-shadow: 0 6px 38px -15px #282a2b24;
   padding: clamp(22px, 3vw, 34px);
   border-radius: 22px;
   cursor: pointer;
@@ -76,7 +76,7 @@
 .scenario-list button:hover,
 .scenario-list button:focus-visible {
   border-color: var(--brand);
-  box-shadow: 0 10px 35px -16px #341e5050;
+  box-shadow: 0 10px 35px -16px #282a2b50;
 }
 .scenario-list button:disabled {
   cursor: progress;
@@ -161,7 +161,7 @@
   border-radius: 16px;
   margin: 0;
   inset: 70px max(4vw, (100% - 1344px) / 2) auto auto;
-  box-shadow: 0 16px 40px #31244d26;
+  box-shadow: 0 16px 40px #2a2c2d26;
   overflow-wrap: anywhere;
 }
 #account-menu:popover-open {

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowRight, ArrowUpRight, FileSearch, Menu, X } from "lucide-react";
-import { Contours } from "../landing/Contours";
 import Logo from "../landing/Logo";
+import Impact from "../landing/Impact";
 import Outputs from "../landing/Outputs";
 import Proof from "../landing/Proof";
+import Showcase from "../landing/Showcase";
 import { useFilm } from "../landing/useFilm";
-import Magnifier from "../magnifier/Magnifier";
+import Trace from "../trace/Trace";
 import "./landing.css";
+import "../landing/showcase.css";
 
 export default function Landing() {
   const root = useRef<HTMLDivElement>(null);
@@ -87,10 +89,6 @@ export default function Landing() {
       <main>
         <section id="overview" aria-labelledby="intro-title">
           <div className="hero-stage">
-            <div className="engraving" aria-hidden="true">
-              <Contours />
-              <Contours reverse />
-            </div>
             <div className="hero-content story-width">
               <div className="hero-copy">
                 <div className="edition">
@@ -114,10 +112,9 @@ export default function Landing() {
                     <FileSearch size={20} /> Explore example
                   </a>
                 </div>
+                <Impact />
               </div>
-              <div className="hero-art">
-                <Magnifier />
-              </div>
+              <Trace />
               <div className="hero-base">
                 <a href="#method">
                   <span>
@@ -125,14 +122,12 @@ export default function Landing() {
                   </span>{" "}
                   Scroll to explore
                 </a>
-                <span className="sample-caption">
-                  Fig. 01 <i /> Synthetic price band notice
-                </span>
               </div>
             </div>
           </div>
         </section>
         <Proof />
+        <Showcase />
         <Outputs />
       </main>
       {leaving && <div className="page-turn" aria-hidden="true" />}

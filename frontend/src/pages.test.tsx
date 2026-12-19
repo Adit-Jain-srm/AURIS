@@ -191,7 +191,7 @@ describe("Documents", () => {
     expect(submit).toBeEnabled();
   });
 
-  it("lists documents with a synthetic label and a shortened hash", async () => {
+  it("lists documents with a synthetic label, keeping the hash out of the way", async () => {
     route({ "/api/documents": [doc] });
     render(
       <MemoryRouter>
@@ -200,7 +200,8 @@ describe("Documents", () => {
     );
     const row = (await screen.findByRole("link", { name: "synthetic_rhp.pdf" })).closest("tr")!;
     expect(within(row).getByText("SYNTHETIC")).toBeInTheDocument();
-    expect(within(row).getByText("aaaaaaaa…aaaaaa")).toBeInTheDocument();
+    expect(within(row).queryByText("aaaaaaaa…aaaaaa")).not.toBeInTheDocument();
+    expect(within(row).getByTitle(/SHA-256 a{64}/)).toBeInTheDocument();
     expect(within(row).getByText("Read")).toBeInTheDocument();
   });
 
@@ -212,6 +213,27 @@ describe("Documents", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText("Nothing registered yet")).toBeInTheDocument();
+  });
+
+  it("searches the registry and selects every readable file at once", async () => {
+    const user = userEvent.setup();
+    const word = { ...doc, id: "w", filename: "notes.docx", doc_type: "other", status: "unsupported" } as DocumentRead;
+    const rating = { ...doc, id: "r", filename: "rating.pdf", doc_type: "rating_rationale" } as DocumentRead;
+    route({ "/api/documents": [doc, word, rating] });
+    render(
+      <MemoryRouter>
+        <Documents />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("link", { name: "synthetic_rhp.pdf" });
+    await user.click(screen.getByRole("checkbox", { name: "Select all readable files" }));
+    expect(screen.getByRole("checkbox", { name: "Select synthetic_rhp.pdf" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select rating.pdf" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select notes.docx" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+    await user.type(screen.getByLabelText("Search documents"), "rating");
+    expect(screen.getByText("1 of 3 files")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "synthetic_rhp.pdf" })).not.toBeInTheDocument();
   });
 
   it("disables run creation until a document is selected", async () => {

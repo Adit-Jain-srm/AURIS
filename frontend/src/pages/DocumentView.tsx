@@ -15,6 +15,7 @@ import {
 } from "../components";
 import { bboxToPercent, formatBytes, formatDateTime, isBusy, methodLabel } from "../format";
 import { useLoad } from "../hooks";
+import PageWindow from "../workbench/PageWindow";
 
 function EvidencePanel({
   evidence,
@@ -45,51 +46,46 @@ function EvidencePanel({
   return (
     <aside className="card evidence-panel" aria-label="Selected evidence">
       <div className="row-between">
-        <h3>Evidence</h3>
-        <button className="btn btn-small" onClick={onClose}>
+        <h3>Source</h3>
+        <button className="btn btn-small btn-ghost" onClick={onClose} aria-label="Close">
           Close
         </button>
       </div>
       <p className="evidence-text">{evidence.text}</p>
-      <dl className="meta">
-        <dt>Evidence ID</dt>
-        <dd>
-          <code>{evidence.id}</code>{" "}
-          <FeedbackButton
-            type="button"
-            className="btn-small"
-            icon={Copy}
-            state={result}
-            label="Copy"
-            pending="Copying…"
-            success="Copied"
-            failure="Copy failed"
-            onClick={copy}
-          />
-        </dd>
-        <dt>Page</dt>
-        <dd>
-          {evidence.page_number} ({slide ? "slide" : "original PDF page"})
-        </dd>
-        <dt>Found by</dt>
-        <dd>{methodLabel(evidence.method, evidence.confidence)}</dd>
-        <dt>Box (pt)</dt>
-        <dd>{evidence.bbox.map((v) => v.toFixed(1)).join(", ")}</dd>
-        <dt>Document hash</dt>
-        <dd>
-          <code title={evidence.document_sha256}>{evidence.document_sha256.slice(0, 16)}…</code>
-        </dd>
-      </dl>
       {!slide && (
-        <>
-          <p className="small muted">Source image of this region:</p>
-          <img
-            className="crop"
-            src={api.evidenceCropUrl(evidence.id)}
-            alt={`Source crop for: ${evidence.text}`}
-          />
-        </>
+        <div className="evidence-crop">
+          <PageWindow evidence={evidence} />
+        </div>
       )}
+      <p className="evidence-where">
+        {slide ? "Slide" : "Page"} {evidence.page_number} · {methodLabel(evidence.method, evidence.confidence)}
+      </p>
+      <details className="evidence-tech">
+        <summary>Technical details</summary>
+        <dl className="meta">
+          <dt>Evidence ID</dt>
+          <dd>
+            <code>{evidence.id}</code>{" "}
+            <FeedbackButton
+              type="button"
+              className="btn-small"
+              icon={Copy}
+              state={result}
+              label="Copy"
+              pending="Copying…"
+              success="Copied"
+              failure="Copy failed"
+              onClick={copy}
+            />
+          </dd>
+          <dt>Position (pt)</dt>
+          <dd>{evidence.bbox.map((v) => v.toFixed(1)).join(", ")}</dd>
+          <dt>Document hash</dt>
+          <dd>
+            <code title={evidence.document_sha256}>{evidence.document_sha256.slice(0, 16)}…</code>
+          </dd>
+        </dl>
+      </details>
     </aside>
   );
 }
@@ -274,7 +270,9 @@ export default function DocumentView() {
         title={d.filename}
         subtitle={
           <>
-            <DocTypeLabel doc={d} /> · {formatBytes(d.size_bytes)} · added {formatDateTime(d.ingested_at)}
+            <span title={[d.status_detail, `SHA-256 ${d.sha256}`].filter(Boolean).join("\n")}>
+              <DocTypeLabel doc={d} /> · {formatBytes(d.size_bytes)} · added {formatDateTime(d.ingested_at)}
+            </span>
           </>
         }
         actions={
@@ -283,17 +281,13 @@ export default function DocumentView() {
           </a>
         }
       />
-      <div className="chips">
-        <span className="small muted">{d.status_detail}</span>
-      </div>
-      <p className="small muted">
-        SHA-256 <code>{d.sha256}</code>
-      </p>
 
       {d.status === "failed" && <ErrorNote message={d.status_detail ?? "Reading this document failed."} />}
       {d.status === "unsupported" && (
         <div className="note note-neutral">
-          This file type is registered and fingerprinted, but text extraction for it is not built yet.
+          <strong>AURIS can’t read this file type yet.</strong> The file is saved and fingerprinted, but nothing
+          was extracted from it, and it will not count in an appraisal. For a Word or similar file, save it as PDF
+          and upload that instead.
         </div>
       )}
 
@@ -306,8 +300,12 @@ export default function DocumentView() {
                 <ul className="toc">
                   {d.toc.map((t, i) => (
                     <li key={i} style={{ paddingLeft: `${(t.level - 1) * 12}px` }}>
-                      <button className="link" onClick={() => go(t.start_page)}>
-                        <span>{t.title}</span>
+                      <button className="link" onClick={() => go(t.start_page)} title={t.title}>
+                        <span className="toc-title">
+                          {t.title === t.title.toUpperCase()
+                            ? t.title.charAt(0) + t.title.slice(1).toLowerCase()
+                            : t.title}
+                        </span>
                         <span className="small muted">p.{t.start_page}</span>
                       </button>
                     </li>
@@ -330,7 +328,9 @@ export default function DocumentView() {
                 </li>
               ))}
             </ul>
-            <p className="small muted">Highlighted numbers are scanned pages.</p>
+            {d.pages.some((p) => p.kind === "scanned") && (
+              <p className="small muted">Highlighted numbers are scanned pages.</p>
+            )}
           </nav>
 
           <section>
