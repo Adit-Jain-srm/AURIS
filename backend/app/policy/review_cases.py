@@ -6,11 +6,13 @@ any future human write integration must authenticate and authorize the actor bef
 
 from __future__ import annotations
 
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -116,16 +118,19 @@ def create_review_case(session: Session, anchor_payload: str, anchor_sha256: str
     }
     dialect = session.get_bind().dialect.name
     if dialect == "sqlite":
-        insert = sqlite_insert
+        session.execute(
+            sqlite_insert(ReviewCase)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=[ReviewCase.run_id, ReviewCase.target_key])
+        )
     elif dialect == "postgresql":
-        insert = pg_insert
+        session.execute(
+            pg_insert(ReviewCase)
+            .values(**values)
+            .on_conflict_do_nothing(index_elements=[ReviewCase.run_id, ReviewCase.target_key])
+        )
     else:
         raise ValueError(f"unsupported review-case persistence dialect: {dialect}")
-    session.execute(
-        insert(ReviewCase)
-        .values(**values)
-        .on_conflict_do_nothing(index_elements=[ReviewCase.run_id, ReviewCase.target_key])
-    )
     case = session.scalars(
         select(ReviewCase)
         .where(
@@ -185,18 +190,21 @@ def append_review_case_event(
     event_id = uuid4()
     # A savepoint keeps the projection and event atomic even when a caller catches an insert error.
     with session.begin_nested():
-        result = session.execute(
-            update(ReviewCase)
-            .where(
-                ReviewCase.id == case_id,
-                ReviewCase.revision == event_data.expected_revision,
-            )
-            .values(
-                status=event_data.status,
-                disposition=event_data.disposition,
-                revision=next_revision,
-                updated_at=now,
-            )
+        result = cast(
+            CursorResult[Any],
+            session.execute(
+                update(ReviewCase)
+                .where(
+                    ReviewCase.id == case_id,
+                    ReviewCase.revision == event_data.expected_revision,
+                )
+                .values(
+                    status=event_data.status,
+                    disposition=event_data.disposition,
+                    revision=next_revision,
+                    updated_at=now,
+                )
+            ),
         )
         if result.rowcount != 1:
             raise StaleReviewCaseRevision("review case revision is stale")
@@ -220,6 +228,7 @@ def append_review_case_event(
         session.flush()
 
     updated = get_review_case(session, case_id)
-    event_row = session.get(ReviewEvent, event_id)
-    assert event_row is not None
-    return updated, event_row
+    persisted_event = session.get(ReviewEvent, event_id)
+    if persisted_event is None:  # pragma: no cover - flush above persisted this event.
+        raise RuntimeError("review event disappeared after being flushed")
+    return updated, persisted_event
