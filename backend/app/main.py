@@ -53,14 +53,16 @@ def build_services(settings: Settings, ocr_engine: OcrEngine | object | None = _
             for cleanup in reversed(services.cleanups):
                 try:
                     cleanup()
-                except BaseException as cleanup_error:
-                    cleanup_errors.append(cleanup_error)
+                except BaseException as callback_failure:
+                    cleanup_errors.append(callback_failure)
         try:
             engine.dispose()
-        except BaseException as cleanup_error:
-            cleanup_errors.append(cleanup_error)
-        for cleanup_error in cleanup_errors:
-            initialization_error.add_note(f"Startup resource cleanup failed: {cleanup_error}")
+        except BaseException as engine_disposal_failure:
+            cleanup_errors.append(engine_disposal_failure)
+        for recorded_cleanup_error in cleanup_errors:
+            initialization_error.add_note(
+                f"Startup resource cleanup failed: {recorded_cleanup_error}"
+            )
         raise
 
 
