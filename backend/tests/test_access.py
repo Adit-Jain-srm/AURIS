@@ -23,8 +23,8 @@ from app.exercises import DATA
 from app.main import create_app
 from app.session_store import SessionStore
 from app.web import evaluation_app
+from tests.conftest import HEADERS
 
-HEADERS = {"X-Auris-Request": "1"}
 GUEST = "/api/session/guest"
 LOGIN = "/api/session/login"
 

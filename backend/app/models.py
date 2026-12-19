@@ -17,10 +17,12 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -31,6 +33,7 @@ from sqlalchemy import (
     event,
 )
 from sqlalchemy import Enum as SAEnum
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Mapper, mapped_column, relationship
 
@@ -186,6 +189,20 @@ class Severity(StrEnum):
 class ExceptionStatus(StrEnum):
     OPEN = "open"
     RESOLVED = "resolved"
+    WAIVED = "waived"
+
+
+class ReviewCaseStatus(StrEnum):
+    OPEN = "open"
+    IN_REVIEW = "in_review"
+    CLOSED = "closed"
+
+
+class ReviewDisposition(StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    CORRECTED = "corrected"
+    REJECTED = "rejected"
     WAIVED = "waived"
 
 
@@ -455,6 +472,7 @@ class PolicyEvaluationBatch(Base):
     __tablename__ = "policy_evaluation_batches"
     __table_args__ = (
         UniqueConstraint("run_id", "request_hash", name="uq_policy_evaluation_batch_request"),
+        UniqueConstraint("id", "run_id", name="uq_policy_evaluation_batch_id_run"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -463,6 +481,69 @@ class PolicyEvaluationBatch(Base):
     )
     request_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[str] = mapped_column(Text)
+
+
+class ReviewCase(Base):
+    """Durable review projection with an immutable, self-contained anchor packet."""
+
+    __tablename__ = "review_cases"
+    __table_args__ = (
+        UniqueConstraint("run_id", "target_key", name="uq_review_cases_run_target"),
+        UniqueConstraint("id", "run_id", name="uq_review_cases_id_run"),
+        ForeignKeyConstraint(
+            ["policy_batch_id", "run_id"],
+            ["policy_evaluation_batches.id", "policy_evaluation_batches.run_id"],
+            name="review_cases_policy_batch_run_fkey",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(target_kind = 'finding' AND finding_id IS NOT NULL AND fact_id IS NULL "
+            "AND policy_batch_id IS NULL) OR "
+            "(target_kind = 'fact' AND finding_id IS NULL AND fact_id IS NOT NULL "
+            "AND policy_batch_id IS NULL) OR "
+            "(target_kind = 'policy_evaluation' AND finding_id IS NULL AND fact_id IS NULL "
+            "AND policy_batch_id IS NOT NULL)",
+            name="ck_review_cases_target_shape",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_review', 'closed')",
+            name="ck_review_cases_status",
+        ),
+        CheckConstraint(
+            "disposition IN ('pending', 'confirmed', 'corrected', 'rejected', 'waived')",
+            name="ck_review_cases_disposition",
+        ),
+        CheckConstraint("revision >= 0", name="ck_review_cases_revision_nonnegative"),
+        CheckConstraint("length(generation_sha256) = 64", name="ck_review_cases_generation_hash"),
+        CheckConstraint("length(anchor_sha256) = 64", name="ck_review_cases_anchor_hash"),
+        Index("ix_review_cases_run_status", "run_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", name="review_cases_run_id_fkey", ondelete="RESTRICT")
+    )
+    target_kind: Mapped[str] = mapped_column(String(32))
+    target_key: Mapped[str] = mapped_column(String(64))
+    generation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    generation_sha256: Mapped[str] = mapped_column(String(64))
+    finding_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    fact_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    policy_batch_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    anchor_schema_version: Mapped[str] = mapped_column(String(64))
+    anchor_payload: Mapped[str] = mapped_column(Text)
+    anchor_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[ReviewCaseStatus] = mapped_column(
+        str_enum(ReviewCaseStatus), default=ReviewCaseStatus.OPEN
+    )
+    disposition: Mapped[ReviewDisposition] = mapped_column(
+        str_enum(ReviewDisposition), default=ReviewDisposition.PENDING
+    )
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 class ReviewException(Base):
@@ -490,10 +571,29 @@ class ReviewEvent(Base):
     """Append-only audit record of every human decision. Never updated or deleted."""
 
     __tablename__ = "review_events"
+    __table_args__ = (
+        UniqueConstraint("review_case_id", "case_revision", name="uq_review_events_case_revision"),
+        ForeignKeyConstraint(
+            ["review_case_id", "run_id"],
+            ["review_cases.id", "review_cases.run_id"],
+            name="review_events_case_run_fkey",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(review_case_id IS NULL AND case_revision IS NULL AND actor_ref IS NULL) OR "
+            "(review_case_id IS NOT NULL AND case_revision IS NOT NULL AND case_revision > 0 "
+            "AND actor_ref IS NOT NULL)",
+            name="ck_review_events_case_context",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("runs.id"))
     exception_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("exceptions.id"))
+    review_case_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    case_revision: Mapped[int | None] = mapped_column(Integer)
+    # An opaque reference supplied by the caller; it is not an authenticated identity.
+    actor_ref: Mapped[str | None] = mapped_column(String(128))
     actor: Mapped[str] = mapped_column(String(128))
     action: Mapped[ReviewAction] = mapped_column(str_enum(ReviewAction))
     target_type: Mapped[str] = mapped_column(String(32))
@@ -630,3 +730,28 @@ def _forbid_propagation_update(_mapper: Mapper[Any], _conn: Any, _target: Any) -
 @event.listens_for(ChangePropagation, "before_delete")
 def _forbid_propagation_delete(_mapper: Mapper[Any], _conn: Any, _target: Any) -> None:
     raise AppendOnlyViolation("change_propagations is append-only")
+
+
+@event.listens_for(ReviewCase, "before_update")
+def _forbid_review_case_anchor_update(_mapper: Mapper[Any], _conn: Any, target: ReviewCase) -> None:
+    immutable = (
+        "run_id",
+        "target_kind",
+        "target_key",
+        "generation_id",
+        "generation_sha256",
+        "finding_id",
+        "fact_id",
+        "policy_batch_id",
+        "anchor_schema_version",
+        "anchor_payload",
+        "anchor_sha256",
+    )
+    state = sa_inspect(target)
+    if any(state.attrs[name].history.has_changes() for name in immutable):
+        raise AppendOnlyViolation("review case target and anchor are immutable")
+
+
+@event.listens_for(ReviewCase, "before_delete")
+def _forbid_review_case_delete(_mapper: Mapper[Any], _conn: Any, _target: ReviewCase) -> None:
+    raise AppendOnlyViolation("review cases are durable and cannot be deleted")

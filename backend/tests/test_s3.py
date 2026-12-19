@@ -17,10 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.db import Base
-from app.main import create_fixture_app as create_app
+from app.main import create_app
 from app.storage import ObjectNotFound, S3ObjectStore, build_store, original_key
-from tests.conftest import FakeOcr
+from tests.conftest import HEADERS, FakeOcr
 
 ENDPOINT = os.environ.get("AURIS_TEST_S3_ENDPOINT")
 pytestmark = pytest.mark.skipif(
@@ -77,8 +76,7 @@ def test_requests_without_the_right_key_are_refused(tmp_path: Path, bucket: str)
 @pytest.fixture
 def s3_client(tmp_path: Path, bucket: str) -> Iterator[TestClient]:
     app = create_app(_settings(tmp_path, bucket), ocr_engine=FakeOcr())
-    with TestClient(app) as client:
-        Base.metadata.create_all(app.state.services.engine)
+    with TestClient(app, headers=HEADERS) as client:
         yield client
 
 
