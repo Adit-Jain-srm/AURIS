@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.config import Settings, get_settings
-from app.db import make_engine, make_session_factory
+from app.db import make_engine, make_session_factory, upgrade_database
 from app.extraction.fallback import build_fallback
 from app.ingestion.ocr import OcrEngine, load_ocr_engine
 from app.services import Services
@@ -27,24 +27,44 @@ _UNSET = object()
 
 
 def build_services(settings: Settings, ocr_engine: OcrEngine | object | None = _UNSET) -> Services:
+    upgrade_database(settings.database_url)
     engine = make_engine(settings.database_url)
-    services = Services(
-        settings=settings,
-        engine=engine,
-        session_factory=make_session_factory(engine),
-        store=build_store(settings),
-        ocr_engine=(
-            load_ocr_engine(settings.ocr_engine, settings.ocr_lang)
-            if ocr_engine is _UNSET
-            else ocr_engine  # type: ignore[arg-type]
-        ),
-        # Always installed: with no provider it only records which fields it would have asked.
-        fallback=build_fallback(settings),
-    )
-    checkpointer, close_checkpointer = build_checkpointer(settings)
-    services.cleanups.append(close_checkpointer)
-    services.workflow = build_workflow(services, checkpointer)
-    return services
+    services: Services | None = None
+    try:
+        services = Services(
+            settings=settings,
+            engine=engine,
+            session_factory=make_session_factory(engine),
+            store=build_store(settings),
+            ocr_engine=(
+                load_ocr_engine(settings.ocr_engine, settings.ocr_lang)
+                if ocr_engine is _UNSET
+                else ocr_engine  # type: ignore[arg-type]
+            ),
+            # Always installed: with no provider it only records which fields it would have asked.
+            fallback=build_fallback(settings),
+        )
+        checkpointer, close_checkpointer = build_checkpointer(settings)
+        services.cleanups.append(close_checkpointer)
+        services.workflow = build_workflow(services, checkpointer)
+        return services
+    except BaseException as initialization_error:
+        cleanup_errors: list[BaseException] = []
+        if services is not None:
+            for cleanup in reversed(services.cleanups):
+                try:
+                    cleanup()
+                except BaseException as callback_failure:
+                    cleanup_errors.append(callback_failure)
+        try:
+            engine.dispose()
+        except BaseException as engine_disposal_failure:
+            cleanup_errors.append(engine_disposal_failure)
+        for recorded_cleanup_error in cleanup_errors:
+            initialization_error.add_note(
+                f"Startup resource cleanup failed: {recorded_cleanup_error}"
+            )
+        raise
 
 
 def create_app(

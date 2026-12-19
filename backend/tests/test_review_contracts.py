@@ -180,6 +180,71 @@ def test_policy_anchor_keeps_exact_selected_persisted_entry(policy_case, generat
     assert load_review_anchor(anchor.canonical_bytes().decode(), anchor.digest()) == anchor
 
 
+@pytest.mark.parametrize(
+    ("outcome", "reading"),
+    [
+        ("pass", None),
+        ("pass", {"evaluator": "unresolved", "state": "blocked", "detail": "blocked"}),
+        ("fail", None),
+        ("fail", {"evaluator": "unresolved", "state": "missing", "detail": "missing"}),
+    ],
+)
+def test_resealed_determinate_outcome_requires_resolved_result_reading(
+    policy_case, generation, outcome, reading
+):
+    target, row, _ = policy_case
+    packet = json.loads(_policy_anchor(target, generation, row).canonical_bytes())
+    result = packet["evaluation"]["result"]
+    result["outcome"] = outcome
+    result["reading"] = reading
+
+    with pytest.raises(ValueError, match="determinate evaluation requires a resolved reading"):
+        _load_resealed_policy_packet(packet)
+
+
+@pytest.mark.parametrize("outcome", ["pass", "fail", "conditional", "manual_review"])
+def test_resealed_not_applicable_rejects_non_null_outcome(session, generation, outcome):
+    anchor = _single_policy_anchor(session, generation, segment="sme")
+    packet = json.loads(anchor.canonical_bytes())
+    result = packet["evaluation"]["result"]
+    assert result["selection"] == "not_applicable"
+    assert result["applicability"] == "not_applicable"
+    assert result["outcome"] is None
+    result["outcome"] = outcome
+
+    with pytest.raises(ValueError, match="not-applicable evaluation must not have an outcome"):
+        _load_resealed_policy_packet(packet)
+
+
+@pytest.mark.parametrize("outcome", ["pass", "fail"])
+def test_resealed_determinate_outcome_accepts_resolved_reading(policy_case, generation, outcome):
+    target, row, _ = policy_case
+    packet = json.loads(_policy_anchor(target, generation, row).canonical_bytes())
+    result = packet["evaluation"]["result"]
+    assert result["reading"] is not None
+    assert result["reading"]["evaluator"] != "unresolved"
+    result["outcome"] = outcome
+
+    loaded = _load_resealed_policy_packet(packet)
+    assert loaded.evaluation.result.outcome == PolicyOutcome(outcome)
+
+
+def test_resealed_conditional_outcome_remains_non_determinate(policy_case, generation):
+    target, row, _ = policy_case
+    packet = json.loads(_policy_anchor(target, generation, row).canonical_bytes())
+    packet["evaluation"]["result"]["outcome"] = "conditional"
+
+    loaded = _load_resealed_policy_packet(packet)
+    assert loaded.evaluation.result.outcome == PolicyOutcome.CONDITIONAL
+
+
+def test_genuine_manual_review_with_blocked_input_remains_loadable(session, generation):
+    anchor = _single_policy_anchor(session, generation, field="issue.missing")
+    assert anchor.evaluation.resolved_input.state == "blocked"
+    assert anchor.evaluation.result.outcome == PolicyOutcome.MANUAL_REVIEW
+    assert load_review_anchor(anchor.canonical_bytes().decode(), anchor.digest()) == anchor
+
+
 @pytest.mark.parametrize("mismatch", ["run", "generation", "seal", "role", "fact"])
 def test_fact_target_rejects_wrong_anchor_identity(source_capture, mismatch):
     generation = _generation(source_capture)
@@ -444,7 +509,7 @@ def test_resealed_pass_rejects_not_applicable_state(policy_case, generation, fie
     packet = json.loads(_policy_anchor(target, generation, row).canonical_bytes())
     assert packet["evaluation"]["result"]["outcome"] == "pass"
     packet["evaluation"]["result"][field] = "not_applicable"
-    with pytest.raises(ValueError, match="requires eligible selection and applicability"):
+    with pytest.raises(ValueError, match="not-applicable evaluation must not have an outcome"):
         _load_resealed_policy_packet(packet)
 
 

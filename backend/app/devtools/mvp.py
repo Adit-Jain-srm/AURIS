@@ -21,7 +21,6 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.config import Settings
-from app.db import Base
 from app.devtools.packet import DOCUMENTS
 from app.exports import templates as tpl
 from app.extraction.evaluate import score
@@ -419,7 +418,6 @@ def main() -> None:
             _env_file=None,
         )
         with TestClient(create_app(settings)) as client:
-            Base.metadata.create_all(client.app.state.services.engine)  # type: ignore[attr-defined]
             path = _run(client, Path("var/demo"), recalculate=args.recalculate)
             if args.web_demo:
                 from app.devtools.web_demo import snapshot

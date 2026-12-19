@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.db import Base
 from app.devtools.synthetic import build_synthetic_price_band_ad, build_synthetic_rhp
 from app.ingestion.ocr import OcrLine, load_ocr_engine
 from app.main import create_fixture_app as create_app
@@ -52,7 +51,6 @@ def fake_ocr() -> FakeOcr:
 def make_client(settings: Settings, ocr_engine: object) -> Iterator[TestClient]:
     app = create_app(settings, ocr_engine=ocr_engine)  # type: ignore[arg-type]
     with TestClient(app) as client:
-        Base.metadata.create_all(app.state.services.engine)
         yield client
 
 

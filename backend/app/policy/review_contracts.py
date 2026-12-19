@@ -10,7 +10,7 @@ from pydantic import Field, TypeAdapter, model_validator
 from app.models import FieldRole, PolicyOutcome, ValidationStatus
 from app.policy.canonical import canonical_json, seal_digest, strict_json_loads
 from app.policy.contracts import PolicyContract, RuleDefinition, RuleId, RuleVersion, Sha256
-from app.policy.evaluation import EvaluationRequest, PolicyEvaluation
+from app.policy.evaluation import EvaluationRequest, PolicyEvaluation, UnresolvedReading
 from app.policy.registry import Eligibility
 from app.policy.snapshot_contracts import (
     CapturedDocumentMetadata,
@@ -103,6 +103,11 @@ class PolicyEvaluationEntry(SealedContract):
             or request.evaluated_at < resolution.sealed_at
         ):
             raise ValueError("evaluation entry appraisal context mismatch")
+        if result.outcome is not None and (
+            result.selection == Eligibility.NOT_APPLICABLE
+            or result.applicability == "not_applicable"
+        ):
+            raise ValueError("not-applicable evaluation must not have an outcome")
         if result.outcome in (PolicyOutcome.PASS, PolicyOutcome.FAIL):
             if result.selection != Eligibility.ELIGIBLE or result.applicability != "applicable":
                 raise ValueError(
@@ -113,6 +118,8 @@ class PolicyEvaluationEntry(SealedContract):
                 EligibilityReason.LIVE_NOT_ENABLED,
             ):
                 raise ValueError("determinate evaluation requires a resolved historical input")
+            if result.reading is None or isinstance(result.reading, UnresolvedReading):
+                raise ValueError("determinate evaluation requires a resolved reading")
             if result.rule_version is None or result.registry_bundle_sha256 is None:
                 raise ValueError("determinate evaluation requires rule version and registry hash")
             if (
