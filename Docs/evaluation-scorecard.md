@@ -38,7 +38,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 
 ## Numerical accuracy
 
-- One authoritative engine, Python `Decimal` (15 metrics on `main`, 19 with the exposure headroom pull request); no model arithmetic. Results carry formula,
+- One authoritative engine, Python `Decimal` (19 metrics); no model arithmetic. Results carry formula,
   version and input lineage; missing, zero-denominator, non-comparable or mixed-basis inputs
   refuse to compute.
 - **254** known-answer, boundary and refusal tests across growth, margins, ROE, leverage,
