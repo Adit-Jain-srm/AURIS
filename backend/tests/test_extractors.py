@@ -207,26 +207,25 @@ def test_ad_evidence_reuses_the_ocr_line_and_carries_its_confidence() -> None:
 
 POLICY_PAGES = [
     [
-        "vi. Equity - IPO/FPO/OFS/QIB",
-        "Internal Limit:",
-        "Maximum subscription limit of 12% of Bank's Net Worth as per previous audited",
-        "Balance Sheet for Equity IPO investments, out of which a maximum subscription limit",
-        "of 6% of Net Worth for any Single IPO/FPO/OFS/QIB.",
-        'Rating Issuer\'s long-term rating should be minimum "BBB" with stable outlook',
-        "post-Issue Market Minimum Rs 1500 crores",
-        "Investee organization must be profitable from last 3 years(excluding Tech led",
-        "companies with profitability of atleast 2 years).",
-        "The company should have at least 12% free float post IPO excluding promoters",
-        "Post IPO the holding of the bank should be less than 2% in any company.",
-        "the concentration to any industry or group should not be more than Rs 40 Crores in terms of allotment.",
+        "Section A - Main Board issues",
+        "Subscription limits",
+        "Total IPO subscriptions may not exceed 12% of the Bank's net worth, taken from the latest",
+        "audited balance sheet. No single IPO may take more than 6% of net worth.",
+        "The issuer must hold a long-term credit rating of BBB or better, with a stable outlook.",
+        "The post-issue market capitalisation must be at least Rs 1500 crore.",
+        "The issuer must have reported a profit in each of the last 3 years;",
+        "technology-led companies need only 2 years of profits.",
+        "Free float after listing must be no lower than 12%.",
+        "The bank's post-listing stake must stay under 2% of the company.",
+        "Allotments to a single industry or group may not exceed Rs 40 crore in total.",
     ],
     [
-        "vii. Equity Primary Issuance - SME IPO/FPO/OFS/QIB",
-        "Maximum subscription limit of 1.5% of Bank's Net Worth as per previous audited",
-        "Investee organization must be profitable from last 2 years",
-        "The company should have at least 20% free float post IPO",
-        "Post IPO the holding of the bank should be less than 5% in any company.",
-        "III. Portfolio wise Risk Limits",
+        "Section B - SME issues",
+        "SME IPO subscriptions may not exceed 1.5% of the Bank's net worth.",
+        "The issuer must have reported a profit in each of the last 2 years.",
+        "Free float after listing must be no lower than 20%.",
+        "The bank's post-listing stake must stay under 5% of the company.",
+        "Section C - Portfolio risk limits",
     ],
 ]
 
@@ -245,7 +244,7 @@ def test_policy_clauses_become_draft_candidates_scoped_to_mainboard_or_sme() -> 
     assert get("policy.mainboard.concentration_max") == D("40")
     assert get("policy.mainboard.limit_total_pct_networth") == D("12")
     assert get("policy.mainboard.limit_single_pct_networth") == D("6")
-    # The same wording in the SME section reads differently there.
+    # The same wording in the SME section is read as an SME rule there.
     assert get("policy.sme.profit_years") == D("2")
     assert get("policy.sme.free_float_min_pct") == D("20")
     assert get("policy.sme.bank_holding_max_pct") == D("5")
@@ -264,8 +263,8 @@ def test_every_policy_reading_is_a_draft_that_needs_authorised_validation() -> N
 
 def test_policy_stop_loss_is_read_with_its_basis() -> None:
     page = [
-        "VI. Stop Loss Limits",
-        "Equity-IPO Mainline / SME Equity Stop Loss 8% from Acquisition Price",
+        "Section C - Portfolio risk limits",
+        "A stop loss of 8% below the acquisition price applies to equity IPO holdings.",
     ]
     out = PolicyExtractor().extract(ocr_context([page]))
     assert one(out, "policy.stop_loss.pct").value == D("8")

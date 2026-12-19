@@ -96,7 +96,7 @@ def _note_text(client: TestClient, run_id: str) -> str:
     [
         (GOOD, ["F1", "F2"], None),
         ("An approved supplier under the defence procurement framework.", ["F1"], None),
-        ("The offer is 1,21,74,046 shares.", ["F3"], None),  # Indian digit grouping
+        ("The offer is 1,05,00,000 shares.", ["F3"], None),  # Indian digit grouping
         (ADVICE, ["F2"], "recommendation or judgement language"),
         ("Invest now.", ["F2"], "recommendation or judgement language"),
         ("The committee should purchase shares.", ["F2"], "recommendation or judgement language"),
@@ -116,7 +116,7 @@ def test_every_paragraph_is_checked_before_anyone_sees_it(
     pack = {
         "F1": {"id": "F1", "value": "₹ 100 per share", "label": "Price band floor"},
         "F2": {"id": "F2", "value": "₹ 105 per share", "label": "Price band cap"},
-        "F3": {"id": "F3", "value": "12174046", "label": "Offer for Sale (shares)"},
+        "F3": {"id": "F3", "value": "10500000", "label": "Offer for Sale (shares)"},
     }
     reasons = check_paragraph(text, citations, pack)
     if reason is None:
