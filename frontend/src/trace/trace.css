@@ -600,3 +600,23 @@ body:has(.source-dialog[open]) {
     clip-path: inset(0);
   }
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.film .cell-source {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #e6f4fd;
+  color: var(--accent);
+  font: 600 11.5px/1.3 var(--mono);
+  cursor: pointer;
+}
+.cell-source:hover {
+  background: #d4ecfb;
+}

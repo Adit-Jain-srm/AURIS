@@ -77,7 +77,7 @@ test("the hero tells one figure after another, like a story", () => {
 
 test("the page and the cell are pictures; the figure buttons are the controls", () => {
   const { container } = filledBoard();
-  for (const part of [".lens", ".wires", ".cell"])
+  for (const part of [".lens", ".wires", ".cell-body"])
     expect(container.querySelector(part)).toHaveAttribute(
       "aria-hidden",
       "true",
@@ -199,7 +199,7 @@ test("shows the measured figures under the hero, with their basis", () => {
   const figures = container.querySelector(".hero-copy dl");
   expect(figures).toHaveAccessibleName("Measured on the hackathon packet");
   for (const text of ["604", "2.7 min", "54/54", "2-person"]) expect(figures).toHaveTextContent(text);
-  expect(container.querySelector(".hero-copy .hero-proof")).toHaveTextContent("Review time is extra");
+  expect(figures).toHaveAttribute("title", expect.stringContaining("Review time is extra"));
 });
 
 test("the workbench preview shows the source of the exception you pick", () => {

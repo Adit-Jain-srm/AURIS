@@ -306,15 +306,17 @@ export default function Trace() {
             ))}
         </svg>
 
-        <div className={`cell${landed ? " landed" : ""}`} ref={cell} aria-hidden="true">
+        <div className={`cell${landed ? " landed" : ""}`} ref={cell}>
           {landed && !still && <i className="flash" key={landings} />}
           <div className="cell-head">
-            <span>
+            <span aria-hidden="true">
               <FileSpreadsheet size={14} /> IPO_Working.xlsx
             </span>
-            <span className="cell-tab">Valuation</span>
+            <button type="button" className="cell-source" onClick={(e) => open(e.timeStamp)} aria-haspopup="dialog">
+              View source ↗
+            </button>
           </div>
-          <div className="cell-body" key={run}>
+          <div className="cell-body" key={run} aria-hidden="true">
             <small>{row.label}</small>
             <strong ref={figure}>{landed ? value : row.value}</strong>
             {row.formula ? (
@@ -368,16 +370,13 @@ export default function Trace() {
         </div>
       </div>
 
-      <div className="trace-foot">
+      <div className="trace-foot visually-hidden">
         <div className="trace-reading" aria-live="polite" aria-atomic="true">
           <span>{row.label}</span> <strong>{row.value}</strong>{" "}
           <small>
             {row.formula ? `Calculated: ${row.formula}` : `Page 1, line ${sources[row.from[0]!]!.line}`}
           </small>
         </div>
-        <button type="button" className="source-link" onClick={(e) => open(e.timeStamp)} aria-haspopup="dialog">
-          View source · p. 1 <ArrowUpRight size={16} />
-        </button>
       </div>
 
       <dialog

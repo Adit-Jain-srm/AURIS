@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowRight, ArrowUpRight, FileSearch, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, FileSearch, Menu, X } from "lucide-react";
 import Logo from "../landing/Logo";
 import Impact from "../landing/Impact";
 import Outputs from "../landing/Outputs";
@@ -115,14 +115,6 @@ export default function Landing() {
                 <Impact />
               </div>
               <Trace />
-              <div className="hero-base">
-                <a href="#method">
-                  <span>
-                    <ArrowDown size={17} />
-                  </span>{" "}
-                  Scroll to explore
-                </a>
-              </div>
             </div>
           </div>
         </section>

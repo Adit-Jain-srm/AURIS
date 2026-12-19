@@ -11,7 +11,10 @@ const figures = [
 export default function Impact() {
   return (
     <div className="hero-proof">
-      <dl aria-label="Measured on the hackathon packet">
+      <dl
+        aria-label="Measured on the hackathon packet"
+        title="Measured locally on the hackathon IPO packet, 18 Dec 2026. Review time is extra."
+      >
         {figures.map((f) => (
           <div key={f.label}>
             <dt>{f.value}</dt>
@@ -19,7 +22,6 @@ export default function Impact() {
           </div>
         ))}
       </dl>
-      <p>Measured locally on the hackathon IPO packet, 18 Dec 2026. Review time is extra.</p>
     </div>
   );
 }
