@@ -237,6 +237,26 @@ def test_the_pdf_follows_the_same_export_rules_as_the_other_reports(client: Test
     assert client.get(f"/api/runs/{uuid.uuid4()}/exports/ic-note.pdf").status_code == 404
 
 
+def test_the_ic_note_explains_why_free_float_and_bank_holding_are_not_available(
+    client: TestClient, rhp_pdf: bytes
+) -> None:
+    run_id = _completed_run(client, rhp_pdf)
+    doc = DocxDocument(io.BytesIO(client.get(f"/api/runs/{run_id}/exports/ic-note.docx").content))
+    rows = {
+        row.cells[0].text: row.cells[1].text
+        for table in doc.tables
+        for row in table.rows
+        if row.cells[0].text in {"R01", "R04", "R05"}
+    }
+    assert "No post-issue free-float figure is stated in the source documents" in rows["R04"]
+    assert "post-offer shareholding table shows [●]" in rows["R04"]
+    assert "not in any source document" in rows["R05"]
+    assert "proposing analyst supplies them" in rows["R05"]
+    # Only the two rules with a known gap carry a note, and neither note invents a figure.
+    assert "No post-issue free-float" not in rows["R01"]
+    assert not any(ch.isdigit() for ch in tpl.POLICY_INPUT_NOTES["R05"][1])
+
+
 def test_only_a_completed_run_exports(client: TestClient) -> None:
     missing = client.get(f"/api/runs/{uuid.uuid4()}/exports/ipo-working.xlsx")
     assert missing.status_code == 404
