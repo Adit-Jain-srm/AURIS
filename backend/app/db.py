@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from threading import RLock
 from typing import Any
 
 from alembic.config import Config
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from alembic import command
@@ -19,6 +21,35 @@ class Base(DeclarativeBase):
 
 
 _migration_lock = RLock()
+
+# Both shipped evaluation archives use this complete, known pre-Alembic schema.
+# It differs from a freshly migrated 0008 only in exceptions.candidate_ids having
+# no DEFAULT '[]' (the archives predate migration 0002). Data is deliberately
+# excluded so user/evaluation rows do not affect recognition.
+_LEGACY_0008_COMPATIBLE_SCHEMA_SHA256 = (
+    "dd3d45f04696ace5cd64d23933eb78d888d8d0b333e1c3fc80eb5b4f9a50ac05"
+)
+
+
+def is_legacy_0008_compatible_sqlite_schema(connection: Connection) -> bool:
+    """Recognize only the complete, reviewed schema shipped in scenario archives."""
+    objects = [
+        tuple(row)
+        for row in connection.exec_driver_sql(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master "
+            "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
+            "ORDER BY type, name, tbl_name, sql"
+        ).all()
+    ]
+    tables = [
+        tuple(row)
+        for row in connection.exec_driver_sql("PRAGMA table_list").all()
+        if not str(row[1]).startswith("sqlite_")
+    ]
+    signature = json.dumps(
+        {"objects": objects, "tables": tables}, separators=(",", ":"), ensure_ascii=True
+    )
+    return hashlib.sha256(signature.encode()).hexdigest() == (_LEGACY_0008_COMPATIBLE_SCHEMA_SHA256)
 
 
 def upgrade_database(url: str) -> None:
@@ -42,6 +73,38 @@ def upgrade_database(url: str) -> None:
         else:
             # SQLite's Alembic env acquires BEGIN IMMEDIATE before running migrations,
             # serializing separate processes while retaining its rollback/FK safeguards.
+            if url.startswith("sqlite"):
+                inspection_engine = make_engine(url)
+                try:
+                    with inspection_engine.connect() as connection:
+                        has_version_table = (
+                            connection.exec_driver_sql(
+                                "SELECT 1 FROM sqlite_master "
+                                "WHERE type='table' AND name='alembic_version'"
+                            ).first()
+                            is not None
+                        )
+                        existing_tables = {
+                            str(row[0])
+                            for row in connection.exec_driver_sql(
+                                "SELECT name FROM sqlite_master WHERE type='table' "
+                                "AND name NOT LIKE 'sqlite_%'"
+                            )
+                        }
+                        if (
+                            not has_version_table
+                            and existing_tables
+                            and is_legacy_0008_compatible_sqlite_schema(connection)
+                        ):
+                            config.attributes["baseline_revision"] = "0008"
+                        elif not has_version_table and existing_tables:
+                            raise RuntimeError(
+                                "Refusing to migrate an unversioned SQLite database with an "
+                                "unknown schema; expected an empty database or the known "
+                                "legacy evaluation schema compatible with revision 0008."
+                            )
+                finally:
+                    inspection_engine.dispose()
             command.upgrade(config, "head")
 
 

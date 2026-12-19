@@ -10,7 +10,7 @@ from sqlalchemy.engine import Connection, Engine
 from alembic import context
 from app import models  # noqa: F401  (registers tables on Base.metadata)
 from app.config import get_settings
-from app.db import Base, make_engine
+from app.db import Base, is_legacy_0008_compatible_sqlite_schema, make_engine
 
 config = context.config
 if config.config_file_name is not None:
@@ -102,6 +102,20 @@ def _run_sqlite_migrations(engine: Engine) -> None:
             with context.begin_transaction():
                 if not connection.in_transaction() or not dbapi_connection.in_transaction:
                     raise RuntimeError("SQLite migration transaction did not physically begin")
+                baseline_revision = config.attributes.get("baseline_revision")
+                if baseline_revision is not None:
+                    if baseline_revision != "0008":
+                        raise RuntimeError(
+                            f"Unsupported SQLite compatibility baseline: {baseline_revision}"
+                        )
+                    migration_context = context.get_context()
+                    if not migration_context.get_current_heads():
+                        if not is_legacy_0008_compatible_sqlite_schema(connection):
+                            raise RuntimeError(
+                                "Refusing to stamp an unversioned SQLite database: its schema "
+                                "does not match the known legacy evaluation schema."
+                            )
+                        migration_context.stamp(context.script, baseline_revision)
                 context.run_migrations()
 
                 violations = dbapi_connection.execute("PRAGMA foreign_key_check").fetchall()

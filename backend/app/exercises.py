@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from fastapi import Request
 
 from app.config import Settings
-from app.db import make_engine, make_session_factory
+from app.db import make_engine, make_session_factory, upgrade_database
 from app.services import Services
 from app.session_store import SessionStore
 from app.storage import LocalObjectStore, original_key
@@ -50,6 +50,7 @@ def exercise(
             evaluation_only=True,
             authorized_approvers=[actor] if reviewer else [],
         )
+        upgrade_database(settings.database_url)
         engine = make_engine(settings.database_url)
         files = LocalObjectStore(root)
         if request.scope["endpoint"].__name__ in {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
@@ -21,6 +22,7 @@ from app.models import (
     SignOffStage,
     SignOffStatus,
 )
+from app.web import evaluation_app
 
 
 def _migration_config(database_url: str) -> Config:
@@ -70,6 +72,106 @@ def test_application_startup_migrates_fresh_sqlite_database(tmp_path: Path) -> N
         upgrade_database(database_url)
         assert _revision(engine) == "0009"
         assert "review_cases" in inspect(engine).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_bundled_legacy_database_migrates_for_shared_and_evaluation_workspaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = Path(__file__).resolve().parents[1] / "app" / "scenarios" / "reviewer.sqlite.gz"
+    legacy_bytes = gzip.decompress(archive.read_bytes())
+    shared_url = f"sqlite:///{(tmp_path / 'shared-legacy.db').as_posix()}"
+    Path(shared_url.removeprefix("sqlite:///")).write_bytes(legacy_bytes)
+    settings = _app_settings(shared_url, tmp_path)
+
+    with TestClient(create_app(settings, ocr_engine=None)) as client:
+        services = client.app.state.services
+        assert _revision(services.engine) == "0009"
+        with services.session_factory() as session:
+            assert session.query(ReviewEvent).count() == 8
+            event = session.query(ReviewEvent).first()
+            assert event is not None
+            assert event.review_case_id is None
+            assert event.case_revision is None
+            assert event.actor_ref is None
+            event_count = session.query(ReviewEvent).count()
+            session.add(
+                ReviewEvent(
+                    id=uuid4(),
+                    run_id=event.run_id,
+                    actor="legacy-schema-check",
+                    action=ReviewAction.COMMENT,
+                    target_type="run",
+                    target_id=str(event.run_id),
+                    rationale="write after legacy migration",
+                )
+            )
+            session.commit()
+            assert session.query(ReviewEvent).count() == event_count + 1
+        assert client.get("/api/health").status_code == 200
+
+    # Exercise evaluation_app's actual exercise() path, which materializes the same
+    # bundled snapshot and must migrate it before constructing its ORM engine.
+    from app import exercises
+
+    migrations: list[str] = []
+    real_upgrade = exercises.upgrade_database
+
+    def record_upgrade(url: str) -> None:
+        real_upgrade(url)
+        engine = make_engine(url)
+        try:
+            migrations.append(_revision(engine))
+        finally:
+            engine.dispose()
+
+    monkeypatch.setattr(exercises, "upgrade_database", record_upgrade)
+    evaluation_settings = _app_settings("sqlite:///:memory:", tmp_path)
+    evaluation_settings.guest_access = True
+    headers = {"X-Auris-Request": "1"}
+    with TestClient(evaluation_app(settings=evaluation_settings), headers=headers) as client:
+        guest = client.post("/api/session/guest", json={"role": "reviewer"})
+        assert guest.status_code == 200, guest.text
+        run = client.get("/api/runs").json()[0]
+        events = client.get(f"/api/runs/{run['id']}/review/events")
+        assert events.status_code == 200, events.text
+        assert len(events.json()) >= 1
+    assert migrations and set(migrations) == {"0009"}
+
+
+def test_unknown_unversioned_sqlite_schema_is_rejected_unchanged(tmp_path: Path) -> None:
+    database = tmp_path / "unknown.db"
+    database_url = f"sqlite:///{database.as_posix()}"
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TABLE teammate_data (id INTEGER PRIMARY KEY, value TEXT)"
+            )
+            connection.exec_driver_sql("INSERT INTO teammate_data VALUES (1, 'preserve me')")
+    finally:
+        engine.dispose()
+
+    with pytest.raises(RuntimeError, match="unknown schema"):
+        upgrade_database(database_url)
+
+    engine = make_engine(database_url)
+    try:
+        with engine.connect() as connection:
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT value FROM teammate_data WHERE id=1"
+                ).scalar_one()
+                == "preserve me"
+            )
+            assert (
+                connection.exec_driver_sql(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='alembic_version'"
+                ).first()
+                is None
+            )
+            assert set(inspect(connection).get_table_names()) == {"teammate_data"}
     finally:
         engine.dispose()
 
