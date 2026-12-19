@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -136,6 +136,11 @@ class RunRead(ORMModel):
     created_at: UtcDatetime
     updated_at: UtcDatetime
     finished_at: UtcDatetime | None
+
+
+class RunSummary(RunRead):
+    # Navigation hint only. The sign-off API checks the entire chain and content hash.
+    review_stage: Literal["submitted", "rejected", "approved", "released", "changed"] | None = None
 
 
 # --------------------------------------------------------------------------- facts (Sprint 1+)
@@ -372,6 +377,11 @@ class Decision(BaseModel):
     rationale: str = Field(min_length=3, max_length=4000)
 
 
+class SignOffDecision(Decision):
+    # Offline fixture builders predate the interactive client. Live sessions require this.
+    expected_version: str | None = Field(default=None, min_length=64, max_length=64)
+
+
 class FactDecision(Decision):
     """Confirm a fact as it stands, or correct it (a typed value or a competing reading).
 
@@ -500,6 +510,7 @@ class SignOffRead(ORMModel):
 
 
 class SignOffStatusRead(BaseModel):
+    decision_version: str
     run_id: uuid.UUID
     content_hash: str
     maker: SignOffRead | None

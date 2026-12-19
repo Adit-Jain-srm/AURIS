@@ -76,7 +76,8 @@ following checks apply to that code. Hosted CI above covers the earlier main com
   twelve distinct source inputs.
 - Offline Chromium checks at 390 and 1240 pixels covered evidence filters, crop loading,
   figure input links, missing retrieval time warnings, local downloads and page width.
-  The demo is a read-only inspection of one run. It cannot approve or modify a field.
+  This offline snapshot remains read-only. The [interactive workbench](workbench-access.md)
+  provides independent analyst and reviewer cases.
 
 ## Release order
 

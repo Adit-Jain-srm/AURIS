@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { useIdentity } from "../Session";
 import { demo, factsApi, type MetricRead } from "../api";
 import { Badge, ErrorNote, Loading } from "../components";
-import { useLoad } from "../hooks";
+import { useLoad, WorkspaceVersion } from "../hooks";
 
 const labels: Record<string, string> = {
   "anchor.largest_allocation_pct": "Largest investor’s share of anchor allocation",
@@ -58,15 +59,18 @@ function notes(metric: MetricRead): string {
 
 export default function Calculations({ runId }: { runId: string }) {
   const saved = useLoad(() => factsApi.metrics(runId), [runId]);
-  const [results, setResults] = useState<MetricRead[] | null>(null);
+  const version = useContext(WorkspaceVersion);
+  const [results, setResults] = useState<{ version: string; rows: MetricRead[] } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const identity = useIdentity();
 
   async function calculate() {
     setPending(true);
     setError(null);
     try {
-      setResults(await factsApi.calculate(runId));
+      setResults({ version, rows: await factsApi.calculate(runId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -76,13 +80,13 @@ export default function Calculations({ runId }: { runId: string }) {
 
   if (saved.error) return <ErrorNote message={saved.error} onRetry={saved.reload} />;
   if (!saved.data) return <Loading what="calculations" />;
-  const rows = (results ?? saved.data).filter((m) => m.status !== "stale" && m.freshness_status !== "stale");
+  const rows = (results?.version === version ? results.rows : saved.data).filter((m) => m.status !== "stale" && m.freshness_status !== "stale");
   const blocked = rows.filter((m) => m.status === "blocked").length;
 
   return (
     <>
       <div className="toolbar">
-        {!demo && (
+        {!demo && identity?.role !== "reviewer" && (
           <button className="btn btn-primary" disabled={pending} onClick={calculate}>
             {pending ? "Calculating…" : rows.length ? "Recalculate metrics" : "Calculate metrics"}
           </button>

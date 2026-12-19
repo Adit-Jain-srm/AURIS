@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from decimal import Decimal
 
 from app.calculations.contracts import (
@@ -21,9 +21,22 @@ from app.extraction.units import Unit
 from app.models import FieldRole, ValidationStatus
 
 
-@dataclass(frozen=True)
+def _comparable(value: object) -> object:
+    """NaN never equals itself; compare it by what it is, so duplicates are recognised."""
+    if isinstance(value, Decimal) and value.is_nan():
+        return ("Decimal-NaN", value.is_signed(), value.is_snan())
+    return value
+
+
+@dataclass(frozen=True, eq=False)
 class ValidationIssue:
-    """One field-level reason why calculation inputs cannot be trusted."""
+    """One field-level reason why calculation inputs cannot be trusted.
+
+    Equality and hashing treat a NaN value as equal to NaN. Python 3.12's generated equality
+    happened to do this (it compared fields as a tuple, which matches identical objects first);
+    from Python 3.13 it compares field by field, so the same issue about a NaN input would be
+    reported twice.
+    """
 
     reason: BlockingReason
     field_key: str | None = None
@@ -34,6 +47,17 @@ class ValidationIssue:
     actual_unit: Unit | None = None
     actual_period: Period | str | None = None
     detail: str | None = None
+
+    def _key(self) -> tuple[object, ...]:
+        return tuple(_comparable(getattr(self, f.name)) for f in fields(self))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ValidationIssue):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash(self._key())
 
 
 @dataclass(frozen=True)

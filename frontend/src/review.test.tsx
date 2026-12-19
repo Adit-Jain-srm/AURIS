@@ -1,3 +1,4 @@
+import { IdentityContext } from "./Session";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Comparison, FieldRow, NarrativeState, ReviewQueue, RunRead, SignOffStatus } from "./api";
@@ -54,6 +55,7 @@ const comparison: Comparison = {
 };
 
 const signoff: SignOffStatus = {
+  decision_version: "mock",
   run_id: run.id, content_hash: "abcdef0123456789", maker: null, checker: null, release: null, history: [],
   submit_blockers: ["the workflow is interrupted; it must complete its review gate"],
   release_blockers: ["release is blocked until an authorised checker approves"],
@@ -123,7 +125,8 @@ function route(readings: Comparison = comparison, items: ReviewQueue = queue) {
         [`${base}/review/queue`]: items,
         [`${base}/review/exceptions/x1`]: readings,
         [`${base}/review/evidence`]: comparison.evidence,
-        [`${base}/signoff`]: signoff,
+                [`${base}/signoff`]: signoff,
+        [`${base}/review/events`]: [],
         [`${base}/narrative`]: narrative,
         [`${base}/lineage`]: { run_id: run.id, focus: null, nodes: [], edges: [] },
         [`${base}/checkpoint`]: { thread_id: run.thread_id, checkpoint_id: "c", next: ["await_review"], checkpoints: 12, review_rounds: 0, durable: true },
@@ -144,15 +147,17 @@ function Source() {
   return <button onClick={() => go(-1)}>Back</button>;
 }
 
-function Workspace() {
+function Workspace({ actor = "maker@bank", reviewer = false }: { actor?: string; reviewer?: boolean }) {
   return (
     <MemoryRouter initialEntries={[`/runs/${run.id}`]}>
+      <IdentityContext value={{ actor, version: "staff:0", role: reviewer ? "reviewer" : "analyst", evaluation: false, guest: false, expires: 2000000000 }}>
       <ReviewDrafts value={useDraftBook()}>
         <Routes>
           <Route path="/runs/:runId" element={<Review run={run} specs={new Map()} onRunChanged={() => undefined} />} />
           <Route path="/documents/:documentId" element={<Source />} />
         </Routes>
       </ReviewDrafts>
+      </IdentityContext>
     </MemoryRouter>
   );
 }
@@ -161,8 +166,7 @@ describe("Review", () => {
   it("returns from the original page to the same private draft, then clears it on success", async () => {
     route();
     const user = userEvent.setup();
-    render(<Workspace />);
-    await user.type(screen.getByLabelText("Reviewer name"), "Analyst");
+    const { rerender } = render(<Workspace actor="Analyst" />);
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
     await user.click(within(panel).getByLabelText("Correct"));
@@ -176,13 +180,10 @@ describe("Review", () => {
     expect(within(returned).getByLabelText("Value")).toHaveValue("103");
     expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("private note");
     expect(JSON.stringify([localStorage, sessionStorage])).not.toContain("private note");
-    const actor = screen.getByLabelText("Reviewer name");
-    await user.clear(actor);
-    await user.type(actor, "Second reviewer");
+    rerender(<Workspace actor="Second reviewer" />);
     expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("");
     await user.type(within(returned).getByLabelText(/Rationale/), "separate draft");
-    await user.clear(actor);
-    await user.type(actor, "Analyst");
+    rerender(<Workspace actor="Analyst" />);
     await user.click(within(returned).getByRole("button", { name: "Record decision" }));
     expect(await screen.findByText(/Recorded\./)).toBeInTheDocument();
     expect(within(returned).getByLabelText(/Rationale/)).toHaveValue("");
@@ -210,7 +211,6 @@ describe("Review", () => {
     route({ ...comparison, current: years, history: years });
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
     expect(within(panel).getByLabelText("Fact to review")).toHaveValue("f1");
@@ -224,7 +224,6 @@ describe("Review", () => {
       { ...queue, items: [{ ...queue.items[0]!, current_field_id: null }] });
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.type(screen.getByLabelText("Reviewer name"), "reviewer");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
     await user.type(within(panel).getByLabelText(/Find a source/), "price band");
@@ -248,14 +247,21 @@ describe("Review", () => {
     const outcomes = await screen.findByRole("table", { name: "Policy outcomes" });
     expect(within(outcomes).getByText("Pending")).toBeInTheDocument();
     expect(within(outcomes).getByText("fail")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Release" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve as checker" })).not.toBeInTheDocument();
+  });
+
+  it("only offers checker controls to a configured reviewer", async () => {
+    route();
+    render(<Workspace reviewer actor="checker@bank" />);
+    expect(await screen.findByRole("button", { name: "Release" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Submit as maker" })).not.toBeInTheDocument();
   });
 
   it("shows AI analysis with its label, sources and refused text, and records an accept with a rationale", async () => {
     route();
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.type(screen.getByLabelText("Reviewer name"), "maker@bank");
     const panel = await screen.findByRole("region", { name: "AI-generated analysis" });
     expect(within(panel).getByText(/subject to analyst review/)).toBeInTheDocument();
     expect(within(panel).getByText(/recommendation and approval are never generated/)).toBeInTheDocument();
@@ -279,7 +285,6 @@ describe("Review", () => {
     route();
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.type(screen.getByLabelText("Reviewer name"), "maker@bank");
     await user.click(await screen.findByRole("button", { name: /Upper band disagrees/ }));
     const panel = await screen.findByRole("region", { name: "Evidence comparison" });
     expect(within(panel).getByText("104")).toBeInTheDocument(); // the competing reading is shown

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, text
 
 from app.config import Settings
-from app.main import create_app
+from app.main import create_fixture_app as create_app
 from app.models import (
     Document,
     ExtractedField,

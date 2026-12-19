@@ -438,6 +438,11 @@ def _policy(doc: DocxDoc, data: ExportData) -> None:
             )
             _small(cells[1], origin)
             _small(cells[2], origin)
+        note = tpl.POLICY_INPUT_NOTES.get(row.rule_id)
+        if note:
+            metric = data.fresh_metrics.get(note[0])
+            if metric is None or metric.status != MetricStatus.COMPUTED:
+                _small(cells[1], note[1])
     _heading(doc, "Deviation")
     deviations = [r for r in data.policy_rows if r.outcome != "PASS"]
     if not deviations:

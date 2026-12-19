@@ -60,6 +60,9 @@ citation, search the run's documents with `GET …/review/evidence?q=…` and ch
 that prints the value. A correction cannot close an unrelated exception.
 
 Every decision needs an `actor` and a `rationale` (at least three characters).
+The server takes the actor from the authenticated session. It rejects a different actor
+in the request. Send the session cookie and `X-Auris-Request: 1` on writes.
+See [workbench access](workbench-access.md) for roles, sign-in and guest isolation.
 
 | Decision | Route | Effect |
 |---|---|---|
@@ -150,8 +153,9 @@ the review gate; they say DRAFT. Their layouts follow the approved sample templa
 
 ## Limits
 
-- **No login.** The actor is self-declared, so `AURIS_AUTHORIZED_APPROVERS` is a guard against
-  mistakes, not access control. Do not expose the server to a network.
+- **Staff accounts** use individually configured password verifiers. The server restricts
+  approval, rejection and release to configured reviewers. There is no SSO or MFA.
+  Guest decisions are confined to synthetic cases and cannot release a package.
 - **Policy rules are not confirmed** (see [policy-rules.md](contracts/policy-rules.md)): the
   engine records every rule as manual review with its inputs, threshold and an indicative
   comparison; only a person records pass, fail or conditional.

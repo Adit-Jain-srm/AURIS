@@ -19,14 +19,14 @@ investment decision. The sprint plan lives in
 - Evidence records: stable ID, document hash, page, bounding box, text, method, confidence, and an image crop of the source region.
 - Evidence viewer, document registry, dashboard, run list and a run page with facts, exceptions and coverage in the web app.
 - A LangGraph workflow (one branch per document, then extraction) with PostgreSQL checkpoints and a run manifest.
-- The run API returns 15 financial metrics with exact result snapshots, including diluted P/E, free float, the bank’s proposed post-issue holding, total anchor allocation and largest investor share. See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
+- The run API returns 19 financial metrics with exact result snapshots, including diluted P/E, free float, the bank’s proposed post-issue holding, total anchor allocation, largest investor share and the four exposure headroom figures (internal and regulatory, in % and ₹ crore). See [Financial Calculation Engine documentation](Docs/financial-calculation-engine/overview.md).
 - **Field extraction** (see below): 162 catalogued fields read from the RHP, price-band ads, NSE sheet, anchor letter, rating rationale, investment policy and exposure deck, each tied to its source page and box, with disagreements and gaps raised as exceptions.
 - **Extraction workers fan out** in a LangGraph workflow (one per document, by type), return a typed, JSON-Schema-checked contract, and are aggregated once: candidates and canonical facts are stored apart, with PostgreSQL checkpoints, resume, and a run manifest.
 - **Verification**: source hierarchy and conflict detection, document checks (synthetic and real mixed, guessed types, superseded versions, chronology), redaction, stale snapshots, accounting basis and share denominators.
 - **Human review** ([details](Docs/review-orchestration.md)): the workflow is checkpointed per run (`run:<id>`, PostgreSQL or a SQLite checkpoint file) and **interrupts** on blocking missing evidence, material conflicts, stale data and uncertain policy outcomes. An analyst queue compares evidence and records corrections with a mandatory rationale as new rows plus append-only audit events (the original is never edited). Corrections are re-verified, the change propagates through lineage (source → field → formula → metric → policy test → report section) to recompute what depends on it and invalidate stale sign-off, and the same workflow resumes, also after a restart. Maker-checker sign-off: release is blocked until an authorised checker approves, and pending or failed policy outcomes stay visible.
 - **Vision-LLM fallback** for hard tables and low-confidence readings, **off by default** and gated (see below). Its readings are always *needs review*.
 - **Draft exports** include the IPO Working, IC Note, exceptions and compliance workbook, and an audit ZIP with source references, recorded review events and output checksums.
-- Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with four downloads.
+- Evidence viewer, document registry, dashboard, run list, a run page with facts, exceptions and coverage, and a Reports page with five downloads (IPO Working `.xlsx`, IC Note `.docx` and `.pdf`, exceptions and compliance `.xlsx`, audit pack `.zip`) plus a release bundle.
 - Object storage on local disk or any S3-compatible store (tested against SeaweedFS in CI and Docker Compose).
 - Database schema (via migrations) for the full data model, including an append-only audit table.
 - Contracts: scope, records, API routes, evidence IDs, state transitions, fixture formats and the policy rules' open definitions, in [`Docs/contracts/`](Docs/contracts).
@@ -42,16 +42,27 @@ See the [open policy definitions](Docs/contracts/policy-rules.md) and
 
 ## Public demo
 
-Open the [landing page](https://auris-red.vercel.app) or go straight to the
-[read-only workbench](https://auris-red.vercel.app/dashboard). The demo includes one
-synthetic appraisal. Inspect its source pages, compare exceptions and download the same
-verified drafts from the landing page or the Reports tab. Uploads, changes and approvals
-require the [local application](#quick-start-docker).
+Open the [landing page](https://auris-red.vercel.app) or the
+[workbench](https://auris-red.vercel.app/dashboard). The workbench supports two independent
+exercises on synthetic Example Optics documents. Each guest gets a private two-hour copy.
+For a shared handoff, open the same staff appraisal in two profiles. [Live updates](Docs/workbench-access.md#live-review)
+refresh the dashboard, decisions and audit history after a change. See the
+[demo questions](Docs/demo-questions.md) for what this exercise demonstrates.
 
-The Vercel project `aj5/auris` builds `frontend/` from GitHub. Pushes to `main` deploy
-to production. Other branches get previews. The Vercel build runs `npm run build:demo`,
-which adds the synthetic snapshot to the static site. The ordinary `npm run build` and
-Docker builds still use the local API. The public deployment needs no database or API keys.
+- **Analyst** — compare the allocation letter with the entered price. Adopt the cited ₹105
+  reading, explain the correction and decide rule R01. Inspect the updated calculations and
+  drafts, then submit with a reason.
+- **Reviewer** — inspect a separate submission from Meera Shah, a sample analyst. Read
+  the draft and its conditions. Approve or reject with a reason and check Decision history.
+
+Use the role menu to reset or switch. Save the audit ZIP before leaving. Neither exercise
+permits uploads or release. The [read-only snapshot](https://auris-red.vercel.app/dashboard?snapshot=1)
+also works without interactive storage. The landing page always links to fixed example files.
+Workbench downloads reflect the current case.
+
+The Vercel project `aj5/auris` uses the `frontend/` root and builds `main` for production.
+The hosted API needs separate session storage. See [workbench access](Docs/workbench-access.md)
+for configuration, synthetic case generation and a verification checklist.
 
 To refresh the snapshot, install the rehearsal dependencies below, then run
 `python -m app.devtools.mvp --web-demo` from `backend/`. Commit `frontend/demo.tar.gz`
@@ -60,7 +71,7 @@ and the four updated files in `frontend/public/examples/` together. Preview them
 
 ## Synthetic UC2 rehearsal
 
-From `backend/` with a Python 3.11+ virtual environment active and Docker running, run
+From `backend/` with a Python 3.12+ virtual environment active and Docker running, run
 
 ```sh
 python -m pip install -e ".[dev,ocr-lite]"
@@ -85,7 +96,9 @@ docker compose up --build
 ```
 
 Then open <http://localhost:8080> (API docs: <http://localhost:8000/docs>). Ports are bound to
-this computer only. Upload the seven files in `fixtures/synthetic/packet/documents/` (a complete
+this computer only. Guest exercises are available by default. For uploads and shared review,
+[configure individual staff accounts](Docs/workbench-access.md#staff-accounts) and sign in as an analyst.
+Upload the seven files in `fixtures/synthetic/packet/documents/` (a complete
 synthetic packet) with the *synthetic* box ticked, select them, start a run, and download the
 draft exports from the run page or *Reports*. Optional settings: copy `.env.example` to `.env`.
 
@@ -117,6 +130,13 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+If port 8000 is taken (for example by another project's container), run the backend on another
+port and point the frontend at it:
+`uvicorn app.main:app --reload --port 8011` and `AURIS_BACKEND_URL=http://localhost:8011 npm run dev`.
+
+A fresh clone was set up this way on 19 Dec in about 2 minutes (install 30 s, `npm ci` 3 s);
+`alembic upgrade head`, every CI check and the synthetic rehearsal passed.
 
 To use PostgreSQL instead, run `docker compose up -d postgres` and set
 `AURIS_DATABASE_URL=postgresql+psycopg://auris:auris-local-dev@localhost:5432/auris`
@@ -185,7 +205,7 @@ document ──▶ extractor (one per document type) ──▶ CANDIDATES   one 
 
 Run it by creating a run (UI, or `POST /api/runs`), then read `GET /api/runs/{id}/fields | exceptions | coverage`, `GET /api/fields/{id}` (the readings behind one fact) and `GET /api/catalog/fields`. Re-running a run replaces its results, never duplicates them. Evidence records carry an `origin` (`ingestion` = what the page says, `extraction` = a region cut out to cite a value); extraction reads only ingestion records as scan text, so repeated runs never feed on their own output. A database created before migration 0003 should re-ingest its scanned documents.
 
-**Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It is AI-assisted, awaiting human verification, and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage. The synthetic packet's key (`fixtures/synthetic/packet/labels/`, 78 facts, true by construction) is scored in `tests/test_packet_e2e.py`. That shows the path works end to end, not accuracy on real documents, because the packet was written to match the extractors.
+**Measuring accuracy.** `python -m app.extraction.evaluate --gold <key.json> --run <run id>` scores a run against a hand-checked answer key and reports correct / incorrect / missing and whether each fact cites the expected page. The Tonbo key lives in the git-ignored `data/gold/`. It was drafted with AI help and then checked by hand against the source pages (114 facts, 0 extraction errors), and was built on the same documents the extractors were tuned on: it is a *development* measure, not a held-out test. Score a document the extractors have never seen before trusting any percentage. The synthetic packet's key (`fixtures/synthetic/packet/labels/`, 78 facts, true by construction) is scored in `tests/test_packet_e2e.py`. That shows the path works end to end, not accuracy on real documents, because the packet was written to match the extractors.
 
 Free float and bank holding require [explicitly labelled share counts](Docs/financial-calculation-engine/formula-catalogue.md#holding-inputs). The bundled synthetic packet lacks these counts, so the two metrics stay blocked on that packet.
 
@@ -246,7 +266,7 @@ Files are kept on local disk by default (a Docker volume in Compose). With `AURI
 ## Known limitations
 
 - Only PDFs and PowerPoint decks are read. XLSX, DOCX, CSV and images are registered and fingerprinted but not extracted.
-- No login or roles: anyone who can reach the server can use it, and reviewer names are self-declared, so `AURIS_AUTHORIZED_APPROVERS` (maker-checker) prevents mistakes, not misuse. Do not expose it to a network.
+- Staff access uses individual passwords and a server-side approver list. Account provisioning and revocation are manual. Use HTTPS and private networking for a shared staff deployment.
 - A run with reviewer decisions cannot have its extraction re-run in place; start a new run.
 - Document classification is keyword-based and only a suggestion; field extraction trusts the type the user confirmed.
 - Redaction detection finds solid dark boxes only.
