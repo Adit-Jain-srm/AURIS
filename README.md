@@ -55,7 +55,9 @@ refresh the dashboard, decisions and audit history after a change. See the
 - **Reviewer** — inspect a separate submission from Meera Shah, a sample analyst. Read
   the draft and its conditions. Approve or reject with a reason and check Decision history.
 
-Use the role menu to reset or switch. Save the audit ZIP before leaving. Neither exercise
+Each role follows the same three-step guide on the run page: resolve the flagged items
+(compare readings and open the cited page, shown with the value highlighted), check the
+bank's policy rules, then submit or approve with a reason. Use the role menu to reset or switch. Save the audit ZIP before leaving. Neither exercise
 permits uploads or release. The [read-only snapshot](https://auris-red.vercel.app/dashboard?snapshot=1)
 also works without interactive storage. The landing page always links to fixed example files.
 Workbench downloads reflect the current case.

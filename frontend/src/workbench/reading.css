@@ -1,0 +1,395 @@
+/* The run's reading screen: steps on the left, a page being scanned on the right. */
+.reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(28px, 5vw, 72px);
+  margin-top: 10px;
+  padding: clamp(24px, 4vw, 48px);
+  border-radius: 24px;
+  background:
+    radial-gradient(80% 70% at 85% 20%, #dff1fd, transparent 70%),
+    linear-gradient(160deg, #fbfdff, #eef7fe);
+  border: 1px solid #e3eef5;
+}
+.reading-kicker {
+  margin: 0;
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.reading-clock {
+  font-variant-numeric: tabular-nums;
+}
+.shell .reading h2 {
+  margin: 8px 0 18px;
+  font-size: clamp(24px, 2.4vw, 32px);
+  letter-spacing: -0.04em;
+}
+.reading ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reading li {
+  display: flex;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  transition: background-color 0.5s;
+}
+.reading li.active {
+  background: #ffffffc0;
+  box-shadow:
+    0 0 0 1px #fff,
+    0 10px 26px -16px #0a4a7566;
+}
+.reading li strong {
+  display: block;
+  font-size: 15px;
+  color: #9aa4ab;
+  transition: color 0.4s;
+}
+.reading li.done strong {
+  color: #5f666a;
+}
+.reading li.active strong {
+  color: var(--ink);
+}
+.reading li small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.reading-dot {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid #c9d3d9;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9aa4ab;
+}
+.done .reading-dot {
+  border: 0;
+  background: var(--brand);
+  color: #fff;
+  animation: pop 0.3s ease-out both;
+}
+.active .reading-dot {
+  border: 2px solid #38b6f840;
+}
+.active .reading-dot::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--sky);
+  animation: spin 0.9s linear infinite;
+}
+.active .reading-dot i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sky);
+}
+.reading-bar {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #dfe7ec;
+}
+.reading-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--sky), var(--brand));
+  transition: width 0.25s linear;
+}
+.reading-bar.wait > span {
+  position: absolute;
+  width: 35% !important;
+  background: linear-gradient(90deg, transparent, var(--sky), transparent);
+  animation: wander 1.4s ease-in-out infinite;
+}
+.reading-note {
+  margin: 16px 0 0 12px;
+  font-size: 12.5px;
+  color: #8a949a;
+}
+
+/* The page */
+.reading-stage {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 380px);
+  aspect-ratio: 0.78;
+}
+.reading-sheet {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow:
+    0 1px 0 #0000000a,
+    0 30px 60px -20px #0a4a7559,
+    0 60px 90px -45px #0a4a7547;
+  animation: float 6s ease-in-out infinite;
+}
+.reading-sheet.back {
+  transform: rotate(-6deg) translate(-10px, 8px);
+  background: #eaf4fb;
+  animation: none;
+}
+.reading-sheet.mid {
+  transform: rotate(3deg) translate(8px, 4px);
+  background: #f5f9fc;
+  animation: none;
+}
+.reading-sheet header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 22px 26px 14px;
+  border-bottom: 1px solid #edf2f5;
+  animation: swap-in 0.4s ease-out both;
+}
+.reading-sheet header div {
+  display: grid;
+  min-width: 0;
+}
+.reading-sheet header span {
+  font: 600 9px/1.2 var(--mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #9aa4ab;
+}
+.reading-sheet header strong {
+  overflow: hidden;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reading-lines {
+  position: relative;
+  display: grid;
+  gap: 9px;
+  padding: 18px 26px;
+}
+.reading-lines i {
+  position: relative;
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: #e8edf0;
+  animation: read 2.4s linear infinite;
+}
+.reading-lines i.gap {
+  height: 4px;
+  background: none;
+  animation: none;
+}
+.reading-lines b {
+  position: absolute;
+  inset: -3px -4px;
+  border-radius: 4px;
+  background: #ffd86680;
+  transform-origin: left;
+  animation: mark 2.4s ease-out infinite;
+}
+.reading-laser {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 44px;
+  margin-top: -22px;
+  background: linear-gradient(#38b6f800, #38b6f826 60%, #38b6f800);
+  animation: laser 2.4s linear infinite;
+}
+.reading-laser::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  background: var(--sky);
+  box-shadow: 0 0 12px 2px #38b6f88c;
+}
+.reading-chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #ffffffe6;
+  box-shadow: 0 12px 30px -12px #0a4a7566;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  animation: chip 4.8s ease-in-out infinite;
+}
+.reading-chip span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+}
+.reading-chip.one {
+  left: -34px;
+  top: 30%;
+}
+.reading-chip.two {
+  right: -30px;
+  top: 64%;
+  animation-delay: 2.4s;
+}
+
+@keyframes laser {
+  from {
+    top: 0;
+  }
+  to {
+    top: 100%;
+  }
+}
+@keyframes read {
+  0% {
+    background: #e8edf0;
+  }
+  35%,
+  100% {
+    background: #c9d3d9;
+  }
+}
+@keyframes mark {
+  0%,
+  20% {
+    transform: scaleX(0);
+  }
+  45%,
+  85% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+@keyframes chip {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  15%,
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes wander {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+/* ------------------------------------------------------------------ small loader */
+.loading-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.loading-mini .mini-sheet {
+  position: relative;
+  width: 26px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px #dfe7ec,
+    0 6px 14px -8px #0a4a7566;
+}
+.loading-mini .mini-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 7px 5px;
+  background: repeating-linear-gradient(#dfe7ec 0 2px, transparent 2px 5px);
+}
+.loading-mini .mini-sheet::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 1.5px;
+  background: var(--sky);
+  box-shadow: 0 0 6px 1px #38b6f88c;
+  animation: laser 1.2s linear infinite;
+}
+
+@media (max-width: 900px) {
+  .reading {
+    grid-template-columns: 1fr;
+  }
+  .reading-stage {
+    order: -1;
+    width: min(100%, 300px);
+  }
+  .reading-chip {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading *,
+  .reading *::after,
+  .loading-mini *::after {
+    animation: none !important;
+  }
+}

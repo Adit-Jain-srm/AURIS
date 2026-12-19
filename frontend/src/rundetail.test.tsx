@@ -204,7 +204,7 @@ describe("RunDetail", () => {
     show();
     expect(await screen.findByText("472")).toBeInTheDocument(); // facts
     expect(screen.getByText("52/54")).toBeInTheDocument();
-    expect(screen.getByText(/Nothing here is an approval/)).toBeInTheDocument();
+    expect(screen.getByText(/not an approval/)).toBeInTheDocument();
   });
 
   it("lists facts with readable values, periods and status", async () => {

@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { ArrowUpRight, Download } from "lucide-react";
-import { Contours } from "../landing/Contours";
 import FileMark from "../workbench/FileMark";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, demo, type ExportKind, type RunRead } from "../api";
@@ -21,31 +20,31 @@ const DELIVERABLES: Deliverable[] = [
     kind: "audit",
     format: "ZIP",
     contents:
-      "All three drafts, source hashes, field and page references, review history and file checksums.",
+      "Everything in one file: the drafts, every source reference, review history and checksums.",
   },
   {
     name: "IPO Working (XLSX)",
     kind: "ipo-working",
     format: "XLSX",
-    contents: "IPO Summary and IPO working, plus five sheets covering sources, financials and policy checks.",
+    contents: "IPO summary and working, with sources, financials and policy checks.",
   },
   {
     name: "Draft IC Note (DOCX)",
     kind: "ic-note",
     format: "DOCX",
-    contents: "Cited appraisal and policy outcomes with space for a recommendation and sign-off.",
+    contents: "The investment committee note, every figure cited.",
   },
   {
     name: "Draft IC Note (PDF)",
     kind: "ic-note-pdf",
     format: "PDF",
-    contents: "The same note as the Word file, ready to read or print, with a draft banner and page number on every page.",
+    contents: "The same note, ready to read or print.",
   },
   {
     name: "Exceptions and compliance",
     kind: "exceptions-compliance",
     format: "XLSX",
-    contents: "Review blocked calculations, policy checks and reviewer decisions by severity and status.",
+    contents: "Open issues, blocked figures, policy checks and decisions.",
   },
 ];
 
@@ -66,12 +65,20 @@ export default function Reports() {
 
   return (
     <>
-      <PageHeader title="Reports" subtitle="Download drafts from a completed run or one paused for review." />
-      <div className="export-note" role="status">
-        All exports are <strong>DRAFT</strong> and require human review. A <strong>SYNTHETIC</strong> label
-        means the run includes test data. Policy checks without a recorded result show{" "}
-        <strong>not evaluated</strong>.
-      </div>
+      <PageHeader
+        title="Reports"
+        subtitle={
+          <>
+            Drafts for human review{" "}
+            <span
+              className="draft-chip"
+              title="All exports are DRAFT. A SYNTHETIC label means the run includes test data."
+            >
+              Policy rules without a result show “not evaluated”
+            </span>
+          </>
+        }
+      />
 
       {runs.error && <ErrorNote message={runs.error} onRetry={runs.reload} />}
       {!runs.data && !runs.error && <Loading what="runs" />}
@@ -109,10 +116,9 @@ export default function Reports() {
           </Link>
         )}
       </div>
-      <div className="report-cards">
+      <div className="report-list">
         {DELIVERABLES.filter((item) => !(demo && item.kind === "ic-note-pdf")).map((item) => (
-          <article key={item.kind} className={item.kind === "audit" ? "audit-pack" : "draft-file"}>
-            {item.kind === "audit" && <Contours />}
+          <article key={item.kind} className={item.kind === "audit" ? "report-row primary" : "report-row"}>
             <FileMark name={item.format} />
             <div>
               <h3>{item.name}</h3>
@@ -120,7 +126,7 @@ export default function Reports() {
             </div>
             {run ? (
               <a
-                className="btn"
+                className={item.kind === "audit" ? "btn btn-primary" : "btn"}
                 href={api.exportUrl(run.id, item.kind)}
                 download
                 aria-label={`Download ${item.name}`}

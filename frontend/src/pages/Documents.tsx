@@ -1,6 +1,6 @@
 import { useCanIngest } from "../Session";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, CloudUpload, Upload } from "lucide-react";
+import { CloudUpload, Search, Upload } from "lucide-react";
 import FileMark from "../workbench/FileMark";
 import FeedbackButton from "../FeedbackButton";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -14,7 +14,7 @@ import {
   StatusBadge,
   SyntheticBadge,
 } from "../components";
-import { DOC_TYPE_LABELS, formatBytes, formatDateTime, isBusy, shortHash } from "../format";
+import { DOC_TYPE_LABELS, formatBytes, formatDateTime, isBusy } from "../format";
 import { useLoad } from "../hooks";
 
 const CONFIDENTIALITY: Confidentiality[] = ["public", "internal", "confidential", "restricted"];
@@ -72,8 +72,10 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
         ) : (
           <CloudUpload aria-hidden="true" size={34} strokeWidth={1.6} />
         )}
-        <strong>{file ? file.name : "Choose a file or drop it here"}</strong>
-        <span>{file ? formatBytes(file.size) + " · Change file" : "PDF recommended"}</span>
+        <span className="file-copy">
+          <strong>{file ? file.name : "Choose a file or drop it here"}</strong>
+          <span>{file ? formatBytes(file.size) + " · Change file" : "PDF, XLSX, DOCX or PPTX · scanned pages are read too"}</span>
+        </span>
         <input
           aria-label="File (PDF recommended)"
           type="file"
@@ -89,7 +91,7 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
           required
         />
       </label>
-      <div className="upload-fields">
+      <div className="upload-row">
         <label>
           Document type
           <select value={docType} onChange={(e) => setDocType(e.target.value as DocumentType | "")}>
@@ -114,42 +116,8 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
             ))}
           </select>
         </label>
-        <label>
-          Version
-          <input
-            value={version}
-            onChange={(e) => setVersion(e.target.value)}
-            placeholder="e.g. RHP v2"
-            maxLength={64}
-          />
-        </label>
-        <label>
-          Document date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <label>
-          Owner
-          <input
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            placeholder="Team or person"
-            maxLength={128}
-          />
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />
-          This is synthetic test data, not a real Tonbo document
-        </label>
-      </div>
-      {error && (
-        <div className="span-2">
-          <ErrorNote message={error} />
-          {duplicateId && <Link to={`/documents/${duplicateId}`}>Open the existing copy</Link>}
-        </div>
-      )}
-      <div className="upload-actions">
         <FeedbackButton
-          className="btn-primary"
+          className="btn-primary upload-go"
           type="submit"
           icon={Upload}
           disabled={!file || busy}
@@ -158,12 +126,49 @@ function UploadForm({ onUploaded }: { onUploaded: () => void }) {
           pending="Uploading…"
           success="Uploaded"
         />
-        {uploaded && (
-          <p role="status" className="upload-success">
-            {uploaded} registered. <a href="#register">Check reading status</a>
-          </p>
-        )}
       </div>
+      <details className="upload-more">
+        <summary>More details (optional)</summary>
+        <div className="upload-more-fields">
+          <label>
+            Version
+            <input
+              value={version}
+              onChange={(e) => setVersion(e.target.value)}
+              placeholder="e.g. RHP v2"
+              maxLength={64}
+            />
+          </label>
+          <label>
+            Document date
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label>
+            Owner
+            <input
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              placeholder="Team or person"
+              maxLength={128}
+            />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={synthetic} onChange={(e) => setSynthetic(e.target.checked)} />
+            Synthetic test data, not a real document
+          </label>
+        </div>
+      </details>
+      {error && (
+        <div className="span-2">
+          <ErrorNote message={error} />
+          {duplicateId && <Link to={`/documents/${duplicateId}`}>Open the existing copy</Link>}
+        </div>
+      )}
+      {uploaded && (
+        <p role="status" className="upload-success">
+          {uploaded} registered. <a href="#register">Check reading status</a>
+        </p>
+      )}
     </form>
   );
 }
@@ -178,6 +183,27 @@ export default function Documents() {
     if (registryReady && hash === "#register") document.getElementById("register")?.scrollIntoView?.();
   }, [hash, registryReady]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const shown = (docs.data ?? []).filter(
+    (d) =>
+      !needle ||
+      d.filename.toLowerCase().includes(needle) ||
+      (DOC_TYPE_LABELS[d.doc_type] ?? d.doc_type ?? "").toLowerCase().includes(needle),
+  );
+  // Only files AURIS has read can feed a run.
+  const readable = shown.filter((d) => d.status === "extracted");
+  const allPicked = readable.length > 0 && readable.every((d) => selected.has(d.id));
+  function pickAll() {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const d of readable) {
+        if (allPicked) next.delete(d.id);
+        else next.add(d.id);
+      }
+      return next;
+    });
+  }
   const [starting, setStarting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
@@ -211,26 +237,37 @@ export default function Documents() {
             ? "Open a file to inspect the evidence used in the appraisal."
             : "Add an offer packet, then select the source files to appraise together."
         }
-        actions={
-          canIngest && (
-            <a className="btn" href="#register">
-              Go to registry <ArrowDown size={16} />
-            </a>
-          )
-        }
       />
       {canIngest && <UploadForm onUploaded={docs.reload} />}
 
       <section id="register">
         <div className="row-between registry-head">
           <h2>Document registry</h2>
-          {canIngest && (
-            <button className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
-              {starting ? "Starting…" : selected.size ? `Start run · ${selected.size} selected` : "Start run"}
-            </button>
+          {canIngest && <span className="registry-hint">Tick the files of one IPO, then start a run</span>}
+        </div>
+        <div className="registry-tools">
+          <label className="facts-search">
+            <Search size={16} aria-hidden="true" />
+            <span className="visually-hidden">Search documents</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by file name or type" />
+          </label>
+          {docs.data && (
+            <span className="facts-count">
+              {shown.length} of {docs.data.length} files
+            </span>
           )}
         </div>
         {runError && <ErrorNote message={runError} />}
+        {canIngest && (
+          <div className={`run-bar${selected.size ? " show" : ""}`}>
+            <span>
+              <strong>{selected.size}</strong> {selected.size === 1 ? "file" : "files"} selected
+            </span>
+            <button className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
+              {starting ? "Starting…" : "Start run"}
+            </button>
+          </div>
+        )}
         {docs.error && <ErrorNote message={docs.error} onRetry={docs.reload} />}
         {!docs.data && !docs.error && <Loading what="documents" />}
         {docs.data?.length === 0 && (
@@ -244,17 +281,27 @@ export default function Documents() {
             <table className="table">
               <thead>
                 <tr>
-                  {canIngest && <th aria-label="Select" />}
+                  {canIngest && (
+                    <th aria-label="Select">
+                      <label className="select-doc" title="Select every readable file shown">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all readable files"
+                          checked={allPicked}
+                          disabled={starting || readable.length === 0}
+                          onChange={pickAll}
+                        />
+                      </label>
+                    </th>
+                  )}
                   <th>Document</th>
-                  <th>Reading status</th>
-                  <th>Pages / size</th>
-                  <th>Version / access</th>
-                  <th>SHA-256</th>
+                  <th>Status</th>
+                  <th>Pages</th>
                   <th>Added</th>
                 </tr>
               </thead>
               <tbody>
-                {docs.data.map((d) => (
+                {shown.map((d) => (
                   <tr key={d.id} className={selected.has(d.id) ? "checked-row" : undefined}>
                     {canIngest && (
                       <td>
@@ -281,24 +328,22 @@ export default function Documents() {
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td title={[d.status_detail, `SHA-256 ${d.sha256}`, d.confidentiality].filter(Boolean).join("\n")}>
                       <StatusBadge status={d.status} />
-                      {d.status_detail && <div className="small muted">{d.status_detail}</div>}
                     </td>
                     <td>
-                      {d.page_count ?? "–"}
-                      <div className="small muted">{formatBytes(d.size_bytes)}</div>
-                    </td>
-                    <td>
-                      {[d.version_label, d.document_date].filter(Boolean).join(" · ") || "-"}
-                      <div className="small muted">{d.confidentiality}</div>
-                    </td>
-                    <td>
-                      <code title={d.sha256}>{shortHash(d.sha256)}</code>
+                      {d.page_count ?? "–"} <span className="small muted">· {formatBytes(d.size_bytes)}</span>
                     </td>
                     <td>{formatDateTime(d.ingested_at)}</td>
                   </tr>
                 ))}
+                {shown.length === 0 && (
+                  <tr>
+                    <td colSpan={canIngest ? 5 : 4} className="muted">
+                      No file matches “{query}”.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

@@ -1,6 +1,7 @@
 # AURIS evaluation scorecard
 
-Measured on 18 Dec 2026. Every number carries its denominator. Targets are the organiser's
+Measured on 18 Dec 2026; the real packet was re-run on 20 Dec 2026 with the redesigned workbench.
+Every number carries its denominator. Targets are the organiser's
 acceptance indicators, not results: a row says **Measured**, **Partly measured** or
 **Not measured**, and what stands in the way. No confidential value appears in this file.
 
@@ -14,7 +15,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
 | Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
 | Productivity | 10% | ≥ 60% time saved | Machine side measured on the real packet: **2.69 min** from first upload to the five drafts. Human review time and the manual baseline are not yet measured (see `Docs/time-measurement.md`) | **Partly measured**; no saving is claimed |
-| Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end | Individual sign-in and reviewer permissions tested locally |
+| Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end. The run page guides each role in three steps (resolve flagged items, check policy rules, submit or approve), shows each cited value inside a window of its source page, and marks every exception open or resolved | Individual sign-in and reviewer permissions tested locally; re-run on the real packet on 20 Dec |
 
 ## Extraction
 
@@ -90,12 +91,20 @@ classify by pattern were opened and read by hand. The other 16 were classified b
 - 0 rules are passed or failed on real data: the exact operators, denominators and scope are
   still to be confirmed from the approved policy. This is the largest open item.
 
+## Re-run on the real packet, 20 Dec 2026
+
+The nine permitted documents (604 pages) were selected again in the local workbench and a new
+run started. It reproduced the earlier result: **590** canonical facts, **54 / 54** mandatory
+fields, and the workflow **paused for review** on **7** blocking or critical items (with 20
+facts flagged for a closer look) instead of producing figures from disputed inputs. The issuer
+name on the run page, *Tonbo Imaging India Limited*, is itself an extracted fact; nobody typed it.
+
 ## Tests and logs
 
 - Backend: 976 tests collected. CI (Python 3.12, PostgreSQL, S3) is green on `main`. On Python
   3.14 locally one calculation test fails (non-finite value), as it does on `main`; it passes
   on 3.12.
-- Frontend: 57 tests, lint, typecheck and build pass.
+- Frontend: 72 tests, lint, typecheck and build pass.
 - One CI run failed once on `main` in the packet extraction test and passed on re-run without
   any code change; it is recorded as a flaky test to harden.
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useReviewDraft } from "../useReviewDraft";
+import PageWindow from "../workbench/PageWindow";
 import {
   api,
   factsApi,
@@ -29,6 +30,56 @@ export const GATE_LABELS: Record<GateCategory, string> = {
   uncertain_policy: "Uncertain policy outcome",
   blocking_exception: "Blocking exception",
 };
+
+// What each label means for the person doing the work.
+const SEVERITY_HELP: Record<string, string> = {
+  blocking: "Stops submission until it is fixed",
+  critical: "Needs your decision",
+  conditional: "Allowed, with a condition to note",
+  informational: "For information, no action needed",
+};
+const GATE_HELP: Record<GateCategory, string> = {
+  missing_evidence: "a required fact has no source",
+  material_conflict: "two sources disagree",
+  stale_data: "the source may be out of date",
+  uncertain_policy: "a policy rule needs a person to decide",
+  blocking_exception: "a check failed",
+};
+
+// How a reading was taken, in words a reviewer uses.
+const METHOD_LABELS: Record<string, string> = {
+  native_text: "Text layer",
+  ocr: "Scanned page (OCR)",
+  table: "Table",
+  vision: "Vision model",
+  manual: "Entered by a person",
+  reviewer: "Entered by a person",
+};
+const STATUS_LABELS: Record<string, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
+  valid: { text: "Agrees with checks", tone: "good" },
+  needs_review: { text: "Needs review", tone: "warn" },
+  superseded: { text: "Replaced", tone: "neutral" },
+  placeholder: { text: "Blank", tone: "neutral" },
+  invalid: { text: "Fails checks", tone: "bad" },
+};
+
+/** Just the digits, so "₹ 150" and "150" count as the same printing. */
+const digits = (text: string) => text.replace(/[^\d.]/g, "").replace(/^0+(?=\d)/, "");
+
+function StepHead({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+  return (
+    <header className="step-head">
+      <span className="step-no" aria-hidden="true">{n}</span>
+      <div>
+        <h2>
+          <span className="visually-hidden">Step {n}: </span>
+          {title}
+        </h2>
+        {children && <p>{children}</p>}
+      </div>
+    </header>
+  );
+}
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -183,21 +234,35 @@ function ComparisonPanel({
     }
   }
 
-  const fieldRow = (row: FieldRow, role: string) => (
-    <tr key={row.id}>
-      <td>
-        <Badge tone={role === "Current" ? "info" : role === "Replaced" ? "neutral" : "good"}>{role}</Badge>
-      </td>
-      <td>
-        <code>{row.raw_value || "-"}</code>
-      </td>
-      <td>{formatValue(row)}</td>
-      <td>{row.period ?? "-"}</td>
-      <td>{row.page_number ? `p.${row.page_number}` : "-"}</td>
-      <td>{row.method}</td>
-      <td>{row.validation_status.replace("_", " ")}</td>
-    </tr>
-  );
+  const names = new Map((run.manifest?.documents ?? []).map((d) => [d.document_id, d.filename]));
+  const showPeriod = [...c.history, ...c.candidates].some((row) => row.period);
+  const fieldRow = (row: FieldRow, role: string) => {
+    const st = STATUS_LABELS[row.validation_status] ?? { text: row.validation_status.replace("_", " "), tone: "neutral" as const };
+    return (
+      <tr key={row.id}>
+        <td>
+          <Badge tone={role === "Current" ? "info" : role === "Replaced" ? "neutral" : "good"}>
+            {role === "Current" ? "In the draft" : role === "Reading" ? "In the document" : role}
+          </Badge>
+        </td>
+        <td className="num">
+          <strong>{formatValue(row)}</strong>
+          {row.raw_value && digits(row.raw_value) !== digits(formatValue(row)) && (
+            <div className="small muted">printed as “{row.raw_value}”</div>
+          )}
+        </td>
+        {showPeriod && <td>{row.period ?? "-"}</td>}
+        <td>
+          {row.document_id && names.get(row.document_id) ? `${names.get(row.document_id)}, ` : ""}
+          {row.page_number ? `page ${row.page_number}` : "-"}
+        </td>
+        <td>{METHOD_LABELS[row.method] ?? row.method.replace(/_/g, " ")}</td>
+        <td>
+          <Badge tone={st.tone}>{st.text}</Badge>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <section className="card review-compare" aria-label="Evidence comparison" tabIndex={-1} ref={panel}>
@@ -206,27 +271,43 @@ function ComparisonPanel({
         <h3>{e.title}</h3>
         <Badge tone={severityTone(e.severity)}>{SEVERITY_LABELS[e.severity]}</Badge>
       </div>
-      <p>{e.detail}</p>
-      <p className="small muted">
-        {e.kind.replace(/_/g, " ")}
-        {e.field_key && (
-          <>
-            {" · "}
-            {spec?.label ?? e.field_key} <code>{e.field_key}</code>
-          </>
-        )}
-        {item.gate && ` · interrupts the run: ${GATE_LABELS[item.gate]}`}
-      </p>
+      <p className="compare-lead">{e.detail}</p>
 
       {c.policy_test && (
-        <div className="note note-warn">
+        <div className="rule-check">
           <div>
+            <span>Rule</span>
+            <strong>{c.policy_test.rule_id}</strong>
+          </div>
+          <div>
+            <span>Requires</span>
             <strong>
-              {c.policy_test.rule_id} · {c.policy_test.outcome.replace("_", " ")}
-            </strong>{" "}
-            ({c.policy_test.source}) — threshold {c.policy_test.operator} {c.policy_test.threshold}; actual{" "}
-            {c.policy_test.actual_value ?? "not available"}
-            <p className="small">{c.policy_test.explanation}</p>
+              {c.policy_test.operator} {c.policy_test.threshold}
+            </strong>
+          </div>
+          <div className="rule-found">
+            <span>Found in the documents</span>
+            {c.policy_test.actual_value ? (
+              <ul>
+                {String(c.policy_test.actual_value)
+                  .split(/;\s*/)
+                  .filter(Boolean)
+                  .map((pair) => {
+                    const [key = "", ...rest] = pair.split("=");
+                    return (
+                      <li key={pair}>
+                        {specs.get(key.trim())?.label ?? key.trim()}: <strong>{rest.join("=") || "-"}</strong>
+                      </li>
+                    );
+                  })}
+              </ul>
+            ) : (
+              <strong>not available</strong>
+            )}
+          </div>
+          <div>
+            <span>System result</span>
+            <strong>{c.policy_test.outcome.replace("_", " ")}</strong>
           </div>
         </div>
       )}
@@ -236,13 +317,12 @@ function ComparisonPanel({
           <table className="table">
             <thead>
               <tr>
-                <th>Row</th>
-                <th>As printed</th>
-                <th>Normalised</th>
-                <th>Period</th>
-                <th>Page</th>
-                <th>Read by</th>
-                <th>Status</th>
+                <th>Where</th>
+                <th>Value</th>
+                {showPeriod && <th>Period</th>}
+                <th>Source</th>
+                <th>Read from</th>
+                <th>Check</th>
               </tr>
             </thead>
             <tbody>
@@ -254,24 +334,27 @@ function ComparisonPanel({
       )}
 
       {regions.length > 0 && (
+        <>
+        <h4 className="evidence-title">Evidence from the documents</h4>
         <div className="evidence-strip" aria-label="Source regions">
           {regions.map((ev) => (
             <figure key={ev.id} className={evidenceId === ev.id ? "selected" : ""}>
-              {!slides.has(ev.document_id) && (
-                <img src={api.evidenceCropUrl(ev.id)} alt={`Source region on page ${ev.page_number}`} loading="lazy" />
-              )}
+              {!slides.has(ev.document_id) && <PageWindow evidence={ev} />}
               <figcaption className="small">
-                p.{ev.page_number} · <code>{ev.id.slice(0, 11)}</code>
-                <span className="muted"> {ev.text.slice(0, 80)}</span>
+                <span className="ev-doc">
+                  {names.get(ev.document_id) ?? "Document"} · page {ev.page_number}
+                </span>
+                <span className="ev-text">“{ev.text.length > 90 ? ev.text.slice(0, 90) + "…" : ev.text}”</span>
                 <Link className="inspect-source"
                   to={`/documents/${ev.document_id}?page=${ev.page_number}&evidence=${encodeURIComponent(ev.id)}`}
                   aria-label={`Inspect source on page ${ev.page_number} · ${ev.id.slice(0, 11)}`}>
-                  Inspect original page →
+                  Open the page →
                 </Link>
               </figcaption>
             </figure>
           ))}
         </div>
+        </>
       )}
 
       {c.events.length > 0 && (
@@ -492,15 +575,21 @@ function Queue({
   if (queue.error) return <ErrorNote message={queue.error} onRetry={queue.reload} />;
   if (!queue.data) return <Loading what="exception queue" />;
   const chosen = items.find((i) => i.exception.id === selected) ?? null;
+  const reviewer = identity?.role === "reviewer";
 
   return (
-    <section aria-label="Exception queue">
-      {identity?.evaluation && identity.role === "analyst" && (
-        <p className="exercise-progress" role="status">
-          {queue.data.gates.length ? <><strong>{queue.data.gates.length} of 2 checks remaining</strong> · Select a required item to compare the evidence. Informational notices can stay open.</>
-            : <><strong>Both checks complete.</strong> <a href="#signoff">Check the policy outcomes and submit your draft</a>.</>}
-        </p>
+    <section aria-label="Exception queue" id="step-issues" className="step-section">
+      {reviewer ? (
+        <StepHead n={1} title="Read the draft and inspect the evidence">
+          <a href={api.exportUrl(run.id, "ic-note-pdf")} target="_blank" rel="noreferrer">Open the draft IC note ↗</a>
+        </StepHead>
+      ) : (
+        <StepHead n={1} title="Resolve the flagged items" />
       )}
+      <details className="queue-filters">
+        <summary>
+          Filter <span className="muted small">· {items.length}</span>
+        </summary>
       <div className="toolbar">
         <label>
           Status
@@ -534,8 +623,8 @@ function Queue({
             <option value="none">Can wait for sign-off</option>
           </select>
         </label>
-        <span className="muted small">{items.length} item(s)</span>
       </div>
+      </details>
       {result && (
         <div ref={confirmation} tabIndex={-1} className="decision-result"><Outcome result={result} /></div>
       )}
@@ -551,16 +640,13 @@ function Queue({
                   ref={selected === i.exception.id ? selectedButton : null}
                   onClick={() => select("exception", i.exception.id)}
                   aria-pressed={selected === i.exception.id}
+                  title={`${SEVERITY_HELP[i.exception.severity] ?? ""}${i.gate ? ` · ${GATE_HELP[i.gate]}` : ""}`}
                 >
                   <span className="row-between">
                     <strong>{i.exception.title}</strong>
                     <Badge tone={severityTone(i.exception.severity)}>{SEVERITY_LABELS[i.exception.severity]}</Badge>
                   </span>
-                  <span className="small muted">
-                    {i.exception.status}
-                    {i.gate && ` · ${GATE_LABELS[i.gate]}`}
-                    {i.events.length > 0 && ` · ${i.events.length} decision(s)`}
-                  </span>
+                  {i.exception.status !== "open" && <span className="small muted">Done · {i.exception.status}</span>}
                 </button>
               </li>
             ))}
@@ -651,43 +737,13 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
     }
   }
 
+  const pending = s.policies.filter((p) => p.pending).length;
   return (
-    <section className="card" id="signoff" aria-label="Maker-checker sign-off">
-      <h3>Maker-checker sign-off</h3>
-      {(s.maker || rejected) && (
-        <p className={rejected ? "note note-warn" : "note note-good"} role="status">
-          {rejected ? "Rejected. The analyst must revise and resubmit." :
-            s.release ? "Released." : s.approval_valid ? "Approved by the reviewer." :
-              reviewer ? "Awaiting your decision." : "Submitted for independent review."}
-          {identity?.evaluation && (rejected || s.approval_valid || !reviewer) &&
-            " Download the audit or use the role menu to start a new case."}
-        </p>
-      )}
-      {reviewer && s.maker && <p><strong>Analyst’s note</strong> · {s.maker.rationale}</p>}
-      <p className="small muted">
-        Covers content <code>{s.content_hash.slice(0, 12)}</code>. Any change to a fact, metric, policy outcome or exception
-        invalidates it.
-      </p>
-      <dl className="signoff">
-        <dt>Maker</dt>
-        <dd>{lastSubmission ? `${lastSubmission.actor} · ${formatDateTime(lastSubmission.created_at)}` : "not submitted"}</dd>
-        <dt>Checker</dt>
-        <dd>{s.checker ? `${s.checker.actor} · ${formatDateTime(s.checker.created_at)}` : "not approved"}</dd>
-        <dt>Release</dt>
-        <dd>
-          {identity?.evaluation ? "Disabled for this exercise" : s.release ? (
-            <>
-              released by {s.release.actor} · {formatDateTime(s.release.created_at)} ·{" "}
-              <a href={reviewApi.releaseUrl(runId)} download>
-                Released package (ZIP)
-              </a>
-            </>
-          ) : (
-            s.approval_valid ? "Approved for release" : "blocked until an authorised checker approves"
-          )}
-        </dd>
-      </dl>
-
+    <>
+    <section className="card step-section" id="policy" aria-label="Policy rules">
+      <StepHead n={2} title="Check the bank's policy rules">
+        {pending ? `${pending} pending` : ""}
+      </StepHead>
       <div className="table-wrap" role="region" aria-label="Policy results" tabIndex={0}>
         <table className="table" aria-label="Policy outcomes">
           <thead>
@@ -714,6 +770,39 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
           </tbody>
         </table>
       </div>
+    </section>
+    <section className="card step-section" id="signoff" aria-label="Maker-checker sign-off">
+      <StepHead n={3} title={reviewer ? "Approve or reject the submission" : "Submit the draft for approval"} />
+      {(s.maker || rejected) && (
+        <p className={rejected ? "note note-warn" : "note note-good"} role="status">
+          {rejected ? "Rejected. The analyst must revise and resubmit." :
+            s.release ? "Released." : s.approval_valid ? "Approved by the reviewer." :
+              reviewer ? "Awaiting your decision." : "Submitted for independent review."}
+          {identity?.evaluation && (rejected || s.approval_valid || !reviewer) &&
+            " Download the audit or use the role menu to start a new case."}
+        </p>
+      )}
+      {reviewer && s.maker && <p><strong>Analyst’s note</strong> · {s.maker.rationale}</p>}
+
+      <dl className="signoff">
+        <dt>Maker</dt>
+        <dd>{lastSubmission ? `${lastSubmission.actor} · ${formatDateTime(lastSubmission.created_at)}` : "not submitted"}</dd>
+        <dt>Checker</dt>
+        <dd>{s.checker ? `${s.checker.actor} · ${formatDateTime(s.checker.created_at)}` : "not approved"}</dd>
+        <dt>Release</dt>
+        <dd>
+          {identity?.evaluation ? "Disabled for this exercise" : s.release ? (
+            <>
+              released by {s.release.actor} · {formatDateTime(s.release.created_at)} ·{" "}
+              <a href={reviewApi.releaseUrl(runId)} download>
+                Released package (ZIP)
+              </a>
+            </>
+          ) : (
+            s.approval_valid ? "Approved for release" : "blocked until an authorised checker approves"
+          )}
+        </dd>
+      </dl>
 
       {!identity?.evaluation && !s.authorized_approvers_configured && (
         <div className="note note-warn">No authorised approvers are configured (AURIS_AUTHORIZED_APPROVERS), so nothing can be approved.</div>
@@ -771,6 +860,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
         </details>
       )}
     </section>
+    </>
   );
 }
 
@@ -934,8 +1024,10 @@ function LineageView({ runId, version }: { runId: string; version: string }) {
   const graph = focus ? focused.data : null;
 
   return (
-    <section className="card" aria-label="Lineage">
-      <h3>Evidence-to-outcome lineage</h3>
+    <section aria-label="Lineage">
+      <p className="small muted">
+        Pick a figure, rule or report section to see every document, fact and formula behind it.
+      </p>
       <label>
         Trace
         <select value={focus} onChange={(e) => setFocus(e.target.value)}>
@@ -967,6 +1059,70 @@ function LineageView({ runId, version }: { runId: string; version: string }) {
         </div>
       )}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ the guide
+
+/** Three steps across the top: where the work stands, and a link to each part. */
+function Steps({ runId, version, reviewer }: { runId: string; version: string; reviewer: boolean }) {
+  const queue = useLoad(() => reviewApi.queue(runId), [runId, version]);
+  const sign = useLoad(() => reviewApi.signoff(runId), [runId, version]);
+  if (!queue.data || !sign.data) return null;
+  const gates = queue.data.gates.length;
+  const s = sign.data;
+  const pending = s.policies.filter((p) => p.pending).length;
+  const last = s.maker ?? s.history.filter((h) => h.stage === "maker").at(-1);
+  const rejected = last?.status === "rejected";
+  const decided = s.approval_valid || rejected;
+  const steps = reviewer
+    ? [
+        { href: "#step-issues", title: "Read the draft", detail: "IC note and the evidence behind it", done: decided },
+        { href: "#policy", title: "Check the policy rules", detail: "outcomes the analyst recorded", done: decided },
+        {
+          href: "#signoff",
+          title: "Approve or reject",
+          detail: decided ? (rejected ? "Rejected, with your reason" : "Approved") : "with a reason",
+          done: decided,
+        },
+      ]
+    : [
+        {
+          href: "#step-issues",
+          title: "Resolve flagged items",
+          detail: gates ? `${gates} item(s) need your decision` : "All required items decided",
+          done: gates === 0,
+        },
+        {
+          href: "#policy",
+          title: "Check the policy rules",
+          detail: pending ? `${pending} rule(s) pending` : "Every rule has an outcome",
+          done: pending === 0,
+        },
+        {
+          href: "#signoff",
+          title: "Submit for approval",
+          detail: last && !rejected ? "Sent to the checker" : rejected ? "Rejected: revise and resubmit" : "Write a reason and submit",
+          done: Boolean(last && !rejected),
+        },
+      ];
+  const now = steps.findIndex((x) => !x.done);
+  return (
+    <nav className="steps-guide" aria-label="Review steps">
+      <ol>
+        {steps.map((x, i) => (
+          <li key={x.title} className={x.done ? "done" : i === now ? "now" : undefined}>
+            <a href={x.href} aria-current={i === now ? "step" : undefined}>
+              <span className="step-no" aria-hidden="true">{x.done ? "✓" : i + 1}</span>
+              <span>
+                <strong>{x.title}</strong>
+                <small>{x.detail}</small>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }
 
@@ -1022,13 +1178,8 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
 
   return (
     <>
-      {!demo && <div className="review-controls">
-        <div className="actor-guide">
-          <strong>{reviewer ? "Reviewer" : "Analyst"} · {actor}</strong>
-          {exercise && (reviewer
-            ? <p>Read the <a href={api.exportUrl(run.id, "ic-note-pdf")} target="_blank" rel="noreferrer">draft IC note</a> and inspect the policy conditions. Approve or reject the submission with a reason.</p>
-            : <p>Verify the anchor price, decide the credit rating rule and <a href="#signoff">submit for review</a>. The draft and calculations update when you record a correction.</p>)}
-        </div>
+      {!demo && <Steps runId={run.id} version={refresh} reviewer={reviewer} />}
+      {!demo && !exercise && !reviewer && run.status === "interrupted" && <div className="review-controls">
         {!exercise && !reviewer && run.status === "interrupted" && (
           <div className="review-resume">
             <div role="status">
@@ -1065,7 +1216,6 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
       )}
       {error && <ErrorNote message={error} />}
 
-      {reviewer && <SignOff runId={run.id} actor={actor} version={refresh} />}
       <Queue
         run={run}
         actor={actor}
@@ -1076,8 +1226,11 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
         }}
       />
       {!demo && !exercise && !reviewer && <NarrativePanel key={run.id} runId={run.id} actor={actor} version={refresh} onChanged={bump} />}
-      {!reviewer && <SignOff runId={run.id} actor={actor} version={refresh} />}
-      <LineageView runId={run.id} version={refresh} />
+      <SignOff runId={run.id} actor={actor} version={refresh} />
+      <details className="card advanced">
+        <summary>Trace any figure back to its sources (advanced)</summary>
+        <LineageView runId={run.id} version={refresh} />
+      </details>
     </>
   );
 }

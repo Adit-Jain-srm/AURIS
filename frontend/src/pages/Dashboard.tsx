@@ -2,6 +2,8 @@ import { useCanIngest, useIdentity } from "../Session";
 import {
   ArrowRight,
   ChevronRight,
+  ClipboardCheck,
+  FileDown,
   CircleCheck,
   Clock3,
   Files,
@@ -219,23 +221,18 @@ export default function Dashboard() {
   const failed = s.documents_by_status["failed"] ?? 0;
   const unsupported = s.documents_by_status.unsupported ?? 0;
   const attention = s.pages_needing_ocr_review + failed + unsupported;
-  const recent = (docs.data ?? []).slice(0, 6);
+  const recent = (docs.data ?? []).slice(0, 5);
+  const latest = runs.data?.find((r) => r.status === "completed" || r.status === "interrupted");
   return (
     <div className="overview">
       <PageHeader
         title="Dashboard"
         actions={
-          <Link className="btn btn-primary" to="/documents">
-            {!canIngest ? (
-              <>
-                <Files size={18} /> View files
-              </>
-            ) : (
-              <>
-                <Plus size={18} /> Add document
-              </>
-            )}
-          </Link>
+          canIngest && (
+            <Link className="btn btn-primary" to="/documents">
+              <Plus size={18} /> Add document
+            </Link>
+          )
         }
       />
       <div className="desk-split">
@@ -283,14 +280,46 @@ export default function Dashboard() {
                     </span>
                   </div>
                   <StatusBadge status={d.status} />
-                  <time dateTime={d.ingested_at}>{formatDateTime(d.ingested_at)}</time>
+                  <time dateTime={d.ingested_at} title={formatDateTime(d.ingested_at)}>
+                    {new Date(d.ingested_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                  </time>
                   <ChevronRight aria-hidden="true" size={17} />
                 </Link>
               </li>
             ))}
           </ul>
         </section>
-        {runs.data && <RecentRuns runs={runs.data} />}
+        <div className="side-stack">
+          {runs.data && <RecentRuns runs={runs.data} />}
+          <section className="shortcuts" aria-label="Shortcuts">
+            <h2>Shortcuts</h2>
+            <ul>
+              {latest && (
+                <li>
+                  <Link to={`/runs/${latest.id}?tab=review`}>
+                    <ClipboardCheck size={18} aria-hidden="true" />
+                    <span>Continue the review</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </Link>
+                </li>
+              )}
+              <li>
+                <Link to="/reports">
+                  <FileDown size={18} aria-hidden="true" />
+                  <span>Download the drafts</span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </Link>
+              </li>
+              <li>
+                <Link to="/documents">
+                  <Files size={18} aria-hidden="true" />
+                  <span>All source documents</span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </Link>
+              </li>
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   );

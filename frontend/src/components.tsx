@@ -1,3 +1,4 @@
+import "./workbench/reading.css";
 import type { ReactNode } from "react";
 import {
   DOC_TYPE_LABELS,
@@ -9,6 +10,15 @@ import {
 import type { DocumentRead, OcrStatus, PageKind, RunStatus } from "./api";
 
 type Tone = "neutral" | "good" | "warn" | "bad" | "info";
+
+/** A small (i) that explains a label on hover or focus, so the page itself stays quiet. */
+export function Info({ text }: { text: string }) {
+  return (
+    <span className="info-tip" tabIndex={0} role="note" aria-label={text} data-tip={text}>
+      i
+    </span>
+  );
+}
 
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
@@ -82,7 +92,8 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 
 export function Loading({ what }: { what: string }) {
   return (
-    <p className="muted" role="status">
+    <p className="loading-mini" role="status">
+      <span className="mini-sheet" aria-hidden="true" />
       Loading {what}…
     </p>
   );
@@ -109,7 +120,7 @@ export function PageHeader({
   return (
     <header className="page-header">
       <div>
-        <h1>{title}</h1>
+        <h1 data-long={title.length > 34 ? "" : undefined}>{title}</h1>
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}

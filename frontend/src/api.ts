@@ -338,7 +338,12 @@ export interface MetricRead {
   value: string | null;
   unit: string | null;
   blocked_reason: string | null;
-  validation_issues: { detail?: string | null }[];
+  validation_issues: {
+    detail?: string | null;
+    reason?: string | null;
+    field_key?: string | null;
+    expected_value?: string | null;
+  }[];
   warnings: string[];
   formula: string;
   revision: number | null;

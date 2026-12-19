@@ -46,22 +46,25 @@
   }
 }
 :root {
-  --bg: #f7f7fb;
+  --bg: #f7fafc;
   --panel: #ffffff;
-  --ink: #201c39;
-  --muted: #645f77;
-  --line: #e6e3f0;
-  --brand: #52289e;
+  --ink: #333333;
+  --muted: #5f6468;
+  --line: #e1e9ee;
+  /* Sky is for fills, large type and ornaments. Small text uses the deeper --brand / --accent. */
+  --sky: #38b6f8;
+  --sky-hover: #1fa6ec;
+  --brand: #0a6cae;
   --brand-ink: #ffffff;
-  --accent: #5830b1;
+  --accent: #0a6cae;
   --good: #13633d;
   --good-bg: #e4f4ea;
   --warn: #8a5a00;
   --warn-bg: #fdf1d6;
   --bad: #b42318;
   --bad-bg: #fde7e4;
-  --info: #4c3192;
-  --info-bg: #efeafd;
+  --info: #0a5f99;
+  --info-bg: #e3f4fe;
   --out: cubic-bezier(0.22, 1, 0.36, 1);
   --mono: "IBM Plex Mono", monospace;
   --sans: "Manrope Variable", system-ui, sans-serif;
@@ -235,8 +238,8 @@ code {
   cursor: not-allowed;
 }
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--sky);
+  border-color: var(--sky);
   color: #fff;
 }
 .link {
@@ -342,7 +345,7 @@ select {
 }
 .page-chip.scanned {
   background: var(--info-bg);
-  border-color: #b9ccff;
+  border-color: #9dd4f5;
 }
 .page-chip.active {
   background: var(--brand);
@@ -397,9 +400,17 @@ select {
   border: 2px solid #dc2626;
   background: rgba(220, 38, 38, 0.15);
 }
+/* Engraved guilloche lines (Contours). Shared by the dashboard, files and session pages. */
+.contours {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .box-redacted {
-  border: 2px dashed #7c3aed;
-  background: rgba(124, 58, 237, 0.12);
+  border: 2px dashed var(--sky);
+  background: rgba(56, 182, 248, 0.12);
   pointer-events: none;
 }
 .viewer-side {
@@ -690,12 +701,12 @@ textarea {
   text-underline-offset: 3px;
 }
 .shell a:not(.btn, .identity, .active):hover {
-  color: #421883;
+  color: #083754;
 }
 .shell code {
   font: 500 0.8rem/1.55 var(--mono);
   font-variant-numeric: slashed-zero;
-  background: #f2f0f8;
+  background: #ecf2f6;
 }
 .shell > *,
 .shell
@@ -754,13 +765,13 @@ textarea {
   padding: 7px 13px;
 }
 .shell .btn-primary:hover:not(:disabled) {
-  background: #462191;
+  background: var(--sky-hover);
   color: #fff;
-  border-color: #462191;
+  border-color: var(--sky-hover);
 }
 .shell .btn:not(.btn-primary):hover:not(:disabled) {
-  background: #f6f4ff;
-  border-color: #c1b3ed;
+  background: #ebf7ff;
+  border-color: #79c3f2;
 }
 .shell button:disabled {
   cursor: not-allowed;
@@ -810,14 +821,14 @@ textarea {
 .shell .table th {
   font: 500 11.5px/1.5 var(--mono);
   letter-spacing: 0.04em;
-  background: #f3f2fa;
-  color: #5c5575;
+  background: #edf4f8;
+  color: #565a5d;
 }
 .shell .table tr:last-child td {
   border: none;
 }
 .shell .table tr:hover td {
-  background: #faf9ff;
+  background: #f4fbff;
 }
 .shell .table a {
   font-weight: 740;
@@ -849,7 +860,7 @@ textarea {
   border-radius: 13px;
 }
 .shell .note-neutral {
-  background: #eeeaf8;
+  background: #e2eef5;
 }
 .shell .note-warn {
   color: #764308;
@@ -907,8 +918,8 @@ textarea {
   padding: 14px;
 }
 .shell .queue-item.active {
-  background: #f1ebff;
-  border-color: #7653c4;
+  background: #dbf1ff;
+  border-color: #116ea8;
 }
 .shell .review-layout {
   grid-template-columns: minmax(15rem, 32%) minmax(0, 1fr);
@@ -917,11 +928,11 @@ textarea {
   grid-template-columns: minmax(60px, auto) minmax(0, 1fr);
 }
 .shell .box:focus-visible {
-  outline: 3px solid #511b96;
+  outline: 3px solid var(--brand);
   z-index: 2;
 }
 .shell .evidence-text {
-  background: #f3efff;
+  background: #e2f4ff;
 }
 .shell .evidence-list .link {
   min-height: 44px;
@@ -932,7 +943,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 .shell .evidence-list .link:is(:hover, [aria-pressed="true"]) {
-  background: #f0eaff;
+  background: #d9f0ff;
   text-decoration: none;
 }
 .viewer-side .evidence-list {
@@ -1133,7 +1144,7 @@ textarea {
   width: 56px;
 }
 #register .checked-row td {
-  background: #f2edff;
+  background: #dff3ff;
 }
 .upload-success {
   font-weight: 650;
