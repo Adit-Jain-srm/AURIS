@@ -12,6 +12,8 @@ from app.devtools.synthetic import build_synthetic_price_band_ad, build_syntheti
 from app.ingestion.ocr import OcrLine, load_ocr_engine
 from app.main import create_fixture_app as create_app
 
+HEADERS = {"X-Auris-Request": "1"}
+
 
 class FakeOcr:
     """Deterministic stand-in so most tests don't depend on a real OCR model."""
