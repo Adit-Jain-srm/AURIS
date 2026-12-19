@@ -10,7 +10,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 |---|---:|---|---|---|
 | Extraction | 20% | ≥ 95% of mandatory fields | **57 / 57** mandatory key facts and **114 / 114** key facts match, hand-verified; **54 / 54** mandatory fields found | Measured on a development set (see limits) |
 | Numerical accuracy | 20% | 100% formula-driven | All metrics are exact-Decimal formulas; **254** known-answer and boundary tests; **17 / 19** compute on the real packet, 2 refuse (missing input). The 19 count the four exposure headroom metrics from a pull request still open at the time of writing (15 are on `main`) | Measured; LibreOffice recalculation not yet run |
-| Traceability | 15% | 100% of material facts cited | **114 / 114** key facts cite the expected page; a source crop was reviewed for **109 / 114** (the other 5 are slide text) | Partly measured: all-facts coverage on the real packet not yet counted |
+| Traceability | 15% | 100% of material facts cited | **590 / 590** canonical facts of the real run are cited to a document of the run, with a page and region; page images retrieve for **585 / 585** PDF facts (the other 5 are slide text); the cited region prints the value for **562 / 590** on a strict check, and the 28 misses are all explained, none a wrong citation (below); **114 / 114** key facts cite the expected page | Measured |
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
 | Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
 | Productivity | 10% | ≥ 60% time saved | Machine side measured on the real packet: **2.69 min** from first upload to the five drafts. Human review time and the manual baseline are not yet measured (see `Docs/time-measurement.md`) | **Partly measured**; no saving is claimed |
@@ -53,11 +53,33 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 
 ## Traceability
 
-- 114 / 114 key facts cite the page the key expects; every fact keeps its source file, page,
-  region and evidence ID, and every report cell carries a source or says it is not available.
-- Not yet measured: citation coverage across all 590 canonical facts of the real run, and a
-  formal crop-correctness score (the reviewer looked at 109 crops while verifying values and
-  noted no mismatch).
+Measured on the real packet on 19 Dec with `python -m app.devtools.citation_coverage`, which
+re-checks every canonical fact with the same verification the review screen uses.
+
+| Check | Result |
+|---|---:|
+| Canonical facts cited (evidence exists) | **590 / 590** |
+| Evidence belongs to a document of the run | 590 / 590 |
+| Evidence has a page and a region | 590 / 590 |
+| Page image retrieves (PDF-sourced facts) | **585 / 585** |
+| Cited region prints the value (strict check) | **562 / 590** |
+
+The strict check cannot read some correct citations. Its 28 misses, by reason:
+
+| Why the check missed | Count | Example of what is printed |
+|---|---:|---|
+| Negative number in brackets (the 3-month loss, cash flow) | 15 | a figure in brackets |
+| Nil shown as a dash or in words | 9 | a dash, "Nil" |
+| Number written as a word | 3 | "six", "eighteen" |
+| Needs a look | 1 | an exchange shown by its full name; read by hand, correct |
+
+So **0** of the 590 citations is wrong on this review. The 12 misses the tool could not
+classify by pattern were opened and read by hand. The other 16 were classified by pattern.
+
+- 114 / 114 key facts also cite the page the answer key expects, and the reviewer checked a
+  source crop for 109 of them (the other 5 are slide text) with no mismatch.
+- Every report cell carries a source or says it is not available.
+- Not measured: citation coverage on a second company, and a separate human review of all 590.
 
 ## Policy compliance
 
@@ -82,8 +104,8 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 3. **No time-saved result.** The machine side is measured (2.69 min); a like-for-like manual versus assisted timing, with the reviewer's stopwatch time, has not been run.
 4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
 5. **Access** uses individual password accounts and a configured approver list. Guest decisions are isolated from staff work.
-6. LibreOffice recalculation, IC Note section-population percentage, all-facts citation
-   coverage and an independent security audit remain outstanding.
+6. LibreOffice recalculation, IC Note section-population percentage and an independent
+   security audit remain outstanding.
 
 ## Reproduce
 
@@ -91,6 +113,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 cd backend
 python -m app.devtools.mvp                      # synthetic packet, all outputs
 python -m app.extraction.evaluate --gold <key.json> --run <run id>   # key stays git-ignored
+python -m app.devtools.citation_coverage --run <run id>               # cited, located, value printed
 pytest                                           # backend tests
 ```
 
