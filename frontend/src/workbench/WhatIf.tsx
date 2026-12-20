@@ -82,11 +82,15 @@ export default function WhatIf({ runId }: { runId: string }) {
             <label className="whatif-price">
               ₹
               <input
-                type="number"
-                min={1}
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 value={value}
-                onChange={(e) => setPrice(e.target.value)}
+                // Clicking in selects the price, so typing replaces it instead of adding digits.
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/[^\d.]/g, "");
+                  if (/^\d{0,7}(\.\d{0,2})?$/.test(next)) setPrice(next);
+                }}
                 aria-label="Price per share in rupees"
               />
               per share
