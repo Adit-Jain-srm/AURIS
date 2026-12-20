@@ -104,7 +104,7 @@ name on the run page, *Tonbo Imaging India Limited*, is itself an extracted fact
 - Backend: 976 tests collected. CI (Python 3.12, PostgreSQL, S3) is green on `main`. On Python
   3.14 locally one calculation test fails (non-finite value), as it does on `main`; it passes
   on 3.12.
-- Frontend: 72 tests, lint, typecheck and build pass.
+- Frontend: 73 tests, lint, typecheck and build pass.
 - One CI run failed once on `main` in the packet extraction test and passed on re-run without
   any code change; it is recorded as a flaky test to harden.
 
