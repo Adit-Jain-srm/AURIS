@@ -57,7 +57,7 @@ METRIC_INPUTS: dict[str, tuple[str, ...]] = {
 # rule id -> (criterion, field keys, metric keys)
 RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     "R01": (
-        "Credit rating of at least BBB- with a stable outlook",
+        "Minimum credit rating, with a stable outlook",
         (
             "rating.long_term",
             "rating.outlook",
@@ -69,27 +69,27 @@ RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
         (),
     ),
     "R02": (
-        "Post-issue market capitalisation of ₹2,000 crore",
+        "Minimum post-issue market capitalisation",
         ("policy.mainboard.post_issue_mcap_min",),
         ("valuation.post_issue_market_cap_floor", "valuation.post_issue_market_cap_cap"),
     ),
     "R03": (
-        "Profitability for the preceding three years",
+        "Profitability for the required preceding years",
         ("fin.pat", "policy.mainboard.profit_years", "policy.mainboard.profit_years_tech"),
         (),
     ),
     "R04": (
-        "Post-issue free float of at least 10%",
+        "Minimum post-issue free float",
         ("policy.mainboard.free_float_min_pct",),
         ("holding.free_float_pct",),
     ),
     "R05": (
-        "Bank holding below 1%",
+        "Maximum bank holding after the issue",
         ("policy.mainboard.bank_holding_max_pct",),
         ("holding.bank_post_issue_pct",),
     ),
     "R06": (
-        "₹50 crore industry / group allotment concentration",
+        "Industry / group allotment concentration limit",
         (
             "exposure.capital_market_total",
             "policy.mainboard.concentration_max",
@@ -99,7 +99,7 @@ RULES: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
         (),
     ),
     "R07": (
-        "5% stop-loss from the acquisition price",
+        "Stop-loss from the acquisition price",
         ("policy.stop_loss.pct", "policy.stop_loss.basis"),
         (),
     ),

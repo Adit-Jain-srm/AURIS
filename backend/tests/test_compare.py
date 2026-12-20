@@ -166,3 +166,14 @@ def test_compare_endpoint_is_read_only_and_checks_its_runs(client) -> None:  # t
     )
     missing = client.get(f"/api/runs/{run_id}/compare", params={"base": str(uuid.uuid4())})
     assert missing.status_code == 404
+
+
+def test_coverage_counts_a_corrected_fact_once() -> None:
+    from app.api.facts import run_coverage
+
+    session = _session()
+    run_id = _run(session)
+    first = _fact(session, run_id, "anchor.allocation_price", "150")
+    _fact(session, run_id, "issue.lot_size", "20")
+    _fact(session, run_id, "anchor.allocation_price", "105", supersedes=first)
+    assert run_coverage(run_id, session).canonical == 2  # not 3: the 150 was replaced
