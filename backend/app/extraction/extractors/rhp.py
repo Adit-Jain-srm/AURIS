@@ -187,6 +187,11 @@ _RISK_CATEGORY = re.compile(
     re.I,
 )
 _SELLER_SHARES = re.compile(rf"Up\s+to\s+(?P<n>{_COUNT})\s+Equity\s+Shares", re.I)
+_COVER_SELLER_ROW = re.compile(
+    rf"^(?P<name>.+?)\s+(?P<kind>(?:Promoter(?:\s+Group)?|Investor)\s+Selling\s+Shareholder)"
+    rf"\s+Up\s+to\s+(?P<n>{_COUNT})\s+Equity\s+Shares\b",
+    re.I,
+)
 _PEER_RANGE = re.compile(
     r"highest\s+P/E\s+ratio\s+is\s+(?P<hi>\d+(?:\.\d+)?),\s+the\s+lowest\s+P/E\s+ratio\s+is\s+(?P<lo>\d+(?:\.\d+)?)"
     r"\s+and\s+the\s+average\s+P/E\s+ratio\s+is\s+(?P<avg>\d+(?:\.\d+)?)",
@@ -402,6 +407,62 @@ class RhpExtractor:
                         key="issue.selling_shareholder_waca",
                         page=table.page,
                     )
+        self._sellers_from_cover_rows(em, ctx)
+
+    @staticmethod
+    def _sellers_from_cover_rows(em: Emitter, ctx: DocumentContext) -> None:
+        """Recover cover sellers when PDF table detection misses the table's ruling lines."""
+        existing_shares = {
+            _norm_name(c.entity)
+            for c in em.candidates
+            if c.field_key == "issue.selling_shareholder_shares" and c.entity
+        }
+        existing_costs = {
+            _norm_name(c.entity)
+            for c in em.candidates
+            if c.field_key == "issue.selling_shareholder_waca" and c.entity
+        }
+        for row in ctx.page(1).rows:
+            match = _COVER_SELLER_ROW.search(row.text)
+            if not match:
+                continue
+            name = match.group("name").strip()
+            normalized = _norm_name(name)
+            ref = ref_for_cells(row.cells, row.page, row.method)
+            if normalized not in existing_shares:
+                em.number(
+                    "issue.selling_shareholder_shares",
+                    number_of(match.group("n")),
+                    Unit.SHARES,
+                    ref,
+                    entity=name,
+                    details={"kind": match.group("kind")},
+                )
+                existing_shares.add(normalized)
+            if normalized in existing_costs:
+                continue
+            share_cell = next(
+                (index for index, cell in enumerate(row.cells) if _SELLER_SHARES.search(cell.text)),
+                None,
+            )
+            if share_cell is None:
+                continue
+            for cell in reversed(row.cells[share_cell + 1 :]):
+                printed = cell.text.strip()
+                waca = re.sub(r"[&*^#]+$", "", printed).strip()
+                parsed = parse_cell("-" if waca.lower() == "nil" else waca)
+                if parsed is None or not parsed.is_value:
+                    continue
+                em.number(
+                    "issue.selling_shareholder_waca",
+                    parsed,
+                    Unit.INR_PER_SHARE,
+                    ref,
+                    entity=name,
+                    details={"printed": printed},
+                )
+                existing_costs.add(normalized)
+                break
 
     # ------------------------------------------------------------------ the offer, capital
 
