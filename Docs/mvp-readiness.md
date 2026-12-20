@@ -4,14 +4,15 @@ Use this rehearsal to inspect extraction and calculation locally. For a live cor
 
 ## Generate the report
 
-In an [activated backend environment](development.md#run-the-api), run these commands from `backend/`.
+After [installing the backend](development.md#run-the-api), run one command from `backend/` with the virtual environment active. The API and web app can stay stopped.
 
 ```sh
-python -m pip install -e ".[dev,ocr-lite]"
 python -m app.devtools.mvp
 ```
 
 The [rehearsal](../backend/app/devtools/mvp.py) checks the seven synthetic inputs against their generators, creates a temporary SQLite database, runs local OCR and exports drafts. It writes `var/demo/<run-id>/index.html` and a sibling `AURIS-UC2-SYNTHETIC-<run-id>.zip`. Extract the full ZIP before opening its index so citations and downloads work.
+
+The HTML report links to `ipo-working.xlsx`, `ic-note.docx`, `exceptions-compliance.xlsx` and `audit.zip`. To download the note as a PDF, open **Reports** in the [interactive workbench](https://auris-red.vercel.app/dashboard).
 
 ## Inspect the evidence
 

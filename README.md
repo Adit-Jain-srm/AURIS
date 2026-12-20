@@ -1,25 +1,27 @@
 <h1 align="center">AUris · IPO appraisal workbench</h1>
-<p align="center"><strong>AI extracts. Code calculates. Humans approve.</strong><br>AUreka Hackathon · PS 02 · IPO Working and Investment Committee Note</p>
+<p align="center">Trace a figure from an IPO filing to the working paper, committee note and reviewer’s decision.<br>AUreka Hackathon · PS 02</p>
 <p align="center">
   <a href="https://github.com/Adit-Jain-srm/AURIS/actions/workflows/ci.yml"><img alt="Build and test status on main" src="https://github.com/Adit-Jain-srm/AURIS/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="Docs/development.md"><img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-285680"></a>
   <a href="Docs/architecture.md"><img alt="FastAPI and LangGraph" src="https://img.shields.io/badge/FastAPI-LangGraph-08796B"></a>
   <a href="frontend/package.json"><img alt="React and TypeScript" src="https://img.shields.io/badge/React-TypeScript-1469AC"></a>
-  <a href="https://auris-red.vercel.app/dashboard"><img alt="Try the synthetic demo" src="https://img.shields.io/badge/Demo-synthetic-BA4300"></a>
 </p>
 
 <p align="center">
-  <a href="https://auris-red.vercel.app/pitch"><img src="frontend/public/media/auris-poster.webp" width="860" alt="Watch the pitch. Can you spot the typo in the Example Optics worksheet?"></a>
-</p>
-
-<p align="center">
-  <a href="https://auris-red.vercel.app/dashboard"><strong>Open workbench</strong></a> ·
-  <a href="https://auris-red.vercel.app/pitch">Watch pitch</a> ·
-  <a href="https://auris-red.vercel.app/media/auris-ipo.mp4">MP4</a> ·
-  <a href="frontend/public/media/auris-transcript.txt">Transcript</a> ·
-  <a href="frontend/public/media/auris-ipo.en.srt">Subtitles</a> ·
+  <a href="https://auris-red.vercel.app/dashboard"><strong>Try the live demo</strong></a> ·
+  <a href="https://auris-red.vercel.app/pitch">Watch the pitch (5:12)</a> ·
   <a href="Docs/AURIS-pitch-deck.pptx">Pitch deck (PPTX)</a> ·
-  <a href="Docs/AUris_Pitch_Deck.pdf">Concept deck (PDF)</a>
+  <a href="#run-locally">Run locally</a>
+</p>
+
+<p align="center">
+  <a href="https://auris-red.vercel.app/pitch"><img src="Docs/auris-walkthrough.jpg" width="830" alt="Play the AUris walkthrough (5 minutes 12 seconds). Can you spot the price error?"></a>
+</p>
+
+<p align="center">
+  <a href="https://auris-red.vercel.app/media/auris-ipo.mp4">Direct MP4</a> ·
+  <a href="frontend/public/media/auris-transcript.txt">Transcript</a> ·
+  <a href="frontend/public/media/auris-ipo.en.srt">English subtitles</a>
 </p>
 
 ## About
@@ -30,17 +32,18 @@ AUris flags the disagreement, shows the cited page and holds the calculation unt
 
 ## Try the two roles
 
-[Open the workbench](https://auris-red.vercel.app/dashboard) without registration. Both exercises use **synthetic Example Optics** documents.
+[Open the workbench](https://auris-red.vercel.app/dashboard) without setup or registration. Choose either role for a private, two-hour copy of a completed synthetic Example Optics appraisal.
 
-1. **Enter as analyst.** Open the anchor price conflict, compare the letter with the entered price and adopt ₹105 with a reason. Inspect the recalculation, record your R01 decision and submit the draft.
-2. **Enter as reviewer.** Save your audit ZIP first. Use **End session & switch role** to open a separate prepared submission. Check the evidence and conditions. Approve or reject with a reason, then inspect the decision history.
-3. **Check the record.** In the analyst ZIP, find the change in `review-events.json` and follow its inputs in `lineage.json`.
+| Choose | Try | Check |
+| --- | --- | --- |
+| **Enter as analyst** | Correct the anchor price to ₹105 using the letter. Record a decision for the R01 rating check and select **Submit as maker**. | **Compare** shows the blocked allocation becoming ₹3.15 crore. The audit ZIP records the change in `review-events.json`. |
+| **Enter as reviewer** | Open the prepared submission, inspect the evidence and enter a reason. Select **Approve as checker** or **Reject**. | Refresh the case and check the decision history. |
 
-Each guest gets an isolated two-hour session. Switching roles starts a different case. For a shared handoff, uploads or release, use [two staff accounts](Docs/workbench-access.md#staff-accounts) on a private installation. A [read-only snapshot](https://auris-red.vercel.app/dashboard?snapshot=1) is also available.
+Save your downloads before **End session & switch role**. The reviewer exercise starts a separate case. For a shared handoff, uploads or release, use [two staff accounts](Docs/workbench-access.md#staff-accounts) on a private installation. [Step-by-step walkthrough](Docs/demo-questions.md) · [Read-only snapshot](https://auris-red.vercel.app/dashboard?snapshot=1)
 
 **Sample downloads** · [IPO working paper](frontend/public/examples/ipo-working.xlsx) · [IC note](frontend/public/examples/ic-note.docx) · [Exceptions and compliance](frontend/public/examples/exceptions-compliance.xlsx) · [Audit ZIP](frontend/public/examples/audit.zip)
 
-These files are fixed examples. The workbench generates fresh reports, including a PDF of the note, from the current case. The [video file](frontend/public/media/auris-ipo.mp4) is also included in the repository.
+These are fixed examples. Open **Reports** in the workbench for all five downloads from your current case, including the IC note as both DOCX and PDF.
 
 ## Results and limits
 
@@ -51,7 +54,7 @@ These files are fixed examples. The workbench generates fresh reports, including
 | Traceability | 590 of 590 facts linked to a page and region | 562 passed the strict printed-value check. The [scorecard](Docs/evaluation-scorecard.md#traceability) explains the other 28 |
 | Calculation | 17 of 19 metrics computed | Free float and proposed bank holding lacked supporting inputs |
 | Spreadsheet verification | 16 of 16 formulas matched Python after LibreOffice recalculation | Separate synthetic packet, repeated in [CI](.github/workflows/ci.yml) |
-| Review | 7 of 7 policy rules evaluated | All required manual review pending confirmation of the policy definitions |
+| Review | 7 of 7 policy rules evaluated | Each rule shows the evidence and requires a human decision on how the policy applies |
 | Draft generation | 2.69 minutes from intake to five downloads | Local processing only. [Review time and estimated savings](Docs/time-measurement.md) are separate |
 
 The readers were tuned on this issuer. Accuracy on an unseen issuer remains unmeasured. The [evaluation scorecard](Docs/evaluation-scorecard.md) also covers section completeness and missing values. [Template verification](Docs/template-verification.md) records the remaining workbook layout differences.
@@ -84,33 +87,67 @@ flowchart TD
 
 [Architecture and storage](Docs/architecture.md) · [API contracts](Docs/contracts/data-contracts.md#api-routes) · [Formula catalogue](Docs/financial-calculation-engine/formula-catalogue.md) · [Review workflow](Docs/review-orchestration.md)
 
-## Quick start with Docker
+## Run locally
 
-From the repository root, run Docker Compose with the default local settings.
+Use Python 3.12 and Node.js 22.22.2+ (22.x) or 24.15+ (24.x). SQLite works out of the box without a database server or API keys. **Skip the `.env` file** for this setup. The example configuration selects PostgreSQL.
 
 ```sh
 git clone https://github.com/Adit-Jain-srm/AURIS.git
 cd AURIS
-docker compose up --build
 ```
 
-Open the [local workbench](http://localhost:8080/dashboard) or [API reference](http://localhost:8000/docs). Guest cases work without staff passwords. For a fresh extraction, [configure an analyst](Docs/workbench-access.md#staff-accounts), upload the [seven synthetic files](fixtures/synthetic/packet/documents), mark them synthetic, confirm the types and start a run. Use `docker compose down` to stop the services and preserve the data.
+**Terminal 1 · API**
 
-## Synthetic UC2 rehearsal
-
-From `backend/` with an active Python 3.12 environment, build a self-contained evidence report.
+Start at the repository root. On Windows use the [PowerShell commands](Docs/development.md#run-the-api).
 
 ```sh
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[dev,ocr-lite]"
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+Open the [API reference](http://localhost:8000/docs). Leave the server running.
+
+**Terminal 2 · Web app**
+
+Open a second terminal at the repository root.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Visit [localhost:5173](http://localhost:5173), choose **Open workbench**, then [try either role](#try-the-two-roles). The [direct workbench link](http://localhost:5173/dashboard) skips the landing page. If port 8000 is busy, [switch both terminals to 8011](Docs/development.md#if-port-8000-is-busy).
+
+### Check the seven source files
+
+From `backend/` with the virtual environment active, run one command. It uses the [synthetic packet](fixtures/synthetic/packet/documents) and its own temporary SQLite database. Neither server needs to be running.
+
+```sh
 python -m app.devtools.mvp
 ```
 
-Open the printed `index.html` or extract the entire ZIP from `backend/var/demo/`. To verify the workbook independently, run the [LibreOffice check](Docs/mvp-readiness.md#verify-the-spreadsheet). This rehearsal uses a temporary SQLite database and does not approve or release a case.
+Open the printed `index.html` under `backend/var/demo/`. Check the workbook, DOCX note, exceptions workbook, audit ZIP and [78 labelled values](Docs/mvp-readiness.md#rehearsal-results). The run took about 26 seconds on one local machine after installation. First use can take longer if OCR weights need downloading.
 
-## Local development
+### Quick start with Docker
 
-The [developer guide](Docs/development.md) covers Python and Node setup, PostgreSQL, S3, OCR, optional model providers, tests and rebuilding the public snapshot. The [documentation index](Docs/README.md) lists the demo script, design decisions, submission checks and supporting evidence.
+As an alternative to both terminals, run this from the repository root with Docker running.
 
-Keep organiser files, licensed sources, answer keys and credentials out of public Git. Follow the [private packet guide](usecase%202_IPO%20Working%20Note6811419/README.md) for authorised inputs.
+```sh
+docker compose up --build
+```
+
+Open [localhost:8080](http://localhost:8080) and select **Open workbench**. Compose starts PostgreSQL, the API and the web app. Use `docker compose down` to stop them and preserve the data.
+
+## Explore the project
+
+- [Evaluation guide](Docs/submission-checklist.md) · [Documentation index](Docs/README.md) · [Developer guide](Docs/development.md) · [LibreOffice formula check](Docs/mvp-readiness.md#verify-the-spreadsheet)
+- [Video in the repository](frontend/public/media/auris-ipo.mp4) · [Original concept deck (PDF)](Docs/AUris_Pitch_Deck.pdf)
+
+The public appraisal files are synthetic. Keep organiser files, licensed sources, private answer keys and credentials outside Git. Follow the [private packet guide](usecase%202_IPO%20Working%20Note6811419/README.md) for authorised inputs.
 
 **Topics** · IPO appraisal · document intelligence · OCR · financial modelling · human review · audit trails

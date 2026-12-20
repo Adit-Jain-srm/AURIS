@@ -11,7 +11,7 @@ const film = "/media/auris-ipo.mp4";
 const repo = "https://github.com/Adit-Jain-srm/AURIS";
 const docs = repo + "/blob/main/Docs/";
 const resources = [
-  { name: "Pitch deck", detail: "Solution concept · PDF", href: docs + "AUris_Pitch_Deck.pdf", icon: Presentation },
+  { name: "Pitch deck", detail: "13 slides · PowerPoint", href: docs + "AURIS-pitch-deck.pptx", icon: Presentation },
   { name: "GitHub repository", detail: "Source code and setup", href: repo, icon: SquareCode },
   { name: "Demo guide", detail: "Analyst and reviewer exercises", href: docs + "demo-questions.md", icon: BookOpen },
   { name: "Documentation", detail: "Calculations, policy and review", href: repo + "/tree/main/Docs", icon: FolderOpen },

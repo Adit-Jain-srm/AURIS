@@ -16,6 +16,8 @@ Two overlaid SVG prints recall the engraved lines on a share certificate. The fr
 
 The [pitch page](../pages/Pitch.tsx) starts on a static frame. Play and chapter buttons start the film on request. The chapter marker follows the video clock. Keep the frame numbers, [transcript](../../public/media/auris-transcript.txt), [English subtitles](../../public/media/auris-ipo.en.srt) and [30 fps MP4](../../public/media/auris-ipo.mp4) aligned.
 
+The [README preview](../../../Docs/auris-walkthrough.jpg) shows the same player before playback. When the poster changes, capture the `.pitch-player` element on `/pitch` with the play button visible. Check the linked preview on GitHub at phone width and update the duration if the edit changes.
+
 The interactive example quotes the price band, lot size and P/E on page one of the [synthetic notice](../../../fixtures/synthetic/packet/documents/price_band_ad.pdf). The dialog links to the [public PDF](../../public/examples/price-band.pdf) and shows a [page image](../../public/examples/notice.png). After a fixture change, check the highlight coordinates and source text in [the trace data](../trace/data.ts).
 
 Follow the [refresh instructions](../../../Docs/development.md#refresh-the-public-examples) for both the read-only snapshot and the interactive cases. Use synthetic data throughout.

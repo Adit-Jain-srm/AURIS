@@ -36,7 +36,7 @@ it("opens the pitch without a session or autoplay and links the project material
   const repo = "https://github.com/Adit-Jain-srm/AURIS";
   for (const [name, href] of [
     [/GitHub repository/, repo],
-    [/Pitch deck/, repo + "/blob/main/Docs/AUris_Pitch_Deck.pdf"],
+    [/Pitch deck.*PowerPoint/, repo + "/blob/main/Docs/AURIS-pitch-deck.pptx"],
     [/Documentation/, repo + "/tree/main/Docs"],
     [/Sample reports/, "/#outputs"],
     [/Evaluation scorecard/, repo + "/blob/main/Docs/evaluation-scorecard.md"],
