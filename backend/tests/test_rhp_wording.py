@@ -66,3 +66,22 @@ def test_statement_rows_are_matched_without_their_numbering() -> None:
     assert statement_label("Total Assets (A+B)") == "Total Assets"
     assert statement_label("Restated Profit After Tax") == "Restated Profit After Tax"
     assert statement_label("Current tax") == "Current tax"
+
+
+def test_listing_face_value_and_the_count_before_a_blank_offer() -> None:
+    listing = rhp._LISTING_SENTENCE.search(
+        "are proposed to be listed on the BSE Limited (“BSE”) and the National\n"
+        "Stock Exchange of India Limited (“NSE”)"
+    )
+    assert listing and listing.group("a") == "BSE Limited"
+    face = rhp._FACE_VALUE.search("[●] Equity Shares of face value of ₹2 each aggregating up to")
+    assert face and face.group("fv") == "2"
+    before = rhp._PRE_ONLY.search(
+        "Equity Shares outstanding prior to the Offer as on the date of this Red\n"
+        "Herring Prospectus 2,084,731,257 Equity Shares of face value of ₹2 each\n"
+        "Equity Shares outstanding after the Offer [●] Equity Shares"
+    )
+    assert before and before.group("n") == "2,084,731,257"
+    assert not rhp._PRE_ONLY.search(
+        "Equity Shares outstanding prior to the Offer [●] Equity Shares of face value"
+    )

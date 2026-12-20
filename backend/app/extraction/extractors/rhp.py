@@ -15,12 +15,13 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import pymupdf
 
 from app.extraction.base import Emitter, ExtractionOutput
 from app.extraction.catalog import get_spec
-from app.extraction.context import DocumentContext, RuledCell, RuledTable
+from app.extraction.context import DocumentContext, PageSource, RuledCell, RuledTable
 from app.extraction.extractors.common import (
     Finder,
     number_of,
@@ -28,7 +29,7 @@ from app.extraction.extractors.common import (
     ref_for_ruled_cells,
 )
 from app.extraction.numbers import ParsedNumber, parse_cell
-from app.extraction.pages import EvidenceRef, ref_for_cells
+from app.extraction.pages import Cell, EvidenceRef, ref_for_cells
 from app.extraction.periods import (
     Period,
     as_at,
@@ -79,6 +80,17 @@ _TOTAL = re.compile(
     r"\s+OF\s+(?:Rs\.?|INR|\W)?\s*(?P<fv>\d+(?:\.\d+)?)\s+EACH",
     re.I,
 )
+_LISTING_SENTENCE = re.compile(
+    r"proposed\s+to\s+be\s+listed\s+on\s+(?:the\s+)?(?:Stock\s+Exchanges,\s+being\s+)?"
+    r"(?P<a>BSE\s+Limited).{0,40}?\s+and\s+(?:the\s+)?"
+    r"(?P<b>National\s+Stock\s+Exchange\s+of\s+India\s+Limited)",
+    re.I | re.S,
+)
+_FACE_VALUE = re.compile(
+    r"Equity\s+Shares\s+of\s+(?:the\s+)?face\s+value\s+of\s+(?:Rs\.?|INR|₹)\s*(?P<fv>\d+(?:\.\d+)?)"
+    r"\s+each",
+    re.I,
+)
 _OFS_COVER = re.compile(
     rf"THROUGH\s+AN\s+OFFER\s+FOR\s+SALE\s+OF\s+UP\s+TO\s+(?P<n>{_COUNT})\s+EQUITY\s+SHARES", re.I
 )
@@ -125,6 +137,11 @@ _EMPLOYEE = re.compile(
 )
 _PRE_POST = re.compile(
     rf"Equity\s+Shares\s+outstanding\s+prior\s+to\s+and\s+after\s+the\s+Offer.*?(?P<n>{_COUNT})\s+Equity\s+Shares",
+    re.I | re.S,
+)
+_PRE_ONLY = re.compile(
+    rf"Equity\s+Shares\s+outstanding\s+prior\s+to\s+the\s+Offer(?:(?!\[●\]).){{0,120}}?"
+    rf"(?P<n>{_COUNT})\s+Equity\s+Shares",
     re.I | re.S,
 )
 _NO_PROCEEDS = re.compile(
@@ -375,6 +392,11 @@ class RhpExtractor:
         if total:
             em.number("issue.total_shares", total.number("n"), Unit.SHARES, total.ref("n"))
             em.number("issue.face_value", total.number("fv"), Unit.INR_PER_SHARE, total.ref("fv"))
+        else:
+            # A prospectus whose offer size is still blank ([●]) still prints the face value.
+            face = finder.first(_FACE_VALUE)
+            if face:
+                em.number("issue.face_value", face.number("fv"), Unit.INR_PER_SHARE, face.ref("fv"))
         cover_ofs = finder.first(_OFS_COVER)
         if cover_ofs:
             em.number("issue.ofs_shares", cover_ofs.number("n"), Unit.SHARES, cover_ofs.ref("n"))
@@ -396,18 +418,74 @@ class RhpExtractor:
             names = dict.fromkeys(m.group(0).strip() for m in _COMPANY_NAME.finditer(text))
             for name in (n for n in names if not re.search(r"Exchange|Board", n)):
                 em.text("issue.lead_managers", name, block.ref("v"))
-        else:
+        elif not self._managers_by_column(em, finder.ctx):
             em.not_found("issue.lead_managers", "no BOOK RUNNING LEAD MANAGERS block on the cover")
         registrar = finder.first(_REGISTRAR)
         if registrar:
             em.text("issue.registrar", registrar.group("v"), registrar.ref("v"))
 
+    @staticmethod
+    def _managers_by_column(em: Emitter, ctx: PageSource) -> bool:
+        """Lead managers from the first column of the cover table.
+
+        When the table also holds contact persons and phone numbers on the same lines, the
+        names cannot be cut out of the flat text. Their first column can: each name wraps over
+        a few lines and ends in "Limited".
+        """
+        for number in range(1, min(ctx.page_count, 6) + 1):
+            page = ctx.page(number)
+            heading = next(
+                (
+                    i
+                    for i, r in enumerate(page.rows)
+                    if re.fullmatch(r"BOOK RUNNING LEAD MANAGERS", r.text.strip(), re.I)
+                ),
+                None,
+            )
+            if heading is None:
+                continue
+            body = []
+            edge: float | None = None  # where the contact-person column starts
+            for row in page.rows[heading + 1 : heading + 40]:
+                contact = next(
+                    (c for c in row.cells if re.match(r"CONTACT PERSON", c.text, re.I)), None
+                )
+                if contact is not None:
+                    edge = contact.bbox[0] - 5
+                    continue
+                if re.search(r"REGISTRAR|LEGAL COUNSEL|SYNDICATE|BANKER|^[A-Z ]{12,}$", row.text):
+                    break
+                body.append(row)
+            if edge is None:
+                continue
+            names = [
+                [
+                    c
+                    for c in r.cells
+                    if c.bbox[0] < edge
+                    and not re.match(r"^(?:NAMES? AND LOGOS?|MANAGERS?)\b", c.text.strip(), re.I)
+                ]
+                for r in body
+            ]
+            found = 0
+            parts: list[str] = []
+            cells: list[Cell] = []
+            for line in names:
+                if not line:
+                    continue
+                parts.append(" ".join(c.text.strip() for c in line))
+                cells.extend(line)
+                if re.search(r"\b(?:Limited|Ltd\.?)$", parts[-1]):
+                    name = re.sub(r"\s+", " ", " ".join(parts)).strip()
+                    em.text("issue.lead_managers", name, ref_for_cells(cells, number, page.method))
+                    found += 1
+                    parts, cells = [], []
+            if found:
+                return True
+        return False
+
     def _listing(self, em: Emitter, finder: Finder) -> None:
-        hit = finder.first(
-            r"proposed\s+to\s+be\s+listed\s+on\s+the\s+Stock\s+Exchanges,\s+being\s+(?P<a>BSE\s+Limited)"
-            r".{0,40}?\s+and\s+(?P<b>National\s+Stock\s+Exchange\s+of\s+India\s+Limited)",
-            flags=re.I | re.S,
-        )
+        hit = finder.first(_LISTING_SENTENCE.pattern, flags=re.I | re.S)
         if hit:
             em.text("issue.listing_exchanges", "BSE", hit.ref("a"))
             em.text("issue.listing_exchanges", "NSE", hit.ref("b"))
@@ -483,10 +561,20 @@ class RhpExtractor:
                     details={"note": "the RHP states one figure 'prior to and after the Offer'"},
                 )
         else:
-            em.not_found(
-                "capital.pre_offer_shares",
-                "no 'Equity Shares outstanding prior to and after the Offer'",
-            )
+            before = finder.first(_PRE_ONLY)
+            if before:
+                em.number(
+                    "capital.pre_offer_shares",
+                    before.number("n"),
+                    Unit.SHARES,
+                    before.ref("n"),
+                    details={"note": "the RHP states the count before the Offer; after is blank"},
+                )
+            else:
+                em.not_found(
+                    "capital.pre_offer_shares",
+                    "no 'Equity Shares outstanding prior to and after the Offer'",
+                )
         no_proceeds = finder.first(_NO_PROCEEDS)
         if no_proceeds:
             em.decimal(
@@ -597,8 +685,15 @@ class RhpExtractor:
         if mapping is None:
             return
         borrowings_rows = 0
+        cash_rows: dict[str, Any] = {}
         for row in table.rows:
             label = statement_label(row.label)
+            if kind == "bs" and re.fullmatch(r"Cash and cash equivalents", label, re.I):
+                cash_rows["cash"] = row
+            elif kind == "bs" and re.fullmatch(
+                r"Bank balances other than cash and cash equivalents", label, re.I
+            ):
+                cash_rows["bank"] = row
             rows_mapping = mapping
             if kind == "bs" and re.fullmatch(r"Borrowings", label, re.I):
                 # Schedule III lists "Borrowings" under non-current, then again under current.
@@ -652,6 +747,58 @@ class RhpExtractor:
                     ):
                         candidate.status = ValidationStatus.NEEDS_REVIEW
                 break
+        self._cash_and_bank(em, table, cash_rows, unit, basis, basis_source)
+
+    @staticmethod
+    def _cash_and_bank(
+        em: Emitter,
+        table: StatementTable,
+        rows: dict[str, Any],
+        unit: Unit | None,
+        basis: str,
+        basis_source: str,
+    ) -> None:
+        """Cash and bank balances, when the statement prints them as two rows.
+
+        The catalogue field is their total. Adding two printed figures is arithmetic the code
+        does exactly; the fact cites both cells and is marked for the reviewer to confirm.
+        """
+        if "cash" not in rows or "bank" not in rows or unit is None:
+            return
+        if em.has("fin.cash_and_bank"):
+            return  # the statement prints the total itself
+        for cash, bank in zip(rows["cash"].cells, rows["bank"].cells, strict=False):
+            if cash.period is None or cash.period != bank.period:
+                continue
+            if (
+                cash.period.kind != "AS_AT"
+                or cash.number.value is None
+                or bank.number.value is None
+            ):
+                continue
+            total = cash.number.value + bank.number.value
+            refs = [
+                *rows["cash"].row.label_cells(),
+                cash.cell,
+                *rows["bank"].row.label_cells(),
+                bank.cell,
+            ]
+            candidate = em.decimal(
+                "fin.cash_and_bank",
+                total,
+                unit,
+                f"{cash.number.raw} + {bank.number.raw}",
+                ref_for_cells(refs, table.page, rows["cash"].row.method),
+                period=cash.period,
+                basis=basis,
+                decimals=max(cash.number.decimals or 0, bank.number.decimals or 0),
+                details={
+                    "derived": True,
+                    "reason": "cash and cash equivalents plus other bank balances, two rows",
+                    "basis_source": basis_source,
+                },
+            )
+            candidate.status = ValidationStatus.NEEDS_REVIEW
 
     # ------------------------------------------------------------------ basis for offer price
 
