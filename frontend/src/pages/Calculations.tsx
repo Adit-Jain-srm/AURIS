@@ -3,6 +3,7 @@ import { useIdentity } from "../Session";
 import { demo, factsApi, type MetricRead } from "../api";
 import { Badge, ErrorNote, Loading } from "../components";
 import { useLoad, WorkspaceVersion } from "../hooks";
+import WhatIf from "../workbench/WhatIf";
 
 const labels: Record<string, string> = {
   "anchor.largest_allocation_pct": "Largest investor’s share of anchor allocation",
@@ -155,6 +156,7 @@ export default function Calculations({ runId }: { runId: string }) {
           <span className="fy-chip">Latest FY</span> {warningText[DEFAULT_YEARS]}
         </p>
       )}
+      <WhatIf runId={runId} />
       {rows.length > 0 && (
         <div className="table-wrap" role="region" aria-label="Metric results" tabIndex={0}>
           <table className="table facts calc-table" aria-label="Financial calculations">
