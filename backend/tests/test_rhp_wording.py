@@ -54,3 +54,15 @@ def test_one_unreadable_step_costs_only_its_own_facts(monkeypatch: pytest.Monkey
     assert all_of(out, "director.din")
     skipped = [n for n in out.notes if n.kind == "skipped" and "shareholding" in n.message]
     assert skipped and "could not be read" in skipped[0].message
+
+
+def test_statement_rows_are_matched_without_their_numbering() -> None:
+    from app.extraction.extractors.rhp import statement_label
+
+    assert statement_label("I. Revenue from Operations") == "Revenue from Operations"
+    assert statement_label("III. Total Income (I+II)") == "Total Income"
+    assert statement_label("(i) Cost of materials consumed") == "Cost of materials consumed"
+    assert statement_label("Total Equity (A)") == "Total Equity"
+    assert statement_label("Total Assets (A+B)") == "Total Assets"
+    assert statement_label("Restated Profit After Tax") == "Restated Profit After Tax"
+    assert statement_label("Current tax") == "Current tax"

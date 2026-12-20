@@ -210,7 +210,7 @@ _PEER_RANGE = re.compile(
 _BALANCE: tuple[tuple[str, str], ...] = (
     (r"^Total Assets$", "fin.total_assets"),
     (r"^Total Equity$", "fin.total_equity"),
-    (r"^Equity Share Capital$", "fin.equity_share_capital"),
+    (r"(?:^|\b)Equity Share Capital$", "fin.equity_share_capital"),
     (r"^Other Equity\b", "fin.other_equity"),
     (r"^Long Term Borrowings$", "fin.borrowings_long_term"),
     (r"^Short Term Borrowings$", "fin.borrowings_short_term"),
@@ -230,8 +230,8 @@ _PNL: tuple[tuple[str, str], ...] = (
     (r"^Total Income$", "fin.total_income"),
     (r"^Cost of Materials Consumed$", "fin.cost_of_materials"),
     (r"^Employee Benefits? Expenses?$", "fin.employee_benefit_expenses"),
-    (r"^Finance Costs$", "fin.finance_costs"),
-    (r"^Depreciation and Amortisation Expenses?$", "fin.depreciation_amortisation"),
+    (r"^Finance Costs?$", "fin.finance_costs"),
+    (r"^Depreciation (?:and|&) Amorti[sz]ation(?: Expenses?)?$", "fin.depreciation_amortisation"),
     (r"^Other expenses$", "fin.other_expenses"),
     (r"^Total expenses$", "fin.total_expenses"),
     (
@@ -239,16 +239,20 @@ _PNL: tuple[tuple[str, str], ...] = (
         "fin.pbt_before_exceptional",
     ),
     (r"^Exceptional items$", "fin.exceptional_items"),
-    (r"^Restated Profit before tax$", "fin.pbt"),
+    (r"^Restated Profit(?: */ *\(Loss\))? before tax$", "fin.pbt"),
     (r"^Current tax$", "fin.tax_current"),
     (r"^Deferred tax$", "fin.tax_deferred"),
     (r"^Restated Profit for the year, net of Tax$", "fin.pat"),
+    (r"^Restated Profit(?: */ *\(Loss\))? After Tax(?: for the (?:year|period))?$", "fin.pat"),
     (r"^Total Comprehensive Income for the period$", "fin.total_comprehensive_income"),
     (r"^Basic earnings per share", "fin.eps_basic"),
+    (r"^Basic(?: \(in ₹\))?$", "fin.eps_basic"),
     (r"^Diluted earnings per share", "fin.eps_diluted"),
+    (r"^Diluted(?: \(in ₹\))?$", "fin.eps_diluted"),
 )
 _CASHFLOW: tuple[tuple[str, str], ...] = (
     (r"^Net Cash from Operating Activities", "fin.operating_cash_flow"),
+    (r"^Net cash (?:flows? )?.*operating activities$", "fin.operating_cash_flow"),
 )
 _PER_SHARE = {"fin.eps_basic", "fin.eps_diluted"}
 
@@ -259,6 +263,22 @@ _KPI_ROWS: tuple[tuple[str, str, Unit | None], ...] = (
     (r"^ROCE", "kpi.roce", Unit.PERCENT),
     (r"^ROE", "kpi.roe", Unit.PERCENT),
 )
+
+
+_ENUMERATOR = re.compile(r"^\s*(?:\(?[ivxlcdm]+\)|[ivxlcdm]+\.|\(?[a-z]\)|\d+\.)\s+", re.I)
+_FORMULA_TAIL = re.compile(r"\s*\((?:[IVXA-D]+(?:\s*[+\-]\s*[IVXA-D]+)*|\d+)\)\s*$")
+
+
+def statement_label(label: str) -> str:
+    """A statement row's name without its numbering: "I. Total Income (I+II)" -> "Total Income".
+
+    Prospectuses number rows ("I.", "(i)", "a)") and footnote them ("(1)"); the readers match
+    on the name alone.
+    """
+    cleaned = re.sub(r"^[-–\s]+", "", label)
+    for _ in range(2):
+        cleaned = _ENUMERATOR.sub("", cleaned)
+    return _FORMULA_TAIL.sub("", cleaned).strip()
 
 
 class RhpExtractor:
@@ -489,13 +509,24 @@ class RhpExtractor:
         ):
             hit = finder.first(pattern)
             if hit:
-                em.number(
-                    shares_key,
-                    hit.number("shares"),
-                    Unit.SHARES,
-                    hit.ref("shares"),
-                    details={"holders": hit.group("holders")},
-                )
+                try:
+                    em.number(
+                        shares_key,
+                        hit.number("shares"),
+                        Unit.SHARES,
+                        hit.ref("shares"),
+                        details={"holders": hit.group("holders")},
+                    )
+                except ValueError:
+                    # A digit lost in the PDF itself: say so rather than guess, and still
+                    # read the percentage on the same row.
+                    em.note(
+                        "skipped",
+                        f"{shares_key}: the printed share count '{hit.group('shares')}' is not a "
+                        "valid number",
+                        key=shares_key,
+                        page=hit.ref("shares").page,
+                    )
                 em.number(
                     pct_key,
                     hit.number("pct"),
@@ -546,7 +577,9 @@ class RhpExtractor:
             return "bs"
         if any(re.search(r"Operating Activities", label, re.I) for label in labels):
             return "cf"
-        if any(re.match(r"^Revenue from Operations$", label, re.I) for label in labels):
+        if any(
+            re.match(r"^Revenue from Operations$", statement_label(label), re.I) for label in labels
+        ):
             return "pnl"
         return "unknown"
 
@@ -563,9 +596,20 @@ class RhpExtractor:
         mapping = {"bs": _BALANCE, "pnl": _PNL, "cf": _CASHFLOW}.get(kind)
         if mapping is None:
             return
+        borrowings_rows = 0
         for row in table.rows:
-            label = re.sub(r"^[-–\s]+", "", row.label)
-            for pattern, key in mapping:
+            label = statement_label(row.label)
+            rows_mapping = mapping
+            if kind == "bs" and re.fullmatch(r"Borrowings", label, re.I):
+                # Schedule III lists "Borrowings" under non-current, then again under current.
+                borrowings_rows += 1
+                forced = {1: "fin.borrowings_long_term", 2: "fin.borrowings_short_term"}.get(
+                    borrowings_rows
+                )
+                if forced is None:
+                    continue
+                rows_mapping = ((r".*", forced),)
+            for pattern, key in rows_mapping:
                 if not re.search(pattern, label, re.I):
                     continue
                 per_share = key in _PER_SHARE

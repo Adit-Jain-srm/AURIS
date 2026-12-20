@@ -268,3 +268,28 @@ def test_scanned_one_line_header_is_read_left_to_right() -> None:
     )
     periods = column_periods(header, [(350.0, 380.0), (398.0, 428.0)])
     assert [p.label if p else None for p in periods] == ["FY2026", "FY2025"]
+
+
+def test_an_as_at_printed_once_over_one_column_governs_all_the_balance_sheet_dates() -> None:
+    """Header "As at" sits over one column; the other columns carry only a date."""
+    items = [
+        Item("Particulars", 50, 100),
+        Item("As at", 405, 100),
+        Item("Sep", 358, 112),
+        Item("Mar 31,", 399, 112),
+        Item("Mar 31,", 447, 112),
+        Item("Mar 31,", 495, 112),
+        Item("30, 2026", 350, 124),
+        Item("2026", 404, 124),
+        Item("2025", 452, 124),
+        Item("2024", 500, 124),
+        *data_rows([("Total Assets", ["400.00", "300.00", "200.00", "100.00"])], top=140),
+    ]
+    tables = extract_statement_tables(context_for(build_pdf(items)).page(1))
+    assert tables, "the table was not found"
+    assert [p.label if p else None for p in tables[0].periods] == [
+        "AS_AT_2026-09-30",
+        "AS_AT_2026-03-31",
+        "AS_AT_2025-03-31",
+        "AS_AT_2024-03-31",
+    ]
