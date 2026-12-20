@@ -23,3 +23,9 @@
 .shell .whatif-out .whatif-blocked { font-size: 0.95rem; color: #9a6b00; }
 .shell .whatif-good { color: #2e8b57; }
 .shell .whatif-bad { color: #c23b3b; }
+@media (max-width: 600px) {
+  .shell .whatif { padding: 16px; }
+  .shell .whatif-out { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .shell .whatif-out > div:nth-child(3) { grid-column: 1 / -1; }
+  .shell .whatif-out strong { font-size: 1.1rem; }
+}
