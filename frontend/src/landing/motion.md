@@ -14,6 +14,8 @@ Use a single scroll writer with measured geometry. The fixed desktop sheet sits 
 
 ## Refreshing example material
 
+The pitch page starts on a static frame. Play and chapter buttons start the film on request. The chapter marker follows the player clock. Smaller screens put the chapters below the film, and choosing a chapter brings the video back into view. Reduced motion removes the button transitions. Keep the frame numbers in `pages/Pitch.tsx` and the public transcript aligned with the 30 fps web copy when replacing the film.
+
 Use the synthetic UC2 rehearsal in the repository README. The interactive page quotes the price band, lot size and P/E on page 1 of `fixtures/synthetic/packet/documents/price_band_ad.pdf`. The foreground paper is a typeset excerpt. The dialog links to the byte-identical PDF in `public/examples/price-band.pdf` and displays a 1.5× rendering with highlights calibrated to that page. If the fixture changes, recheck those positions and the source text in `magnifier/page.ts`.
 
 Refresh the public workbench and downloads together with `python -m app.devtools.mvp --web-demo` from `backend/`. The rehearsal verifies the seven synthetic input hashes, draft and synthetic flags, and output checksums. Check the ZIP manifest and example links in the built app. Never copy real documents, app storage, or a released run into this folder.

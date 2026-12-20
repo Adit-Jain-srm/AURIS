@@ -42,6 +42,7 @@ See the [open policy definitions](Docs/contracts/policy-rules.md) and
 
 ## Public demo
 
+Watch the [five-minute pitch](https://auris-red.vercel.app/pitch) with chapter links, a transcript and supporting material.
 Open the [landing page](https://auris-red.vercel.app) or the
 [workbench](https://auris-red.vercel.app/dashboard). The workbench supports two independent
 exercises on synthetic Example Optics documents. Each guest gets a private two-hour copy.

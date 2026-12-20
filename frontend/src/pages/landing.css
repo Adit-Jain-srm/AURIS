@@ -212,7 +212,7 @@
   color: white;
   font-size: 16px;
   border-radius: 40px;
-  background: var(--sky);
+  background: #076daa;
   box-shadow:
     0 2px 4px #0a6cae1f,
     0 10px 22px -8px #38b6f880;
@@ -626,6 +626,8 @@
   }
   .hero-actions {
     margin-top: 24px;
+    flex-wrap: wrap;
+    gap: 8px 20px;
   }
   .hero-copy p {
     font-size: 16px;
@@ -655,7 +657,6 @@
     height: 44px;
   }
   .desk-link,
-  .demo-link,
   .film-links {
     display: none;
   }

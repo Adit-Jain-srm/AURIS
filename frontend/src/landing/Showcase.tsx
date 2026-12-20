@@ -11,7 +11,7 @@ const issues = [
     tone: "bad",
     source: "anchor_allocation.pdf · p. 1",
     quote: ["Anchor Investor Allocation Price of ", "Rs 105", " per Equity Share"],
-    entered: "Entered: ₹100",
+    entered: "Entered: ₹150",
     action: "Adopt ₹105",
   },
   {

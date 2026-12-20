@@ -1,0 +1,81 @@
+AUris | From IPO filings to sign-off
+AUreka Hackathon, PS 02
+English transcript
+
+The walkthrough uses Example Optics, a fictional issuer. The results at 4:18 come from a separate development packet.
+
+0:00  The price discrepancy
+
+You're about to send an IPO note to the investment committee. Can you spot the typo? The worksheet says a hundred and fifty rupees a share. The letter says a hundred and five.
+
+Someone switched two digits. Across three hundred thousand shares, that changes the total by thirteen and a half million rupees.
+
+Fixing the cell is easy. How do you know the correction made it into the note that someone actually signed?
+
+That's why we built AUris for AU Small Finance Bank. It stands for AU Review and Intelligence System.
+
+0:33  Reading the documents
+
+Let me show you. I planted that typo in a sample case for a fictional company called Example Optics.
+
+From the dashboard, I'll open Documents and upload the prospectus. There's the version I filed, and confirmation that it's registered.
+
+I select all seven files and start the run. The allocation letter, the price band notice and the exchange data all belong to this case.
+
+One of those files is a scan of the investment policy. Local OCR reads it and marks the location of each line on the page.
+
+LangGraph runs the document readers in parallel. As the figures come in, we keep the original wording so you can check every conversion.
+
+Let's open the latest run and look at revenue. On page seven, the prospectus gives us ninety five million rupees. That's nine and a half crore. And we can see it's consolidated revenue for fiscal twenty twenty four.
+
+1:32  Correcting the draft
+
+Now let's find that typo. Under Review and sign-off, I open the first flagged item. The draft says a hundred and fifty. The letter says a hundred and five. That blocks the total.
+
+I can open the original letter right here. Look at page one. Three hundred thousand shares, at a hundred and five rupees each.
+
+Back in the draft, I choose Correct and select a hundred and five. I'll explain why. Page one of the letter says a hundred and five. The draft had a hundred and fifty. Then I record my decision.
+
+What else did that correction change? I open Compare. Here are the two prices and the link to page one. And the total that was blocked now reads three point one five crore.
+
+2:17  Valuation and policy
+
+We can check the math. The three rows in the letter add up to three hundred thousand shares. Multiply by a hundred and five and convert to crore. There's our total.
+
+What if the issue prices at a hundred and two instead? In Calculations, I'll move the slider down three rupees. Diluted P/E falls to twenty point four times, and market cap drops to fifty one crore.
+
+Only the price changed. Python runs the same formulas for both scenarios. I can try different prices without changing the saved appraisal.
+
+Either way, we're below the fifteen hundred crore minimum in this fictional policy. That's one of seven checks. Here we can also see how much room is left under each exposure limit.
+
+Some checks need judgment. Take this credit rating. The outlook has to be stable. I'll record that condition so the reviewer knows what to verify.
+
+3:13  Reviewer sign-off
+
+My part as the analyst ends when I submit the appraisal. I can't sign off on my own work. A second person takes over.
+
+The reviewer can send the draft back. In this case, they check the correction and keep the rating condition. With that on record, they approve this version.
+
+That approval is tied to the exact facts, calculations and policy decisions on screen. Change any of them, and the appraisal needs a fresh review.
+
+3:41  Reports and audit trail
+
+In Reports, we get the Excel workbook, and the committee note in Word or PDF. We also get a compliance report and an audit package.
+
+Open the workbook and you can see the formula behind our allocation. We recalculated all sixteen checks in LibreOffice. Every result matched Python.
+
+Now turn to page two of the committee note. There's the same three point one five crore, with a citation back to the letter.
+
+What if someone questions that number six months later? We can still see who changed the price, why they changed it, and who signed off.
+
+4:18  Results and timing
+
+How did this work on real documents? We tested on one development packet from Tonbo Imaging India. Nine files, six hundred and four pages.
+
+All five hundred and ninety facts linked back to a page and a region on it. We checked a hundred and fourteen key facts by hand. All matched, including all fifty seven mandatory facts.
+
+From intake to five draft downloads, that packet took about two minutes and forty one seconds. That's processing time. The human review comes next.
+
+Remember that typo? The committee sees a hundred and five rupees. And now they can trace it all the way back to the letter. The investment decision stays with the bank.
+
+Try it yourself. Choose Enter as analyst and follow the price back to page one.

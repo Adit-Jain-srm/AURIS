@@ -11,6 +11,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/index.py" },
+    { "source": "/pitch", "destination": "/pitch.html" },
     { "source": "/dashboard", "destination": "/index.html" },
     { "source": "/documents/:path*", "destination": "/index.html" },
     { "source": "/runs/:path*", "destination": "/index.html" },
