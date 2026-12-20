@@ -33,6 +33,7 @@ dist/
 
 # OS / editor
 .DS_Store
+/.cursor/
 .idea/
 .vscode/
 *.tsbuildinfo
