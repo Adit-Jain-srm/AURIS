@@ -115,7 +115,7 @@
   min-height: 660px;
   overflow: hidden;
   inset: 0;
-  background: #ffffff;
+  background: radial-gradient(ellipse 80% 78% at 80% 93%, #dff2ff, transparent), var(--paper);
 }
 .film :is(#method, #outputs) {
   scroll-margin-top: var(--mast);
@@ -128,6 +128,69 @@
   pointer-events: none;
   opacity: 0.052;
 }
+/* Two engraved sheets drift at different depths behind the evidence. */
+.engraving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.engraving .contours {
+  overflow: visible;
+  color: #288bd059;
+}
+.engraving .counterprint {
+  color: #0a6cae38;
+}
+.engraving::before {
+  content: "";
+  position: absolute;
+  inset: 14% 13% -9% 45%;
+  background: radial-gradient(ellipse closest-side, #ffffffdb, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .engraving {
+    transform: translateY(calc(-7% * var(--sp, 0)));
+  }
+  .engraving .contours:not(.counterprint) {
+    animation: engraved-lines 10s -3.5s ease-in-out infinite alternate;
+  }
+  .engraving .counterprint {
+    transform: translateY(calc(5% * var(--sp, 0)));
+  }
+  .engraving::before {
+    animation: slide-light 12s -4s ease-in-out infinite alternate;
+  }
+  .hero-stage:is(.covered, :has(dialog[open], .trace-board:active)) .engraving {
+    --playback: paused;
+  }
+  .engraving .contours:not(.counterprint),
+  .engraving::before {
+    animation-play-state: var(--playback, running);
+  }
+}
+@keyframes engraved-lines {
+  from {
+    transform: translate3d(-3.5%, 3.6%, 0);
+  }
+  to {
+    transform: translate3d(3.5%, -4.2%, 0);
+  }
+}
+@keyframes slide-light {
+  from {
+    transform: translate3d(-72%, 0, 0) rotate(26deg);
+    opacity: 0.45;
+  }
+  to {
+    transform: translate3d(52%, 0, 0) rotate(26deg);
+    opacity: 1;
+  }
+}
+@media (forced-colors: active) {
+  .engraving {
+    display: none;
+  }
+}
 .hero-content {
   position: relative;
   height: 100%;
@@ -136,16 +199,21 @@
   align-items: center;
   padding: var(--mast) 0 74px;
   z-index: 1;
-  /* The tape behind the copy takes the pointer wherever there is no text. */
-  pointer-events: none;
-}
-.hero-content > * {
-  pointer-events: auto;
 }
 .hero-copy {
   position: relative;
   z-index: 1;
   transform: translate3d(0, calc(-44svh * var(--sp)), 0);
+}
+/* Let the lines fade under the small labels, even when the figures wrap. */
+.hero-copy::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 55% 0 -28px -6%;
+  background: linear-gradient(transparent, #ffffffe6 40%, #ffffffe6 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 6%, black 88%, transparent);
+  pointer-events: none;
 }
 .edition,
 .eyeline,
@@ -552,6 +620,9 @@
     position: relative;
     height: auto;
     min-height: auto;
+  }
+  .engraving {
+    inset: 32% 0 0;
   }
   .hero-content {
     grid-template-columns: 1fr;
