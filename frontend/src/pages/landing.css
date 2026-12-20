@@ -2,6 +2,7 @@
   --paper: #ffffff;
   --title: #333333;
   --blue: #0a6cae;
+  --headline-blue: #118acb;
   --gutter: clamp(24px, 6.5vw, 128px);
   --mast: 94px;
   background: var(--paper);
@@ -180,10 +181,7 @@
   margin: clamp(22px, 3.4svh, 42px) 0 26px -0.055em;
 }
 .film h1 span {
-  color: var(--blue);
-  background: linear-gradient(var(--sky), var(--sky));
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--headline-blue);
   padding-right: 0.07em;
 }
 .hero-copy p,
@@ -212,7 +210,7 @@
   color: white;
   font-size: 16px;
   border-radius: 40px;
-  background: #076daa;
+  background: var(--blue);
   box-shadow:
     0 2px 4px #0a6cae1f,
     0 10px 22px -8px #38b6f880;
@@ -328,7 +326,7 @@
 }
 .band-toggle [aria-pressed="true"] {
   color: #fff;
-  background: var(--sky);
+  background: var(--blue);
   box-shadow: 0 3px 8px #062a4124;
 }
 .ledger {
@@ -720,10 +718,5 @@
   }
   .hero-copy {
     transform: none;
-  }
-}
-@media (forced-colors: active) {
-  .film h1 span {
-    -webkit-text-fill-color: currentColor;
   }
 }

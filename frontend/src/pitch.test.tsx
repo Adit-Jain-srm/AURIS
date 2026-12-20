@@ -9,14 +9,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open() {
+function open(path = "/pitch") {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("scrollTo", vi.fn());
   const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
-  render(<MemoryRouter initialEntries={["/pitch"]}><App /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
   const video = screen.getByLabelText(/walkthrough with English captions/) as HTMLVideoElement;
   return { fetch, play, video, user: userEvent.setup() };
 }
+
+it.each(["/pitch/", "/pitch.html"])("keeps %s outside the workbench session", (path) => {
+  const { fetch, video } = open(path);
+  expect(video).toBeVisible();
+  expect(document.title).toMatch(/pitch/i);
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 it("opens the pitch without a session or autoplay and links the project materials", () => {
   const { fetch, play, video } = open();

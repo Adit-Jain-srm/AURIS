@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ReviewDrafts, useDraftBook } from "./useReviewDraft";
-import { Link, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import {
   ChevronDown,
   CircleCheck,
@@ -190,6 +190,8 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/pitch" element={<Pitch />} />
+      <Route path="/pitch.html" element={<Navigate replace to="/pitch" />} />
+      <Route path="/index.html" element={<Navigate replace to="/" />} />
       <Route
         path="/*"
         element={
