@@ -17,6 +17,22 @@ describe("api client", () => {
     await expect(api.stats()).resolves.toEqual({ documents: 3 });
   });
 
+  it("shares identical reads that are in flight, and never reuses one across a write", async () => {
+    const fn = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ documents: 3 }));
+    vi.stubGlobal("fetch", fn);
+    await Promise.all([api.stats(), api.stats(), api.stats()]);
+    expect(fn).toHaveBeenCalledTimes(1);
+    // Once it has settled, the next read asks again.
+    await api.stats();
+    expect(fn).toHaveBeenCalledTimes(2);
+    // A read that starts before a write finishes is not handed to a read that starts after it.
+    const first = api.stats();
+    const write = api.createRun(["a"]).catch(() => undefined);
+    const second = api.stats();
+    await Promise.all([first, write, second]);
+    expect(fn.mock.calls.filter(([url]) => String(url).endsWith("/stats"))).toHaveLength(4);
+  });
+
   it("explains a duplicate upload using the server's message and keeps the existing id", async () => {
     mockFetch(
       Response.json(

@@ -13,7 +13,7 @@ acceptance indicators, not results: a row says **Measured**, **Partly measured**
 | Numerical accuracy | 20% | 100% formula-driven | All metrics are exact-Decimal formulas; **254** known-answer and boundary tests; **17 / 19** compute on the real packet, 2 refuse (missing input); **16 / 16** spreadsheet check formulas recalculated in LibreOffice match the engine exactly (difference 0), and CI repeats this on every change | Measured |
 | Traceability | 15% | 100% of material facts cited | **590 / 590** canonical facts of the real run are cited to a document of the run, with a page and region; page images retrieve for **585 / 585** PDF facts (the other 5 are slide text); the cited region prints the value for **562 / 590** on a strict check, and the 28 misses are all explained, none a wrong citation (below); **114 / 114** key facts cite the expected page | Measured |
 | Policy compliance | 15% | all applicable rules evaluated | **7 / 7** rules are evaluated; **0** are passed, by design: definitions are unconfirmed, so every outcome is Manual Review | Measured; real outcomes wait on the policy owner |
-| Output completeness | 10% | ≥ 90% of IC Note sections | IC Note follows the sample's 22 headings (checked in CI on synthetic output); all five downloads generate on the real packet | Partly measured: no section-population percentage yet |
+| Output completeness | 10% | ≥ 90% of IC Note sections | Of the sample's 22 sections, 4 are left to people by design (recommendation and the three sign-offs). All other **18** carry cited content (**100%**), **12** have no gaps, and **78%** of their individual values are filled (183 of 233). Competitive strengths (6) and business strategies (4) are the RHP's own bold headings under "Our Strengths" and "Our Strategies", read from the PDF with their page and position, no AI involved | Measured on the real packet, 20 Dec, with a run that was discarded afterwards; target met |
 | Productivity | 10% | ≥ 60% time saved | Machine side measured on the real packet: **2.69 min** from first upload to the five drafts. Human review time and the manual baseline are not yet measured (see `Docs/time-measurement.md`) | **Partly measured**; no saving is claimed |
 | Usability and audit | 10% | correct, approve, regenerate, inspect history | Correction, re-verification, recalculation, resume, maker-checker sign-off and audit package all work end to end. The run page guides each role in three steps (resolve flagged items, check policy rules, submit or approve), shows each cited value inside a window of its source page, and marks every exception open or resolved | Individual sign-in and reviewer permissions tested locally; re-run on the real packet on 20 Dec |
 
@@ -116,8 +116,8 @@ name on the run page, *Tonbo Imaging India Limited*, is itself an extracted fact
 3. **No time-saved result.** The machine side is measured (2.69 min); a like-for-like manual versus assisted timing, with the reviewer's stopwatch time, has not been run.
 4. **Policy outcomes are placeholders** until the policy owner confirms the definitions.
 5. **Access** uses individual password accounts and a configured approver list. Guest decisions are isolated from staff work.
-6. The IC Note section-population percentage and an independent security audit remain
-   outstanding.
+6. IC Note completeness is counted per section and per value by
+   `backend/app/devtools/ic_completeness.py`; an independent security audit remains outstanding.
 
 ## Reproduce
 

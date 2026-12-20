@@ -158,7 +158,26 @@ function demoPath(path: string) {
   return `/demo${route}${node}.json`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// Several parts of a page often ask for the same thing at once. While one such read is on its
+// way they share it, and any write clears the list so nobody is handed an answer from before it.
+const inFlight = new Map<string, Promise<unknown>>();
+
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const write = !!init?.method && init.method !== "GET";
+  if (write) {
+    inFlight.clear();
+    return send<T>(path, init).finally(() => inFlight.clear());
+  }
+  const shared = inFlight.get(path);
+  if (shared) return shared as Promise<T>;
+  const pending = send<T>(path, init).finally(() => {
+    if (inFlight.get(path) === pending) inFlight.delete(path);
+  });
+  inFlight.set(path, pending);
+  return pending;
+}
+
+async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (demo && init?.method && init.method !== "GET") {
     throw new ApiError(405, "The public demo is read-only.", null);
   }
@@ -355,6 +374,8 @@ export const factsApi = {
   catalog: () => request<FieldSpecInfo[]>("/catalog/fields"),
   run: (id: string) => request<RunRead>(`/runs/${id}`),
   fields: (runId: string) => request<FieldRow[]>(`/runs/${runId}/fields?role=canonical&limit=5000`),
+  field: (runId: string, key: string) =>
+    request<FieldRow[]>(`/runs/${runId}/fields?role=canonical&key=${encodeURIComponent(key)}&limit=1`),
   exceptions: (runId: string) => request<ExceptionRow[]>(`/runs/${runId}/exceptions`),
   coverage: (runId: string) => request<Coverage>(`/runs/${runId}/coverage`),
   fieldDetail: (fieldId: string) => request<FieldDetail>(`/fields/${fieldId}`),

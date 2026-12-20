@@ -17,6 +17,7 @@ _GROUPS = (
     ("lockin", "Lock-in"),
     ("governance", "Board of directors"),
     ("risk", "Risk factors"),
+    ("business", "Strengths and strategies"),
     ("financial", "Restated financials"),
     ("contingent", "Contingent liabilities and commitments"),
     ("valuation", "Valuation, ratios and peers"),

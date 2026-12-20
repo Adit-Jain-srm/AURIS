@@ -380,8 +380,8 @@ export default function RunDetail() {
   const catalog = useLoad(factsApi.catalog, []);
   const coverage = useLoad(() => factsApi.coverage(runId), [runId, run.data?.status]);
   // The issuer's name makes a better title than a run id.
-  const facts = useLoad(() => factsApi.fields(runId).catch(() => []), [runId, run.data?.status]);
-  const rawIssuer = facts.data?.find((f) => f.field_key === "issuer.name")?.value_text ?? null;
+  const name = useLoad(() => factsApi.field(runId, "issuer.name").catch(() => []), [runId]);
+  const rawIssuer = name.data?.[0]?.value_text ?? null;
   // Offer documents print the name in capitals; a title reads better in title case.
   const issuer =
     rawIssuer && rawIssuer === rawIssuer.toUpperCase()

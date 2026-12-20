@@ -11,7 +11,7 @@ Every fact the extraction layer produces. The financial and policy engines read 
 - `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have one value per item.
 - `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, audit). The mapping is proposed: it has not been checked against an approved sample template.
 
-165 fields, 54 mandatory.
+167 fields, 54 mandatory.
 
 ## Issuer
 
@@ -97,6 +97,13 @@ Every fact the extraction layer produces. The financial and policy engines read 
 | Key | Meaning | Unit | Period | Sources | Mandatory | Output |
 |---|---|---|---|---|---|---|
 | `risk.factor` | Risk factor (list) | text | - | rhp | - | IC Note: Key Risks |
+
+## Strengths and strategies
+
+| Key | Meaning | Unit | Period | Sources | Mandatory | Output |
+|---|---|---|---|---|---|---|
+| `business.strength` | Competitive strength (list) | text | - | rhp | - | IC Note: COMPETITIVE STRENGTHS |
+| `business.strategy` | Business strategy (list) | text | - | rhp | - | IC Note: Key Business Strategies |
 
 ## Restated financials
 
