@@ -1369,3 +1369,12 @@ details.advanced[open] > summary {
 .shell .page-header h1:where([data-long]) {
   font-size: clamp(26px, 2.6vw, 36px);
 }
+
+/* Policy rules table: keep "Rule" and "R01" on one line; scroll sideways on a phone instead of squeezing. */
+.shell .policy-table { min-width: 560px; }
+.shell .policy-table th,
+.shell .policy-table td:first-child,
+.shell .policy-table td:nth-child(3) { white-space: nowrap; }
+.shell .policy-table th:first-child,
+.shell .policy-table td:first-child { width: 4.5rem; text-align: left; }
+.shell .policy-table td:nth-child(2) { min-width: 14rem; }
