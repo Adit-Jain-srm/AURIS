@@ -47,7 +47,7 @@ summary{display:block}summary b{display:block;text-align:left;max-width:none}}
 <div class="stats" id="stats"></div>
 <div class="grid">
 <section><h2>Computed values</h2><div id="timing"></div><div id="metrics"></div><p id="sheet"></p></section>
-<section class="pending"><h2>Pending review</h2><p id="limits"></p><div id="blocked"></div></section>
+<section class="pending"><h2>Checks for the analyst</h2><p id="limits"></p><div id="blocked"></div></section>
 </div>
 <section><h2>Source evidence</h2><p id="coverage"></p>
 <div class="filters"><input type="search" id="query" aria-label="Search evidence" placeholder="Find a field, investor or source file">
@@ -78,15 +78,6 @@ stat(data.facts.correct + ' / ' + total, 'Answer key matches')
 stat(data.mandatory_subset.correct + ' / ' + data.mandatory_subset.total, 'Mandatory subset')
 stat(data.exact_selected_sources + ' / ' + total, 'Direct file & page matches')
 stat(data.spreadsheet_checks ? Object.keys(data.spreadsheet_checks).length + ' / ' + Object.keys(data.computed).length : 'Skipped', 'LibreOffice checks')
-const labels = {
-  'anchor.allocation_crore':['Anchor allocation','₹ crore'],
-  'anchor.largest_allocation_pct':['Largest anchor investor','%'],
-  'capital.post_issue_shares':['Post-issue shares','shares'],
-  'valuation.post_issue_market_cap_floor':['Market cap at floor','₹ crore'],
-  'valuation.post_issue_market_cap_cap':['Market cap at cap','₹ crore'],
-  'valuation.pe_floor_diluted':['Diluted P/E at floor','×'],
-  'valuation.pe_cap_diluted':['Diluted P/E at cap','×']
-}
 function pending(doc) {
   return data.market_retrieval_times[doc] === null
 }
@@ -95,7 +86,7 @@ for (const [doc, time] of Object.entries(data.market_retrieval_times)) {
   add(byId('timing'),'p',doc + ' · ' + message).className = 'warning'
 }
 for (const [key, value] of Object.entries(data.computed)) {
-  const [name, unit] = labels[key]
+  const [name, unit] = data.metric_labels?.[key] ?? [key, '']
   const details = add(byId('metrics'),'details')
   const title = add(details,'summary')
   const provisional = data.metric_inputs[key].some(id => pending(data.input_sources[id].document))

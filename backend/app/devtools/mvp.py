@@ -29,26 +29,29 @@ from app.main import create_fixture_app as create_app
 PACKET = Path(__file__).resolve().parents[3] / "fixtures/synthetic/packet"
 REPORTS = ("ipo-working.xlsx", "ic-note.docx", "exceptions-compliance.xlsx")
 MEMBERS = {*REPORTS, "lineage.json", "review-events.json"}
-# Known answers for this packet only. Never passed to extraction or calculations.
-EXPECTED = {
+# Each synthetic check supplies its expected value, display name and unit together.
+# These answers are never passed to extraction or calculations.
+_CHECKS = {
     # Period-dependent metrics use the default rule: latest full year (FY2026), prior FY2025.
-    "financial.revenue_growth": "-4.76",  # (10 - 10.5) / 10.5
-    "financial.pat_growth": "-16.67",  # (2.5 - 3) / 3
-    "financial.pat_margin_total_income": "24.51",  # 2.5 / 10.2
-    "exposure.headroom_internal_pct": "8.50",  # 12 - 3.5
-    "exposure.headroom_regulatory_pct": "36.50",  # 40 - 3.5
-    "exposure.headroom_internal_crore": "1214.89",  # 500.25 x 8.5 / 3.5
-    "exposure.headroom_regulatory_crore": "5216.89",  # 500.25 x 36.5 / 3.5
-    "financial.roe_average_equity": "13.55",  # 2.5 / ((17.2 + 19.7) / 2)
-    "financial.debt_to_equity": "0.17",  # (2.1 + 1.2) / 19.7 at 31-Mar-2026
-    "capital.post_issue_shares": "5000000",
-    "valuation.post_issue_market_cap_floor": "50.00",
-    "valuation.post_issue_market_cap_cap": "52.50",
-    "valuation.pe_floor_diluted": "20.00",
-    "valuation.pe_cap_diluted": "21.00",
-    "anchor.largest_allocation_pct": "50.00",
-    "anchor.allocation_crore": "3.15",
+    "financial.revenue_growth": ("-4.76", "Revenue growth", "%"),  # (10 - 10.5) / 10.5
+    "financial.pat_growth": ("-16.67", "Profit after tax growth", "%"),  # (2.5 - 3) / 3
+    "financial.pat_margin_total_income": ("24.51", "PAT margin on total income", "%"),  # 2.5 / 10.2
+    # Net worth utilisation is 3.5%. Rupee headroom scales the gap by 500.25 / 3.5.
+    "exposure.headroom_internal_pct": ("8.50", "Internal headroom", "percentage points"),
+    "exposure.headroom_regulatory_pct": ("36.50", "Regulatory headroom", "percentage points"),
+    "exposure.headroom_internal_crore": ("1214.89", "Internal headroom", "₹ crore"),
+    "exposure.headroom_regulatory_crore": ("5216.89", "Regulatory headroom", "₹ crore"),
+    "financial.roe_average_equity": ("13.55", "Return on average equity", "%"),
+    "financial.debt_to_equity": ("0.17", "Debt to equity", "×"),  # (2.1 + 1.2) / 19.7
+    "capital.post_issue_shares": ("5000000", "Post-issue shares", "shares"),
+    "valuation.post_issue_market_cap_floor": ("50.00", "Market cap at floor", "₹ crore"),
+    "valuation.post_issue_market_cap_cap": ("52.50", "Market cap at cap", "₹ crore"),
+    "valuation.pe_floor_diluted": ("20.00", "Diluted P/E at floor", "×"),
+    "valuation.pe_cap_diluted": ("21.00", "Diluted P/E at cap", "×"),
+    "anchor.largest_allocation_pct": ("50.00", "Largest anchor investor", "%"),
+    "anchor.allocation_crore": ("3.15", "Anchor allocation", "₹ crore"),
 }
+EXPECTED = {key: value for key, (value, _, _) in _CHECKS.items()}
 
 
 def _require(ok: bool, detail: str) -> None:
@@ -347,6 +350,7 @@ def verify_run(
             "verified_outputs": sorted(files),
             "canonical": len(canonical),
             "computed": active,
+            "metric_labels": {key: _CHECKS[key][1:] for key in active},
             "metric_inputs": links,
             "input_sources": inputs,
             "market_retrieval_times": snapshots,
