@@ -2,20 +2,37 @@
 
 [Project overview](../README.md) · [Architecture](architecture.md) · [Access and deployment](workbench-access.md) · [Synthetic rehearsal](mvp-readiness.md)
 
-Use Python 3.12 and Node.js 24 to match [CI](../.github/workflows/ci.yml). Run each terminal from the repository root. The default development backend uses SQLite and local storage. No hosted model key is required.
+Use Python 3.12 and a recent Node.js 22 or 24 release. The [locked test dependencies](../frontend/package-lock.json) require at least 22.22.2 on 22.x or 24.15.0 on 24.x. [CI](../.github/workflows/ci.yml) uses Node.js 24. Start both terminals at the repository root.
+
+For SQLite, leave both the repository root and `backend/` free of `.env` files in a fresh checkout. The [example configuration](../.env.example) selects PostgreSQL. The default API writes to `backend/var/auris.db` and local storage. The two guest exercises work without staff accounts, a database server or API keys.
 
 ## Run the API
 
+On macOS or Linux, verify that `python3 --version` selects Python 3.12.
+
 ```bash
 cd backend
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev,ocr-lite]"
 alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-In PowerShell, activate with `.\.venv\Scripts\Activate.ps1` in place of `source`. Open [API docs](http://localhost:8000/docs). For the two synthetic exercises alone, use `uvicorn app.web:evaluation_app --factory --host 127.0.0.1 --port 8000`. That entry point ignores dotenv files and uses local session storage.
+On Windows, run this block in PowerShell.
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev,ocr-lite]"
+alembic upgrade head
+uvicorn app.main:app --reload
+```
+
+Open the [API reference](http://localhost:8000/docs) and check that [health](http://localhost:8000/api/health) reports `ok` for the database. Leave the API running.
+
+For the synthetic exercises alone, `uvicorn app.web:evaluation_app --factory --host 127.0.0.1 --port 8000` ignores dotenv files and uses local session storage.
 
 ## Run the interface
 
@@ -25,11 +42,28 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). Vite proxies `/api` to port 8000. To use another port, start Uvicorn with `--port 8011` and set `AURIS_BACKEND_URL=http://localhost:8011` for Vite. Follow [staff setup](workbench-access.md#staff-accounts) before uploading or testing a shared case.
+Open [localhost:5173](http://localhost:5173) and choose **Open workbench**, or go directly to the [role picker](http://localhost:5173/dashboard). Choose **Enter as analyst** to correct an anchor price or **Enter as reviewer** to decide a separate submission. Each guest gets a two-hour copy. Follow the [walkthrough](demo-questions.md) to verify the correction and download the reports. For uploads or a shared handoff, use [staff accounts](workbench-access.md#staff-accounts).
+
+### If port 8000 is busy
+
+In the activated backend terminal, start `uvicorn app.main:app --reload --port 8011`. Check the [new API address](http://localhost:8011/docs). Restart Vite in `frontend/` with the matching address so it proxies `/api` to the right server.
+
+```bash
+AURIS_BACKEND_URL=http://localhost:8011 npm run dev
+```
+
+In PowerShell, set the variable in the same window that starts Vite.
+
+```powershell
+$env:AURIS_BACKEND_URL = "http://localhost:8011"
+npm run dev
+```
+
+The web address stays [localhost:5173](http://localhost:5173). Check [the proxied health response](http://localhost:5173/api/health). A new shell restores the default port.
 
 ## Database and file storage
 
-- For the full stack run `docker compose up --build` at the root. Open [localhost:8080](http://localhost:8080). Stop with `docker compose down` to keep volumes.
+- For the full stack run `docker compose up --build` at the root. Open [localhost:8080](http://localhost:8080). Compose publishes the API on port 8000 and PostgreSQL on 5432. If port 8000 is occupied, set `BACKEND_PORT=8012` in the shell that starts Compose. The web container connects to the API internally. Stop with `docker compose down` to keep volumes.
 - To use PostgreSQL with the local Python server, start `docker compose up -d postgres` at the root. Set `AURIS_DATABASE_URL` to the matching `postgresql+psycopg://` connection string from your local configuration and run `alembic upgrade head` from `backend/` before starting the API.
 - For S3-compatible storage, set `AURIS_STORAGE_BACKEND=s3` and the `AURIS_S3_*` settings in the ignored root `.env`. Run `docker compose --profile s3 up --build`. CI tests uploads, page images and evidence crops against SeaweedFS. See [example configuration](../.env.example) and [Compose](../docker-compose.yml).
 - Keep private settings out of client variables. Use distinct credentials and a private network for shared installations.

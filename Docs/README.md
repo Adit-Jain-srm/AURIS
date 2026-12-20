@@ -10,7 +10,7 @@
 | Trace a price discrepancy and try both roles | [Demo questions](demo-questions.md) · [Guest and staff access](workbench-access.md) |
 | Inspect the output | [Synthetic downloads](../frontend/public/examples) · [Template verification](template-verification.md) |
 | Reproduce the numbers | [Local rehearsal](mvp-readiness.md) · [Scorecard](evaluation-scorecard.md) · [Timing method](time-measurement.md) |
-| Prepare a submission | [Submission checklist](submission-checklist.md) · [Private packet handling](../usecase%202_IPO%20Working%20Note6811419/README.md) |
+| Check the demonstration against the source files | [Evaluation guide](submission-checklist.md) · [Private packet handling](../usecase%202_IPO%20Working%20Note6811419/README.md) |
 
 ## Inspect the implementation
 

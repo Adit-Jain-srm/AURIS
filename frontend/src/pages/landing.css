@@ -1,8 +1,8 @@
 .film {
-  --paper: #ffffff;
-  --title: #333333;
+  --paper: #faf9ff;
+  --title: #1d203c;
   --blue: #0a6cae;
-  --headline-blue: #118acb;
+  --headline-blue: #0879b7;
   --gutter: clamp(24px, 6.5vw, 128px);
   --mast: 94px;
   background: var(--paper);
@@ -34,11 +34,11 @@
   position: fixed;
   inset: 0 0 auto;
   z-index: 5;
-  background: linear-gradient(180deg, #fffffff7, #fffffff2 60%, #ffffffe0 84%, #ffffff00);
+  background: linear-gradient(180deg, #faf9fff7, #faf9fff2 60%, #faf9ffe0 84%, transparent);
 }
 .mast.solid {
-  background: #ffffff;
-  box-shadow: 0 1px 0 #2b2e2f0f;
+  background: var(--paper);
+  box-shadow: 0 1px 0 #35254f0f;
 }
 .mast > .story-width {
   height: var(--mast);
@@ -115,7 +115,10 @@
   min-height: 660px;
   overflow: hidden;
   inset: 0;
-  background: radial-gradient(ellipse 80% 78% at 80% 93%, #dff2ff, transparent), var(--paper);
+  background:
+    radial-gradient(ellipse 49% 72% at 81% 58%, #e0d3fc 2%, #eae2fdad 51%, transparent),
+    radial-gradient(ellipse 87% 53% at 46% 111%, #dbd6ff 3%, #eeeaff9c 56%, transparent),
+    linear-gradient(143deg, var(--paper), #f9f9ff 33%, #f6f4fe 71%, #f1effc);
 }
 .film :is(#method, #outputs) {
   scroll-margin-top: var(--mast);
@@ -136,10 +139,10 @@
 }
 .engraving .contours {
   overflow: visible;
-  color: #288bd059;
+  color: #7865c959;
 }
 .engraving .counterprint {
-  color: #0a6cae38;
+  color: #5651bc38;
 }
 .engraving::before {
   content: "";
@@ -211,7 +214,7 @@
   position: absolute;
   z-index: -1;
   inset: 55% 0 -28px -6%;
-  background: linear-gradient(transparent, #ffffffe6 40%, #ffffffe6 calc(100% - 28px), transparent);
+  background: linear-gradient(transparent, #f9f8ffe6 40%, #f9f8ffe6 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, transparent, black 6%, black 88%, transparent);
   pointer-events: none;
 }
@@ -656,10 +659,6 @@
   .proof-grid,
   .output-grid {
     gap: 4vw;
-  }
-  .mast.solid {
-    background: #ffffff;
-    box-shadow: 0 1px 0 #2b2e2f0f;
   }
   .mast > .story-width {
     display: flex;
