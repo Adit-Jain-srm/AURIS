@@ -12,7 +12,7 @@ chapter that owns it, never from a lucky match elsewhere in 550 pages.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -52,15 +52,22 @@ _COUNT = r"\d{1,3}(?:,\d{2,3})*"
 _APOS = "'’"
 
 _RHP_DATE = re.compile(
-    r"RED\s+HERRING\s+PROSPECTUS\s+Dated\s+(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+    r"RED\s+HERRING\s+PROSPECTUS\s+Dated:?\s+(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
 )
 _ISSUER = re.compile(
-    r"\n(?P<v>[A-Z][A-Z0-9 &.\-]{2,60}\sLIMITED)\s*\n\s*CORPORATE\s+IDENTITY\s+NUMBER", re.I
+    r"\n(?P<v>[A-Z][A-Z0-9 &.\-]{2,60}\sLIMITED)\s*\n\s*"
+    r"CORPORATE\s+IDENTI(?:TY|FICATION)\s+NUMBER",
+    re.I,
 )
 _CIN = re.compile(
-    r"CORPORATE\s+IDENTITY\s+NUMBER:\s*(?P<v>[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})", re.I
+    r"CORPORATE\s+IDENTI(?:TY|FICATION)\s+NUMBER:\s*(?P<v>[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})",
+    re.I,
 )
-_PROMOTERS = re.compile(rf"OUR\s+PROMOTERS?:\s*(?P<v>[A-Z][A-Z ,.{_APOS}]+?)\s*\n", re.I)
+_PROMOTERS = re.compile(
+    rf"(?:THE\s+|OUR\s+)?PROMOTERS?(?:\s+OF\s+OUR\s+COMPANY)?:"
+    rf"\s*(?P<v>[A-Z][A-Z ,.{_APOS}]+?)\s*\n",
+    re.I,
+)
 _INCORPORATED = re.compile(
     r"originally\s+incorporated.*?certificate\s+of\s+incorporation\s+dated\s+"
     r"(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
@@ -79,17 +86,22 @@ _BID_DATES = (
     (
         "issue.date_anchor",
         re.compile(
-            r"Anchor\s+Investor\s+Bidding\s+Date\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+            r"Anchor\s+Investor\s+Bidding\s+Date(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
         ),
     ),
     (
         "issue.date_open",
-        re.compile(r"Bid/Offer\s+opens\s+on\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I),
+        re.compile(
+            r"Bid\s*/\s*Offer\s+opens\s+on(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
+        ),
     ),
     (
         "issue.date_close",
         re.compile(
-            r"Bid/Offer\s+closes\s+on(?:\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+            r"Bid\s*/\s*Offer\s+closes\s+on(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
         ),
     ),
 )
@@ -255,20 +267,42 @@ class RhpExtractor:
 
     def extract(self, ctx: DocumentContext) -> ExtractionOutput:
         em = Emitter(self.name, DocumentType.RHP)
-        self._cover(em, ctx)
-        self._offer(em, ctx)
-        self._shareholding(em, ctx)
-        self._summary_financials(em, ctx)
-        self._basis_for_offer_price(em, ctx)
-        self._authority_sellers(em, ctx)
-        self._seller_costs(em, ctx)
-        self._objects(em, ctx)
-        self._lockin(em, ctx)
-        self._contingent(em, ctx)
-        self._directors(em, ctx)
-        self._risk_factors(em, ctx)
-        self._strengths_and_strategies(em, ctx)
+        steps = (
+            self._cover,
+            self._offer,
+            self._shareholding,
+            self._summary_financials,
+            self._basis_for_offer_price,
+            self._authority_sellers,
+            self._seller_costs,
+            self._objects,
+            self._lockin,
+            self._contingent,
+            self._directors,
+            self._risk_factors,
+            self._strengths_and_strategies,
+        )
+        for step in steps:
+            self._guarded(step, em, ctx)
         return em.output()
+
+    @staticmethod
+    def _guarded(
+        step: Callable[[Emitter, DocumentContext], None], em: Emitter, ctx: DocumentContext
+    ) -> None:
+        """Run one reading step so a layout it does not expect costs only that step's facts.
+
+        A prospectus it has never seen can print a number the readers cannot parse (a digit lost
+        to OCR) or lay a table out differently. That must leave the other steps' facts intact and
+        say what was skipped, never fail the whole document.
+        """
+        before = (len(em.candidates), len(em.notes))
+        try:
+            step(em, ctx)
+        except (ValueError, ArithmeticError, IndexError, KeyError, AttributeError) as exc:
+            del em.candidates[before[0] :]  # keep nothing half-read from the failed step
+            name = step.__name__.lstrip("_").replace("_", " ")
+            em.note("skipped", f"{name}: could not be read ({type(exc).__name__}: {str(exc)[:80]})")
 
     # ------------------------------------------------------------------ page targeting
 
@@ -490,7 +524,11 @@ class RhpExtractor:
         return found[0], "printed on the page"
 
     def _summary_financials(self, em: Emitter, ctx: DocumentContext) -> None:
-        pages = self._chapter(ctx, r"^SUMMARY FINANCIAL INFORMATION$", (88, 100))
+        pages = self._chapter(
+            ctx,
+            r"^SUMMARY(?: OF)?(?: RESTATED)?(?: CONSOLIDATED)? FINANCIAL INFORMATION$",
+            (88, 100),
+        )
         carried_unit: Unit | None = None
         for number in pages:
             view = ctx.page(number)
