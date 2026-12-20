@@ -368,8 +368,22 @@ export interface MetricRead {
   revision: number | null;
 }
 
+export interface WhatIfFigure { value: string | null; status: string; blocking_reasons: string[] }
+export interface WhatIfRead {
+  price: string | null;
+  floor: string | null;
+  cap: string | null;
+  pe: WhatIfFigure | null;
+  market_cap: WhatIfFigure | null;
+  mcap_min: string | null;
+  blocked: string | null;
+  saved: boolean;
+}
+
 export const factsApi = {
   metrics: (id: string) => request<MetricRead[]>(`/runs/${id}/metrics`),
+  whatIf: (id: string, price?: string) =>
+    request<WhatIfRead>(`/runs/${id}/what-if${price ? `?price=${encodeURIComponent(price)}` : ""}`),
   calculate: (id: string) => request<MetricRead[]>(`/runs/${id}/calculations`, { method: "POST" }),
   catalog: () => request<FieldSpecInfo[]>("/catalog/fields"),
   run: (id: string) => request<RunRead>(`/runs/${id}`),

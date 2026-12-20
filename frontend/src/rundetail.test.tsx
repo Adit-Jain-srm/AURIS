@@ -194,6 +194,23 @@ describe("RunDetail", () => {
     expect(screen.getByText("0%")).toBeInTheDocument();
   });
 
+  it("tries another price without saving anything", async () => {
+    show({
+      [`/api/runs/${run.id}/metrics`]: [],
+      [`/api/runs/${run.id}/what-if`]: {
+        price: "700", floor: "665", cap: "700", mcap_min: "2000", blocked: null, saved: false,
+        pe: { value: "78.83", status: "computed", blocking_reasons: [] },
+        market_cap: { value: "4009.75", status: "computed", blocking_reasons: [] },
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Calculations" }));
+    expect(await screen.findByText("78.83×")).toBeInTheDocument();
+    expect(screen.getByText("₹4,009.75 crore")).toBeInTheDocument();
+    expect(screen.getByText("Above")).toBeInTheDocument();
+    expect(screen.getByText("Nothing is saved")).toBeInTheDocument();
+  });
+
   it("hides the calculations tab on failed runs", async () => {
     show({ [`/api/runs/${run.id}`]: { ...run, status: "failed" } });
     await screen.findByRole("tab", { name: "Facts" });

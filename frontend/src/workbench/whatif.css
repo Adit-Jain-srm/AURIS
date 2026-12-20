@@ -1,0 +1,31 @@
+.shell .whatif { padding: 20px 22px; margin: 4px 0 18px; display: grid; gap: 14px; }
+.shell .whatif-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.shell .whatif-head h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.shell .whatif-head p { margin: 0; }
+.shell .whatif-chip {
+  white-space: nowrap; font-size: 0.75rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+  background: #e8f6fe; color: #0b6fa8;
+}
+.shell .whatif-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.shell .whatif-controls input[type="range"] { flex: 1 1 240px; accent-color: #38b6f8; }
+.shell label.whatif-price {
+  display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; margin: 0;
+}
+.shell label.whatif-price input { width: 7.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.shell .whatif-out { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.shell .whatif-out > div {
+  display: grid; gap: 4px; padding: 12px 14px; border-radius: 12px; background: #f6f9fc;
+  border: 1px solid #e3edf5;
+}
+.shell .whatif-out span { font-size: 0.8rem; color: #5c6b7a; }
+.shell .whatif-out strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.shell .whatif-out small { font-size: 0.72rem; }
+.shell .whatif-out .whatif-blocked { font-size: 0.95rem; color: #9a6b00; }
+.shell .whatif-good { color: #2e8b57; }
+.shell .whatif-bad { color: #c23b3b; }
+@media (max-width: 600px) {
+  .shell .whatif { padding: 16px; }
+  .shell .whatif-out { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .shell .whatif-out > div:nth-child(3) { grid-column: 1 / -1; }
+  .shell .whatif-out strong { font-size: 1.1rem; }
+}

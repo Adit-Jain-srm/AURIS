@@ -135,9 +135,17 @@ def _note_default(result: CalculationResult, defaulted: bool, ambiguous: bool) -
 
 
 def run_calculations(
-    session: Session, run_id: uuid.UUID, periods: PeriodChoice | None = None
+    session: Session,
+    run_id: uuid.UUID,
+    periods: PeriodChoice | None = None,
+    *,
+    override: tuple[str, Decimal] | None = None,
 ) -> tuple[CalculationResult, ...]:
-    """Calculate one unambiguous run-scoped result per metric, blocking ambiguous selections."""
+    """Calculate one unambiguous run-scoped result per metric, blocking ambiguous selections.
+
+    `override` (field key, value) replaces that fact's value in memory, for a what-if. It is
+    never written anywhere; the caller must not persist results computed with it.
+    """
     rows = list(
         session.scalars(
             select(ExtractedField)
@@ -159,6 +167,12 @@ def run_calculations(
     adapted: dict[uuid.UUID, tuple[CalculationInput, ValidationIssue | None]] = {
         row.id: _adapt(row) for row in rows
     }
+    if override is not None:
+        key, value = override
+        for row in rows:
+            if row.field_key == key:
+                item, issue = adapted[row.id]
+                adapted[row.id] = (replace(item, value=value), issue)
 
     results: list[CalculationResult] = []
     revenue_pair = _period_pair(
