@@ -211,6 +211,29 @@ describe("RunDetail", () => {
     expect(screen.getByText("Nothing is saved")).toBeInTheDocument();
   });
 
+  it("shows what changed since first read, with the page and the effect on calculations", async () => {
+    show({
+      "/api/runs": [],
+      [`/api/runs/${run.id}/compare`]: {
+        changed: [{
+          field_key: "anchor.allocation_price", label: "Anchor allocation price (INR)", entity: null, period: null,
+          before: { value: "150", unit: "INR_per_share", document_id: "d1", filename: "anchor.pdf", page: 1, evidence_id: null },
+          after: { value: "105", unit: "INR_per_share", document_id: "d1", filename: "anchor.pdf", page: 1, evidence_id: null },
+        }],
+        added: [], removed: [], unchanged: 194,
+        metrics: [{ metric_key: "anchor.allocation_crore", unit: "INR_crore", before: null, after: "3.15" }],
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Compare" }));
+    expect(await screen.findByText("Anchor allocation price (INR)")).toBeInTheDocument();
+    expect(screen.getByText("₹ 150")).toBeInTheDocument();
+    expect(screen.getByText("₹ 105")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "anchor.pdf · p.1" })).toHaveAttribute("href", "/documents/d1?page=1");
+    expect(screen.getByText("Total anchor allocation")).toBeInTheDocument();
+    expect(screen.getByText("₹3.15 crore")).toBeInTheDocument();
+  });
+
   it("hides the calculations tab on failed runs", async () => {
     show({ [`/api/runs/${run.id}`]: { ...run, status: "failed" } });
     await screen.findByRole("tab", { name: "Facts" });

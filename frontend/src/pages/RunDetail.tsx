@@ -9,6 +9,7 @@ import { useLoad } from "../hooks";
 import Calculations from "./Calculations";
 import Review from "./Review";
 import Reading from "../workbench/Reading";
+import Compare from "../workbench/Compare";
 
 const tabs = {
   review: "Review & sign-off",
@@ -16,6 +17,7 @@ const tabs = {
   facts: "Facts",
   exceptions: "Exceptions",
   coverage: "Coverage",
+  compare: "Compare",
 };
 // One line under the tabs, so nobody has to guess what a tab is for.
 const TAB_HELP: Record<keyof typeof tabs, string> = {
@@ -24,6 +26,7 @@ const TAB_HELP: Record<keyof typeof tabs, string> = {
   facts: "Everything read from the documents, each with the page it came from. Open Sources to compare readings.",
   exceptions: "Every problem the checks found, most serious first.",
   coverage: "How many of the fields the IPO working needs were found, by section.",
+  compare: "What changed since the documents were first read, or against another run, with pages.",
 };
 type Tab = keyof typeof tabs;
 
@@ -533,7 +536,7 @@ export default function RunDetail() {
             }}
           >
             {(Object.keys(tabs) as Tab[]).map((t) => {
-              if ((t === "calculations" || t === "review") && !settled) return null;
+              if ((t === "calculations" || t === "review" || t === "compare") && !settled) return null;
               return (
                 <button
                   key={t}
@@ -563,6 +566,7 @@ export default function RunDetail() {
           {activeTab === "exceptions" && <Exceptions runId={r.id} />}
           {activeTab === "coverage" && <CoverageTab runId={r.id} />}
           {activeTab === "calculations" && <Calculations key={r.id} runId={r.id} />}
+          {activeTab === "compare" && <Compare key={r.id} runId={r.id} />}
         </>
       )}
     </>

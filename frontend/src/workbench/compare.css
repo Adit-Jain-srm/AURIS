@@ -1,0 +1,40 @@
+.shell .compare-card { padding: 20px 22px; display: grid; gap: 16px; }
+.shell .compare-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.shell .compare-head h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.shell .compare-head p { margin: 0; }
+.shell label.compare-pick { display: grid; gap: 4px; margin: 0; min-width: min(320px, 100%); }
+.shell .compare-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.shell .compare-chips li {
+  padding: 6px 12px; border-radius: 999px; background: #f2f8fc; border: 1px solid #e3edf5; font-size: 0.85rem;
+}
+.shell .compare-chips strong { font-variant-numeric: tabular-nums; margin-right: 2px; }
+.shell .compare-table { table-layout: fixed; min-width: 640px; }
+.shell .compare-table .c-field { width: 34%; }
+.shell .compare-table .c-source { width: 24%; }
+.shell .compare-table td { vertical-align: top; overflow-wrap: anywhere; }
+.shell .compare-scope { display: block; margin-top: 2px; }
+.shell .compare-before { color: #5c6b7a; text-decoration: line-through; text-decoration-color: #c9d6e2; }
+.shell .compare-before .badge { text-decoration: none; }
+.shell .compare-after strong { font-variant-numeric: tabular-nums; }
+.shell .compare-source a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.shell .compare-more { margin: 8px 0 0; }
+@media (max-width: 600px) {
+  .shell .compare-card { padding: 16px; }
+  /* On a phone each change is a small card: the fact, then before → now, then its source. */
+  .shell .compare-card .table-wrap { overflow: visible; }
+  .shell .compare-card .compare-table { min-width: 0; table-layout: auto; }
+  .shell .compare-card .compare-table colgroup,
+  .shell .compare-card .compare-table thead { display: none; }
+  .shell .compare-card .compare-table,
+  .shell .compare-card .compare-table tbody { display: block; width: 100%; }
+  .shell .compare-card .compare-table tr {
+    display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 6px 10px;
+    padding: 12px 14px; border-bottom: 1px solid #e3edf5;
+  }
+  .shell .compare-card .compare-table tr:last-child { border-bottom: 0; }
+  .shell .compare-card .compare-table td { display: block; padding: 0; border: 0; }
+  .shell .compare-card .compare-table td:first-child,
+  .shell .compare-card .compare-table td:last-child { grid-column: 1 / -1; }
+  .shell .compare-card .compare-table td.compare-before::after { content: "→"; margin-left: 10px; color: #5c6b7a; display: inline-block; text-decoration: none; }
+  .shell .compare-source a { white-space: normal; }
+}

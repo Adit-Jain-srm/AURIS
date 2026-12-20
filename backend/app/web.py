@@ -7,7 +7,18 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from app.access import install_access
-from app.api import documents, evidence, exports, facts, metrics, narrative, review, runs, system
+from app.api import (
+    compare,
+    documents,
+    evidence,
+    exports,
+    facts,
+    metrics,
+    narrative,
+    review,
+    runs,
+    system,
+)
 from app.config import Settings
 
 
@@ -45,6 +56,7 @@ def register(
         review.router,
         exports.router,
         narrative.router,
+        compare.router,
     ):
         app.include_router(router, dependencies=guards)
 

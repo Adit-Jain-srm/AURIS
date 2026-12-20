@@ -380,7 +380,33 @@ export interface WhatIfRead {
   saved: boolean;
 }
 
+export interface CompareSide {
+  value: string;
+  unit: string | null;
+  document_id: string | null;
+  filename: string | null;
+  page: number | null;
+  evidence_id: string | null;
+}
+export interface CompareFact {
+  field_key: string;
+  label: string;
+  entity: string | null;
+  period: string | null;
+  before: CompareSide | null;
+  after: CompareSide | null;
+}
+export interface CompareRead {
+  changed: CompareFact[];
+  added: CompareFact[];
+  removed: CompareFact[];
+  unchanged: number;
+  metrics: { metric_key: string; unit: string | null; before: string | null; after: string | null }[];
+}
+
 export const factsApi = {
+  compare: (id: string, base?: string) =>
+    request<CompareRead>(`/runs/${id}/compare${base ? `?base=${encodeURIComponent(base)}` : ""}`),
   metrics: (id: string) => request<MetricRead[]>(`/runs/${id}/metrics`),
   whatIf: (id: string, price?: string) =>
     request<WhatIfRead>(`/runs/${id}/what-if${price ? `?price=${encodeURIComponent(price)}` : ""}`),
