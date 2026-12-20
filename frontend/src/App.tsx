@@ -21,6 +21,7 @@ import Dashboard from "./pages/Dashboard";
 import DocumentView from "./pages/DocumentView";
 import Documents from "./pages/Documents";
 import Landing from "./pages/Landing";
+import Pitch from "./pages/Pitch";
 import Reports from "./pages/Reports";
 import RunDetail from "./pages/RunDetail";
 import Runs from "./pages/Runs";
@@ -182,11 +183,13 @@ export default function App() {
     if (lastPage.current !== pathname && navigation !== "POP" && !window.location.hash) window.scrollTo(0, 0);
     lastPage.current = pathname;
     const page = NAV.find((item) => pathname.startsWith(item.to));
-    document.title = page ? page.label + " · AUris" : "AUris · Evidence-first IPO appraisal";
+    const title = pathname.replace(/\/$/, "") === "/pitch" ? "IPO appraisal pitch" : page?.label;
+    document.title = title ? title + " · AUris" : "AUris · Evidence-first IPO appraisal";
   }, [navigation, pathname]);
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/pitch" element={<Pitch />} />
       <Route
         path="/*"
         element={

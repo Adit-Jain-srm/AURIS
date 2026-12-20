@@ -27,6 +27,7 @@ test("opens immediately with a readable brand, navigation and working sample lin
   expect(container.querySelector(".brand-au")).toHaveTextContent("AU");
   expect(container.querySelector(".brand-ris")).toHaveTextContent("ris");
   const nav = screen.getByRole("navigation", { name: "Main" });
+  expect(screen.getByRole("link", { name: "Watch pitch" })).toHaveAttribute("href", "/pitch");
   for (const link of nav.querySelectorAll("a"))
     expect(container.querySelector(link.hash)).toBeTruthy();
   for (const link of screen.getAllByRole("link", { name: /Open workbench/ }))
@@ -206,6 +207,7 @@ test("the workbench preview shows the source of the exception you pick", () => {
   show();
   const preview = screen.getByRole("region", { name: /One screen for the/ });
   expect(preview).toHaveTextContent("anchor_allocation.pdf");
+  expect(preview).toHaveTextContent("Entered: ₹150");
   const rating = screen.getByRole("button", { name: /Credit rating rule R01/ });
   fireEvent.click(rating);
   expect(rating).toHaveAttribute("aria-pressed", "true");
