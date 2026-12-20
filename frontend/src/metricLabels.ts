@@ -1,0 +1,22 @@
+// Plain names for the engine's metric keys, shared by Calculations and Compare.
+export const METRIC_LABELS: Record<string, string> = {
+  "anchor.largest_allocation_pct": "Largest investor’s share of anchor allocation",
+  "anchor.allocation_crore": "Total anchor allocation",
+  "holding.free_float_pct": "Post-issue free float",
+  "holding.bank_post_issue_pct": "Proposed bank holding",
+  "capital.post_issue_shares": "Post-issue shares",
+  "financial.debt_to_equity": "Debt to equity",
+  "exposure.headroom_internal_pct": "Internal limit headroom (points of net worth)",
+  "exposure.headroom_regulatory_pct": "Regulatory limit headroom (points of net worth)",
+  "exposure.headroom_internal_crore": "Internal limit headroom",
+  "exposure.headroom_regulatory_crore": "Regulatory limit headroom",
+  "financial.ebitda_margin": "EBITDA margin",
+  "financial.pat_growth": "PAT growth",
+  "financial.pat_margin_total_income": "PAT margin on total income",
+  "financial.revenue_growth": "Revenue growth",
+  "financial.roe_average_equity": "Return on average equity",
+  "valuation.pe_cap_diluted": "Diluted P/E at cap",
+  "valuation.pe_floor_diluted": "Diluted P/E at floor",
+  "valuation.post_issue_market_cap_cap": "Post-issue market capitalisation at cap",
+  "valuation.post_issue_market_cap_floor": "Post-issue market capitalisation at floor",
+};
