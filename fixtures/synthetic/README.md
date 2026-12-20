@@ -18,7 +18,7 @@ them, or accuracy numbers would be meaningless.
 Regenerate (output is byte-for-byte identical each time):
 
 ```bash
-cd backend && .venv/bin/python -m app.devtools.synthetic ../fixtures/synthetic
+cd backend && python -m app.devtools.synthetic ../fixtures/synthetic
 ```
 
 ## The full synthetic packet (`packet/`)
@@ -39,18 +39,17 @@ files are exactly what the generator makes.
 | `packet/documents/cme_exposure.pptx` | exposure deck | PowerPoint slides with capital-market exposure and limits |
 | `packet/labels/gold_packet.json` | answer key | **78 facts (28 mandatory)** in canonical units, each with its document and page |
 
-Running the whole packet through the app (`pytest tests/test_packet_e2e.py`, needs the
-`ocr-lite` extra) extracts all 78 facts with every one cited on the expected page, and a second
-test changes one source to check that a conflict and a superseded RHP version are raised, not
-silently resolved. **The packet was written to match the extractors' layouts**, so this shows the
-whole path works end to end. It is not an accuracy measure on documents the extractors have never
-seen.
+## Verify the packet
 
-Regenerate:
+Use the [backend environment](../../Docs/development.md#run-the-api) with the `ocr-lite` extra. Run `python -m pytest tests/test_packet_e2e.py` from `backend/`. The tests exercise extraction, conflicting readings, superseded documents and generated outputs. The separate [rehearsal](../../Docs/mvp-readiness.md) checks 78 labelled values. It distinguishes 75 selected citations from three supporting sources.
 
-```bash
-cd backend && .venv/bin/python -m app.devtools.packet ../fixtures/synthetic/packet
+These documents were generated for the readers. A passing test establishes that this route through the workbench works on known inputs. See [the scorecard](../../Docs/evaluation-scorecard.md) for the development-packet evidence.
+
+To regenerate the full packet from the repository root, use an activated environment.
+
+```sh
+cd backend
+python -m app.devtools.packet ../fixtures/synthetic/packet
 ```
 
-The real packet goes in `data/` or `fixtures/real/`. Both are git-ignored, so confidential
-documents cannot be committed by accident.
+Keep original deal files and private labels in authorised local storage. See [packet handling](../../usecase%202_IPO%20Working%20Note6811419/README.md).

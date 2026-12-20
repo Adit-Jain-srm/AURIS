@@ -1,4 +1,4 @@
-# Policy registry (Module 1)
+# Policy registry
 
 The registry describes policy definitions and whether they are eligible to be evaluated. It does
 not evaluate an investment, write `PolicyTest` rows, or provide an approval interface.
@@ -37,7 +37,7 @@ cannot detect reuse of a version that has been removed from its input.
 The JSON approval claim records approver ID, approval reference and an offset-aware timestamp.
 It is not trust. The caller must supply an independently trusted attestation matching the
 policy document identity/version/hash, exact bundle hash, rule ID/version and approval claim.
-There is no production trust provider or approval workflow in Module 1. Tests inject
+There is no production trust provider or approval workflow in the registry. Tests inject
 attestations for synthetic rules only. No attestation is loaded from the draft bundle.
 
 Selection uses an explicit as-of date and known scope. A rule needs trusted approval dated no
@@ -58,5 +58,4 @@ Future issuer, annual, industry, group or aggregate limits can use `exposure_lim
 with a new stable rule ID, a versioned exposure definition, a scoped money or percentage
 threshold, and an explicitly identified base for a percentage limit. This does not define the
 exposure numerator, cap, annual window or approved data sources; those require policy input.
-Reuse the existing outcome and result models when evaluation is added, and record human
-review separately from registry definitions and machine results.
+The [appraisal workflow](../../backend/app/review/policy.py) records the seven open rules as manual review. The [typed evaluator](../../backend/app/policy/evaluation.py) handles separately supplied definitions. Neither the draft bundle nor a human determination changes the rule registry.

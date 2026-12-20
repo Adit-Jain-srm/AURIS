@@ -1,12 +1,14 @@
 # Metrics API
 
-Both endpoints are scoped to an existing run. They are synchronous and do not trigger extraction or database migrations.
+Use an authenticated [workbench session](../workbench-access.md#sessions-and-exercises). The workflow runs calculations automatically. To refresh a private run as an analyst, send `X-Auris-Request: 1` with the write request. The endpoints below operate on existing facts.
 
 ## Execute or refresh
 
 `POST /api/runs/{run_id}/calculations`
 
-No request body. Returns one result per supported metric (15 total), including blocked results. The call is idempotent for identical formula/engine/input snapshots. Changed snapshots create revisions. A missing run returns 404. Database persistence failures return 500.
+No request body is required. Supply optional query parameters `current_period` and `prior_period` to compare years, for example `?current_period=FY2026&prior_period=FY2025`. For multi-year inputs the default selects the latest full financial year and the preceding available year. The service flags defaulted selections. The published P/E calculation retains its FY2026 diluted EPS basis.
+
+The response contains one result per supported metric (19 total), including blocked results. The call is idempotent for identical formula/engine/input snapshots. Changed snapshots create revisions. A missing run returns 404. Database persistence failures return 500.
 
 When re-extraction replaces fields, refresh calculations before following links. Use the top-level `lineage` on fresh results for current field IDs. The immutable `result_payload` records the original IDs.
 
@@ -29,3 +31,9 @@ Blocked response excerpt:
 ```
 
 The exact response model appears in `/docs`. Basic and diluted EPS remain available through the existing run-fields endpoint; P/E does not fall back to weighted-average EPS.
+
+## Preview a price
+
+`GET /api/runs/{run_id}/what-if?price=105`
+
+The optional price is in rupees per share and defaults to the cap. The response includes `pe`, `market_cap`, the offer endpoints and any blocking reasons. It always returns `saved: false`. Check [the implementation](../../backend/app/api/metrics.py) for the response model. Use `GET /api/runs/{run_id}/compare` to inspect changes since extraction, or pass another run ID as `base`.

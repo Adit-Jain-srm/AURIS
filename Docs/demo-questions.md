@@ -1,9 +1,18 @@
-# IPO appraisal demo questions
+# Walk through the IPO appraisal
 
-Start with a concrete check. Ask the audience to compare the recorded ₹150 anchor price
-with the cited allocation letter. Select its ₹105 reading, explain the correction, then
-open Calculations. The blocked total becomes ₹3.15 crore for 300,000 shares. In the audit
-ZIP, open `review-events.json` to show who made the correction and why.
+[Open the workbench](https://auris-red.vercel.app/dashboard) · [Watch the pitch](https://auris-red.vercel.app/pitch) · [Open the slide deck](AURIS-pitch-deck.pptx)
+
+## Analyst exercise
+
+1. Choose **Enter as analyst**. Compare the ₹150 anchor price with the [allocation letter](../fixtures/synthetic/packet/documents/anchor_allocation.pdf). Select the cited ₹105 reading and explain the correction.
+2. Open **Calculations**. The blocked total becomes ₹3.15 crore for 300,000 shares. Check the effect of a different price in the scenario view. The preview does not write to the case.
+3. Check the rating evidence and record a decision on R01. Review outstanding issues, then use **Submit as maker** with a rationale. Download the audit ZIP. In `review-events.json`, inspect who changed the price and why.
+
+## Reviewer exercise
+
+1. Save any downloads before selecting **End session & switch role**. Choose **Enter as reviewer**. This opens a prepared submission from another sample analyst.
+2. Inspect the note, price correction and policy conditions. Give a reason, then choose **Approve as checker** or **Reject**. Inspect the decision history.
+3. To try the other outcome, start a fresh exercise. A guest cannot release a package.
 
 ## Why are you using a fictional issuer?
 
@@ -39,4 +48,4 @@ answers. Do not display private source files during a public demo.
 
 Policy definitions still require owner confirmation. A person records each decision and
 its reason. Reviewer approval covers a specific appraisal version. It does not authorise
-an investment. The productivity target still needs a timed comparison with manual review.
+an investment. The [timing estimate](time-measurement.md) scales a sample of manual work. A full paired timing study is still needed.
