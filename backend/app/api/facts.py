@@ -181,7 +181,13 @@ def run_coverage(run_id: uuid.UUID, db: DbSession) -> CoverageRead:
         ],
         by_group=[GroupCoverage(group=g, total=t, found=f) for g, (t, f) in sorted(groups.items())],
         candidates=count(FieldRole.CANDIDATE),
-        canonical=count(FieldRole.CANONICAL),
+        # Facts the run relies on now: a corrected value counts once, not twice.
+        canonical=int(
+            db.scalar(
+                select(func.count()).select_from(ExtractedField).where(active_canonical(run_id))
+            )
+            or 0
+        ),
         needing_review=needing_review,
         open_exceptions=dict(open_by_severity),
     )

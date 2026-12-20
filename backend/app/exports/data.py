@@ -38,13 +38,13 @@ _FORMULA_LABELS = {
 # The seven policy rules from the sprint plan. Definitions still to be confirmed against the
 # approved Investment Policy are flagged. Only stored evaluations supply outcomes.
 POLICY_RULES: tuple[tuple[str, str, str], ...] = (
-    ("R01", "Credit rating at least BBB- with a stable outlook", "confirm the rating scale mapping across agencies"),
-    ("R02", "Post-issue market capitalisation of ₹2,000 crore", "operator (> or >=) to confirm from the approved policy"),
-    ("R03", "Profitable in each of the preceding three years", "definition of profit (PAT? consolidated?) to confirm"),
-    ("R04", "Post-issue free float of at least 10%", "definition of free float to confirm"),
-    ("R05", "Bank holding below 1%", "denominator and scope to confirm"),
-    ("R06", "₹50 crore industry / group allotment concentration", "scope and entity mapping to confirm"),
-    ("R07", "5% stop-loss from the acquisition price", "stage of application to confirm from the approved policy; never invent a pre-acquisition price"),
+    ("R01", "Minimum credit rating, with a stable outlook", "confirm the rating scale mapping across agencies"),
+    ("R02", "Minimum post-issue market capitalisation", "operator (> or >=) to confirm from the approved policy"),
+    ("R03", "Profitable in each of the required preceding years", "definition of profit (PAT? consolidated?) to confirm"),
+    ("R04", "Minimum post-issue free float", "definition of free float to confirm"),
+    ("R05", "Maximum bank holding after the issue", "denominator and scope to confirm"),
+    ("R06", "Industry / group allotment concentration limit", "scope and entity mapping to confirm"),
+    ("R07", "Stop-loss from the acquisition price", "stage of application to confirm from the approved policy; never invent a pre-acquisition price"),
 )  # fmt: skip
 
 _SEVERITY_ORDER = {s: i for i, s in enumerate(Severity)}

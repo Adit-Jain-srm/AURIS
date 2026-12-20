@@ -43,8 +43,9 @@ export default function PageWindow({ evidence }: { evidence: EvidenceRead }) {
   const bw = x1 - x0;
   const bh = y1 - y0;
   // Wide enough for the words either side, tight enough to stay readable in a small card.
-  const winW = Math.min(pageW, Math.max(150, bw + 110));
-  const winH = Math.min(pageH, Math.max(34, bh * 3));
+  // About half a line of text either side, so a short figure shows the words around it.
+  const winW = Math.min(pageW, Math.max(250, bw + 200));
+  const winH = Math.min(pageH, Math.max(40, bh * 3.4));
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
   const wx = clamp((x0 + x1) / 2 - winW / 2, 0, pageW - winW);
   const wy = clamp((y0 + y1) / 2 - winH / 2, 0, pageH - winH);
