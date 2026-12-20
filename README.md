@@ -61,29 +61,55 @@ The readers were tuned on this issuer. Accuracy on an unseen issuer remains unme
 
 ## Technical architecture and implementation summary
 
+AUris (AU Review & Intelligence System) lets a reviewer trace a figure in either direction. Start from a workbook cell to inspect the formula, the accepted input and the cited page. Start from a correction to see which calculations, policy checks and report sections it changed.
+
 ```mermaid
 flowchart TD
-    A["Offer documents"] --> D["Read and cite each fact"]
-    B["Allocation letter"] --> D
-    C["Policy and exposure"] --> D
-    D --> E["Reconcile and calculate"]
-    E --> F["Check policy and flag gaps"]
-    F --> G["Analyst review"]
-    G -->|Correct and recheck| E
-    G --> H["Submit for independent review"]
-    G -.-> I["Draft workbook and note"]
+    A["FastAPI · file intake"] --> B["LangGraph · parallel readers"]
+    B --> C["PDF text and OCR"]
+    B --> D["Slide text and tables"]
+    C --> E["Reconcile cited readings"]
+    D --> E
+    E -->|Eligible facts| F["Decimal formulas and policy checks"]
+    E -->|Conflicts| G["Analyst review"]
+    F --> G
+    G -->|Correct and recheck| F
+    G -.-> I["Draft reports and audit ZIP"]
+    G -->|Submit version| H["Independent reviewer"]
     H -->|Reject| G
-    H -->|Approve| J["Authorised release"]
-    J --> K["Audit package"]
+    H -->|Approve| J["Verify version and release"]
     classDef review fill:#fff2dc,stroke:#be5a15,color:#673706
     classDef data fill:#e7f5ff,stroke:#287bb5,color:#0a3457
     class G,H review
-    class A,B,C,D,E,F,I,J,K data
+    class A,B,C,D,E,F,I,J data
 ```
 
-- **Read and reconcile.** FastAPI registers each file by SHA-256. LangGraph runs document workers in parallel. PyMuPDF, local OCR and slide readers retain the original text, page, region and extraction method. The [catalogue](backend/app/extraction/FIELD_CATALOGUE.md) defines 167 fields.
-- **Calculate and check.** Python `Decimal` formulas record their inputs, versions and blocking reasons. The [policy checks](Docs/contracts/policy-rules.md) keep machine results separate from human determinations.
-- **Review and export.** React and TypeScript show source comparisons, exceptions, price scenarios and history. A correction creates a new fact and invalidates affected approvals. The API checks the current version before release.
+### What one correction changes
+
+In the [analyst exercise](https://auris-red.vercel.app/dashboard), open the [allocation letter](fixtures/synthetic/packet/documents/anchor_allocation.pdf). The investor rows add up to 300,000 shares. The entered price of ₹150 implies ₹4.50 crore, which disagrees with the printed total. AUris can still establish the largest investor’s **50% share** while it [blocks the disputed amount](backend/tests/test_anchor_calculations.py).
+
+1. **Correct the price.** Select the cited ₹105 reading and record a reason. AUris links the new fact to the one it replaces. [Compare](frontend/src/workbench/Compare.tsx) shows the allocation moving from **Blocked** to **₹3.15 crore**.
+2. **Test another price.** Set the [trial price](backend/app/calculations/what_if.py) to ₹102. The same formulas recalculate P/E and market capitalisation. P/E becomes **20.40×**. Refresh and the saved ₹105 price remains.
+3. **Inspect the decision.** In the audit ZIP, `review-events.json` records who changed the price and why. `lineage.json` connects the calculation to its inputs. `manifest.json` lists the original document hashes and output checksums.
+
+### How the workbench handles an IPO
+
+| Component | Implementation and safeguards |
+| --- | --- |
+| [Document intake](backend/app/ingestion) | FastAPI fingerprints each file with SHA-256 and rejects duplicates. PyMuPDF reads native PDF text, local OCR handles scans, and the [PowerPoint reader](backend/app/extraction/slides.py) extracts slide text and table cells. Each reading retains its source, location, method and confidence. |
+| [Workflow and recovery](backend/app/workflow/graph.py) | LangGraph distributes work by document, combines the readings and records a manifest before calculation. A checkpoint preserves the run at a review gate. Resuming rechecks decisions and calculations without reading every file again. |
+| [Evidence reconciliation](backend/app/extraction/reconcile.py) | A [167-field catalogue](backend/app/extraction/FIELD_CATALOGUE.md) defines source priority by field. The readers retain competing values, convert financial totals to INR crore and distinguish a printed nil from an unreadable amount. Equal-priority conflicts go to a person. |
+| [Financial engine](backend/app/calculations) | 19 versioned formulas use Python `Decimal` and record input references or a reason the result is blocked. Checks include diluted P/E, investor concentration and internal and regulatory exposure headroom in both crore and percentage points. |
+| [Policy review](Docs/contracts/policy-rules.md) | Seven checks cover credit rating, market capitalisation, profitability, free float, bank holding, concentration and stop-loss. The reviewer can distinguish the calculated comparison from the analyst’s determination and rationale. |
+| [Change tracking](backend/app/review/propagation.py) | A correction marks dependent calculations, policy decisions and report sections for rechecking. Sections whose inputs are unchanged keep their revision. A change to approved content [invalidates the sign-off](backend/tests/test_review.py). |
+| [Approval and release](backend/app/review/signoff.py) | The maker cannot approve their own submission. The API rejects decisions from stale tabs. Each sign-off covers a hash of the facts, metrics, policy outcomes, exceptions and report sections. Release requires a valid approval for that same hash. |
+| [Report generation](backend/app/exports) | The workbook, committee note, exceptions register and audit package use the same stored facts. A separate [LibreOffice check](Docs/mvp-readiness.md#verify-the-spreadsheet) recalculates the synthetic workbook and compares the results with Python. |
+
+### Where it runs
+
+The **React and TypeScript workbench** uses the same review API in both environments. The [public demo](frontend/api/index.py) runs on Vercel with isolated synthetic sessions in Turso. A [private installation](Docs/workbench-access.md#staff-accounts) supports uploads, shared cases and release. It uses SQLite and local files for development, or PostgreSQL with disk or S3-compatible storage.
+
+Local OCR works without an API key. [Optional vision and narrative providers](Docs/development.md#readers-and-optional-models) are off by default. When enabled, proposed readings require review and draft commentary must cite its figures. The financial engine owns the arithmetic. People own the recommendation and sign-off.
 
 [Architecture and storage](Docs/architecture.md) · [API contracts](Docs/contracts/data-contracts.md#api-routes) · [Formula catalogue](Docs/financial-calculation-engine/formula-catalogue.md) · [Review workflow](Docs/review-orchestration.md)
 
