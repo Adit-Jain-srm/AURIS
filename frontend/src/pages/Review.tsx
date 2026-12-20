@@ -1134,6 +1134,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
   const reviewer = identity?.role === "reviewer";
   const exercise = identity?.evaluation;
   const [version, setVersion] = useState(0);
+  const [trace, setTrace] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1227,9 +1228,9 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
       />
       {!demo && !exercise && !reviewer && <NarrativePanel key={run.id} runId={run.id} actor={actor} version={refresh} onChanged={bump} />}
       <SignOff runId={run.id} actor={actor} version={refresh} />
-      <details className="card advanced">
+      <details className="card advanced" onToggle={(e) => e.currentTarget.open && setTrace(true)}>
         <summary>Trace any figure back to its sources (advanced)</summary>
-        <LineageView runId={run.id} version={refresh} />
+        {trace && <LineageView runId={run.id} version={refresh} />}
       </details>
     </>
   );
