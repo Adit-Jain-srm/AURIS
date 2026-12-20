@@ -1,10 +1,10 @@
 # Formula catalogue
 
-All formula versions are currently `1`. Arithmetic uses `Decimal`; percentage and P/E outputs are rounded only at the end to `0.01` with `ROUND_HALF_UP`. Monetary inputs are normalized to INR crore by the existing unit utility. Share counts and per-share prices retain their native units.
+The [calculation service](../../backend/app/calculations/service.py) implements 19 metrics at formula version `1`. Arithmetic uses `Decimal`; percentage and P/E outputs are rounded only at the end to `0.01` with `ROUND_HALF_UP`. Monetary inputs are normalized to INR crore by the existing unit utility. Share counts and per-share prices retain their native units.
 
 | Formula ID / metric | Formula | Required canonical inputs | Output | Period and basis |
 |---|---|---|---|---|
-| `financial.revenue_growth.v1` / `financial.revenue_growth` | `(current − previous) / previous × 100` | `fin.revenue_from_operations` twice | percent | Same supported type and duration; current ends later; same entity and accounting basis. Exactly two periods must be available to orchestration. |
+| `financial.revenue_growth.v1` / `financial.revenue_growth` | `(current − previous) / previous × 100` | `fin.revenue_from_operations` twice | percent | Same supported type and duration; current ends later; same entity and accounting basis. Two periods must remain after year selection. |
 | `financial.pat_growth.v1` / `financial.pat_growth` | `(current − previous) / previous × 100` | `fin.pat` twice | percent | As above; negative/zero previous PAT blocks. |
 | `financial.ebitda_margin.v1` / `financial.ebitda_margin` | EBITDA / revenue × 100 | `kpi.ebitda`, `fin.revenue_from_operations` | percent | Exact compatible reporting period; matching basis/entity. |
 | `financial.pat_margin_total_income.v1` / `financial.pat_margin_total_income` | PAT / total income × 100 | `fin.pat`, `fin.total_income` | percent | Exact compatible reporting period; matching basis/entity. |
@@ -19,6 +19,14 @@ All formula versions are currently `1`. Arithmetic uses `Decimal`; percentage an
 | `valuation.pe_cap_diluted.v1` / `valuation.pe_cap_diluted` | cap price / diluted EPS | `issue.price_band_high`, `fin.eps_diluted` | times | Same selection. |
 | `anchor.largest_allocation_pct.v1` / `anchor.largest_allocation_pct` | 100 × largest investor share count / total anchor shares | `anchor.investor_shares`, `anchor.total_shares` | percent | One reconciled letter. |
 | `anchor.allocation_crore.v1` / `anchor.allocation_crore` | total anchor shares × price per share / 10,000,000 | same share counts, `anchor.allocation_price`, `anchor.letter_total_amount` | INR crore | Require exact agreement with the printed amount before rounding. |
+| `exposure.headroom_internal_pct.v1` / `exposure.headroom_internal_pct` | internal limit − utilisation | Internal limit and utilisation | percentage points | Same exposure deck |
+| `exposure.headroom_regulatory_pct.v1` / `exposure.headroom_regulatory_pct` | regulatory limit − utilisation | Regulatory limit and utilisation | percentage points | Same exposure deck |
+| `exposure.headroom_internal_crore.v1` / `exposure.headroom_internal_crore` | exposure × (internal limit − utilisation) / utilisation | Exposure, internal limit and utilisation | INR crore | Same deck, positive utilisation |
+| `exposure.headroom_regulatory_crore.v1` / `exposure.headroom_regulatory_crore` | exposure × (regulatory limit − utilisation) / utilisation | Exposure, regulatory limit and utilisation | INR crore | Same deck, positive utilisation |
+
+## Exposure headroom
+
+The [exposure calculator](../../backend/app/calculations/exposure.py) uses `exposure.capital_market_total`, `exposure.utilisation_pct_networth` and the applicable `exposure.limit_internal_pct_networth` or `exposure.limit_regulatory_pct_networth`. The percentage difference is in points. A crore result requires a usable utilisation denominator. Negative headroom is reported and flagged. These figures describe the reported exposure. A policy verdict requires a separate determination.
 
 ## Anchor inputs
 
@@ -48,4 +56,4 @@ These percentages carry no compliance verdict.
 
 All formulas block missing, invalid, non-canonical, unsupported-unit, missing-evidence, or invalid-period inputs. Growth blocks a zero prior denominator; negative prior PAT blocks, while negative revenue is allowed with warning. Margin negative denominators are allowed with their metric-specific warning; zero blocks. ROE blocks zero/negative average equity. Debt-to-equity blocks zero/negative equity and negative borrowing components. Share calculation blocks negative counts and any mismatch. Market cap requires positive shares/prices and ordered band endpoints. P/E blocks zero or negative diluted EPS and non-positive prices. When both endpoints are present, both P/E results require an ordered band and cite both prices. All share and valuation inputs must agree on the issuer.
 
-The orchestration layer blocks when multiple facts remain possible; it does not silently choose a period, entity, or accounting basis. EPS calculation is unavailable if there is not exactly one eligible FY2026 diluted EPS fact. The unperiodized `valuation.eps_weighted_diluted` field is never used as a fallback.
+The [period selector](api.md#execute-or-refresh) narrows multi-year inputs first. Remaining ambiguity in period, entity or accounting basis blocks that result. EPS calculation is unavailable if there is not exactly one eligible FY2026 diluted EPS fact. The unperiodized `valuation.eps_weighted_diluted` field is never used as a fallback.

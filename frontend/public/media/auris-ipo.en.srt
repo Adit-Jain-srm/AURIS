@@ -1,0 +1,320 @@
+1
+00:00:00,200 --> 00:00:03,933
+You're about to send an IPO note
+to the investment committee.
+
+2
+00:00:04,067 --> 00:00:05,600
+Can you spot the typo?
+
+3
+00:00:06,300 --> 00:00:09,267
+The worksheet says ₹150 a share.
+
+4
+00:00:09,400 --> 00:00:11,433
+The letter says ₹105.
+
+5
+00:00:12,100 --> 00:00:13,767
+Someone switched two digits.
+
+6
+00:00:13,900 --> 00:00:19,867
+Across 300,000 shares, that
+changes the total by ₹13.5 million.
+
+7
+00:00:20,600 --> 00:00:22,200
+Fixing the cell is easy.
+
+8
+00:00:22,333 --> 00:00:26,433
+How do you know the correction made it
+into the note that someone actually signed?
+
+9
+00:00:27,100 --> 00:00:30,233
+That's why we built AUris
+for AU Small Finance Bank.
+
+10
+00:00:30,367 --> 00:00:33,367
+It stands for AU Review and Intelligence System.
+
+11
+00:00:34,100 --> 00:00:35,233
+Let me show you.
+
+12
+00:00:35,367 --> 00:00:40,933
+I planted that typo in a sample case for
+a fictional company called Example Optics.
+
+13
+00:00:41,600 --> 00:00:45,700
+From the dashboard, I'll open
+Documents and upload the prospectus.
+
+14
+00:00:45,833 --> 00:00:49,800
+There's the version I filed,
+and confirmation that it's registered.
+
+15
+00:00:50,467 --> 00:00:53,267
+I select all seven files and start the run.
+
+16
+00:00:53,400 --> 00:00:58,900
+The allocation letter, the price band notice
+and the exchange data all belong to this case.
+
+17
+00:00:59,567 --> 00:01:03,067
+One of those files is a scan
+of the investment policy.
+
+18
+00:01:03,200 --> 00:01:08,167
+Local OCR reads it and marks the
+location of each line on the page.
+
+19
+00:01:08,867 --> 00:01:12,000
+LangGraph runs the document readers in parallel.
+
+20
+00:01:12,133 --> 00:01:17,300
+As the figures come in, we keep the original
+wording so you can check every conversion.
+
+21
+00:01:18,033 --> 00:01:20,833
+Let's open the latest run and look at revenue.
+
+22
+00:01:20,967 --> 00:01:25,600
+On page 7, the prospectus gives us ₹95 million.
+
+23
+00:01:25,733 --> 00:01:31,733
+That's ₹9.5 crore in
+consolidated revenue for FY 2024.
+
+24
+00:01:32,467 --> 00:01:37,900
+Under Review & sign-off,
+I open the first flagged item.
+
+25
+00:01:38,033 --> 00:01:43,533
+The draft says ₹150. The letter
+says ₹105. That blocks the total.
+
+26
+00:01:44,200 --> 00:01:46,700
+I can open the original letter right here.
+
+27
+00:01:46,833 --> 00:01:52,033
+Page 1 shows 300,000 shares at ₹105 each.
+
+28
+00:01:52,867 --> 00:01:56,633
+Back in the draft, I choose
+Correct and select ₹105.
+
+29
+00:01:56,767 --> 00:02:03,067
+Page 1 of the letter says
+₹105. The draft had ₹150.
+
+30
+00:02:03,200 --> 00:02:05,067
+Then I record my decision.
+
+31
+00:02:05,900 --> 00:02:07,933
+What else did that correction change?
+
+32
+00:02:08,067 --> 00:02:12,367
+I open Compare. Here are the two
+prices and the link to page 1.
+
+33
+00:02:12,500 --> 00:02:16,533
+The total moved from Blocked to ₹3.15 crore.
+
+34
+00:02:17,367 --> 00:02:22,700
+The three rows in the letter
+add up to 300,000 shares.
+
+35
+00:02:22,833 --> 00:02:27,333
+Multiply by ₹105 and convert
+to crore. There's our total.
+
+36
+00:02:28,100 --> 00:02:31,133
+What if the issue prices at ₹102 instead?
+
+37
+00:02:31,267 --> 00:02:35,233
+In Calculations, I'll move the slider down ₹3.
+
+38
+00:02:35,367 --> 00:02:41,500
+Diluted P/E falls to 20.40× and
+market cap drops to ₹51 crore.
+
+39
+00:02:42,300 --> 00:02:47,267
+Only the price changed. Python runs
+the same formulas for both scenarios.
+
+40
+00:02:47,400 --> 00:02:51,433
+I can try different prices without
+changing the saved appraisal.
+
+41
+00:02:52,133 --> 00:02:57,100
+Both prices fall below the fictional
+policy minimum of ₹1,500 crore.
+
+42
+00:02:57,233 --> 00:03:03,133
+That's one of seven checks. Here we can also see
+how much room is left under each exposure limit.
+
+43
+00:03:03,800 --> 00:03:09,000
+Some checks need judgment. Take this credit
+rating. The outlook has to be stable.
+
+44
+00:03:09,133 --> 00:03:12,900
+I'll record that condition so the
+reviewer knows what to verify.
+
+45
+00:03:13,633 --> 00:03:17,333
+My part as the analyst ends
+when I submit the appraisal.
+
+46
+00:03:17,467 --> 00:03:21,400
+I can't sign off on my own work.
+A second person takes over.
+
+47
+00:03:22,100 --> 00:03:24,100
+The reviewer can send the draft back.
+
+48
+00:03:24,233 --> 00:03:28,100
+In this case, they check the correction
+and keep the rating condition.
+
+49
+00:03:28,233 --> 00:03:30,867
+With that on record, they approve this version.
+
+50
+00:03:31,733 --> 00:03:37,500
+That approval is tied to the exact facts,
+calculations and policy decisions on screen.
+
+51
+00:03:37,633 --> 00:03:41,167
+Change any of them, and the
+appraisal needs a fresh review.
+
+52
+00:03:41,867 --> 00:03:47,200
+In Reports, we get the Excel workbook
+and the committee note in Word or PDF.
+
+53
+00:03:47,333 --> 00:03:50,767
+We also get a compliance
+report and an audit package.
+
+54
+00:03:51,467 --> 00:03:55,600
+Open the workbook and you can see
+the formula behind our allocation.
+
+55
+00:03:55,733 --> 00:04:01,133
+We recalculated all 16 checks in
+LibreOffice. Every result matched Python.
+
+56
+00:04:01,867 --> 00:04:04,333
+Now turn to page two of the committee note.
+
+57
+00:04:04,467 --> 00:04:09,167
+There's the same ₹3.15 crore,
+with a citation back to the letter.
+
+58
+00:04:09,933 --> 00:04:13,033
+What if someone questions
+that number six months later?
+
+59
+00:04:13,167 --> 00:04:17,800
+We can still see who changed the price,
+why they changed it, and who signed off.
+
+60
+00:04:18,500 --> 00:04:20,833
+How did this work on real documents?
+
+61
+00:04:20,967 --> 00:04:28,500
+One Tonbo Imaging India development
+packet. Nine files, 604 pages.
+
+62
+00:04:29,233 --> 00:04:34,033
+All 590 facts linked back to
+a page and a region on it.
+
+63
+00:04:34,167 --> 00:04:41,367
+All 114 hand-checked facts matched,
+including all 57 mandatory facts.
+
+64
+00:04:42,167 --> 00:04:47,900
+From intake to five draft
+downloads took about 2 min 41 s.
+
+65
+00:04:48,033 --> 00:04:51,367
+That's processing time.
+The human review comes next.
+
+66
+00:04:52,333 --> 00:04:53,767
+Remember that typo?
+
+67
+00:04:53,900 --> 00:04:59,900
+The committee sees ₹105 and can
+trace it back to the letter.
+
+68
+00:05:00,033 --> 00:05:02,400
+The investment decision stays with the bank.
+
+69
+00:05:03,300 --> 00:05:08,600
+Choose Enter as analyst and
+follow the price back to page 1.

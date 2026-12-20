@@ -1,7 +1,7 @@
 # Data contracts
 
 Records, identifiers, state transitions, API routes, the worker contract and fixture formats.
-The code is the source of truth: `backend/app/models.py` (records), `backend/migrations/`
+The code is the source of truth: `backend/app/models.py` (records), `backend/alembic/versions/`
 (schema), `backend/app/extraction/contract.py` (worker contract) and the generated JSON Schemas
 in [`schemas/`](schemas).
 
@@ -14,19 +14,18 @@ in [`schemas/`](schemas).
 | **Evidence** (`evidence`) | An immutable, citable region of a page | Stable ID (below), document hash, page, box in PDF points, text, method (`native_text`, `ocr`, `vision_llm`, `manual`), confidence (none for a native text layer), `origin` (`ingestion` = what the page says; `extraction` = a region cut out to cite a value), image crop. Never updated. |
 | **Run** (`runs`) | One pass of the workflow over chosen documents | LangGraph thread ID, document IDs, status, error, and a manifest: workflow / ingest / extraction versions, OCR engine, each document's SHA-256, issues. |
 | **ExtractedField** (`extracted_fields`) | A reading (`role = candidate`) or an agreed fact (`role = canonical`) | Value as printed (`raw_value`, `original_value`, `original_unit`) and normalised (`value_decimal` / `value_date` / `value_text`, `normalized_unit`); period, `period_start`, `period_end`, `period_months`; accounting basis; entity; document, page and evidence ID; method, confidence, extractor; validation status; source priority. A canonical row names the candidate it was taken from (`selected_candidate_id`). A correction is a **new** row pointing at the row it replaces (`supersedes_id`). |
-| **Metric** (`metrics`) | One versioned calculation result | Exact decimal string, unit, formula and engine versions, input lineage, validation issues, revision and snapshot hash. Status is `computed`, `blocked` or `stale`. |
+| **Metric** (`metrics`) | One versioned calculation result | Exact decimal string, unit, formula and engine versions, input lineage, validation issues, revision and snapshot hash. Calculation status is separate from `fresh` or `stale` freshness. |
 | **PolicyTest** (`policy_tests`) | One rule evaluated for one run | Rule ID and version, clause, operator, threshold, actual value, outcome (`pass` / `fail` / `conditional` / `manual_review`), evidence and metric IDs, explanation, `inputs` and `input_hash`. `source` is `engine` (always `manual_review` while the rules are unconfirmed) or `reviewer` (a person's determination, with `actor`, superseding the engine row). `freshness_status` turns `stale` when the inputs change; rows are never deleted. |
 | **Exception** (`exceptions`) | Something a person must look at | Kind, severity (`blocking` > `critical` > `conditional` > `informational`), status, field key, title, detail, evidence IDs, competing candidate IDs. |
-| **ReviewEvent** (`review_events`) | One human decision | Actor, action (`correct`, `confirm`, `waive`, `comment`, `approve`, `reject`, `submit`, `release`, `determine`, `resume`), target, before / after (with the re-verification result), rationale, time. **Append-only**: an update or delete through the application raises an error (an ORM guard; a database-level trigger is not added yet). |
-
+| **ReviewEvent** (`review_events`) | One human decision | Actor, action (`correct`, `confirm`, `waive`, `comment`, `approve`, `reject`, `submit`, `release`, `determine`, `resume`), target, before / after (with the re-verification result), rationale, time. **Append-only**: an update or delete through the application raises an error (an ORM guard; there is no database trigger). |
 | **SignOff** (`sign_offs`) | One maker, checker or release decision | Stage, status (`active`, `rejected`, `invalidated`, `superseded`), actor, rationale, the content hash it covers, its parent sign-off, the review event, a summary with pending and failed policy outcomes. Invalidated (not deleted) when anything it covers changes. |
 | **ReportSection** (`report_sections`) | What one report section shows | Section key, revision, `fresh` / `stale`, inputs and their hash. The revision goes up when the content changes. |
 | **ChangePropagation** (`change_propagations`) | What one decision changed downstream | Trigger event, changed fields, and the metrics, policy rules, report sections and sign-offs affected and changed. Append-only. |
 
 See [review-orchestration.md](../review-orchestration.md) for how these are used.
 
-**Database schema.** Alembic migrations `0001` through `0007` create the schema. Revision
-`0006` adds policy evaluation batches and `0007` adds review orchestration. CI runs
+**Database schema.** Alembic migrations `0001` through `0009` create the schema. Revision
+`0006` adds policy evaluation batches and `0007` adds review orchestration. Revisions `0008` and `0009` add narrative sections and review cases. CI runs
 `alembic check` to detect model drift. New readings and results retain exact decimal strings
 (`value_decimal_exact`, `original_value_exact` and `exact_value`). Calculation inputs need both
 exact readings. Legacy `NUMERIC(38,10)` projections can lose precision. Enumerations are stored as `VARCHAR(32)` (not native database enums), so adding a
@@ -82,13 +81,13 @@ current maker submission, authorised approval and release for the same content.
 | `needs_review` | Readings disagree; a cross-check failed; OCR confidence is below 0.90; the value was read by the vision model; the value is a draft policy threshold. Must not feed a calculation or a policy decision until a reviewer confirms it. |
 | `placeholder` | The only source prints a blank (`[●]`, `NA`). Blank is not zero; `Nil` is a real zero. |
 | `superseded` | The reading comes from an older version of a document type that a newer one replaces. |
-| `unvalidated`, `invalid` | Reserved: not produced by Sprint 1 code. |
+| `unvalidated`, `invalid` | Reserved validation states. |
 
-Sprint 2 (planned): a reviewer *confirms* (`needs_review` → `valid`, with a ReviewEvent) or
-*corrects* (a new row with `supersedes_id`); rows are never edited in place.
+An analyst confirms or corrects a reading in a new canonical row with `supersedes_id`. The original remains available alongside the review event and its rationale.
 
-**Exception:** `open` (all Sprint 1 exceptions) → `resolved` or `waived` (Sprint 2, each with a
-ReviewEvent). Kinds: `missing_field`, `source_conflict`, `low_confidence`, `stale_data`,
+**Exception states.** An open item can become `resolved` or `waived` through a recorded decision. Blocking exceptions must be resolved. See [the queue](../review-orchestration.md#exception-queue-and-decisions) for the permitted actions.
+
+Exception kinds include `missing_field`, `source_conflict`, `low_confidence`, `stale_data`,
 `unsupported_value`, `redacted_value`, `chronology`, `policy_uncertain`, `extraction_error`,
 `validation_failure`, `placeholder`, `document_validity`, `basis_mismatch`, `model_reading`.
 
@@ -133,14 +132,16 @@ outdated version returns 409. Fetch the new state and have the user review it ag
 | `GET /runs/{id}/signoff`; `POST …/signoff/submit`, `…/approve`, `…/reject`; `POST …/release` | Maker-checker status and actions; release (409 until an authorised approval covers the current content; 403 for an unauthorised checker) |
 | `GET /runs/{id}/narrative`, `GET …/narrative/evidence`, `POST …/narrative`, `POST …/narrative/{section}/accept`, `…/reject` | Fetch current AI analysis and evidence. Generate with `actor` (201, or 409 if unavailable). Accept or reject with `actor`, `rationale` and `section_id` equal to the reviewed row's UUID. A stale or replaced revision returns 409. Empty drafts can only be rejected. |
 | `GET /runs/{id}/exports/release.zip` | The released audit package with `release.json` (409 until released) |
-| `POST /runs/{id}/calculations` | Calculate and store results for the run. Ambiguous inputs return blocked results with reasons. |
+| `POST /runs/{id}/calculations` | Refresh the 19 metrics. Accepts optional `current_period` and `prior_period` query parameters. |
+| `GET /runs/{id}/what-if?price=105` | Preview market cap and P/E without persisting a scenario |
+| `GET /runs/{id}/compare` | Compare with the original readings or another run identified by `base` |
 | `GET /runs/{id}/metrics` | Read stored results, including prior revisions and their freshness status |
 | `GET /runs/{id}/fields` | Facts (filters: `role` = canonical or candidate, `key`, `group`, `status`, `document_id`, `limit`) |
 | `GET /runs/{id}/exceptions`, `GET /runs/{id}/coverage` | Exceptions; mandatory-field coverage |
 | `GET /fields/{id}` | One fact with the readings that agree and disagree |
 | `GET /catalog/fields`, `GET /catalog/schema` | The field catalogue; the worker-contract JSON Schemas |
 | `GET /runs/{id}/exports/ipo-working.xlsx` | Draft IPO Working workbook |
-| `GET /runs/{id}/exports/ic-note.docx` | Draft IC Note |
+| `GET /runs/{id}/exports/ic-note.docx`, `…/ic-note.pdf` | Draft IC Note in Word or PDF |
 | `GET /runs/{id}/exports/exceptions-compliance.xlsx` | Filterable exceptions, calculations, policy checks and review history |
 | `GET /runs/{id}/exports/audit.zip` | Three draft reports, machine-readable lineage and review events, and a manifest with SHA-256 checksums |
 
@@ -156,8 +157,7 @@ keeps blocked and stale results visible without displaying an old value as usabl
 policy evaluation retains its version and clause. A missing R01–R07 evaluation reads
 **NOT EVALUATED**. Separate rows preserve multiple versions.
 
-The Financials sheet also offers spreadsheet comparisons for fresh post-issue shares, market
-capitalisation, diluted P/E and anchor results. Generated formulas refer only to numeric Facts
+The Financials sheet includes independent formula checks for eligible computed results, including exposure headroom, growth and valuation. Generated formulas refer only to numeric Facts
 cells with matching units, values and evidence IDs. Unsupported or ambiguous inputs produce
 no comparison. The recorded Decimal result remains authoritative. Recalculate a separate copy
 to preserve the checksums of the original files.
@@ -213,7 +213,7 @@ rather than mixed in.
 
 ### Template mapping
 
-Layouts follow the approved IPO Working (XLSX) and IC Note (DOCX) samples
+Layouts use the coded mapping of the supplied IPO Working and IC Note samples
 (`TEMPLATE_VERSION = templates-1.0.0`). Labels, sheet names, headings and table columns live in
 `backend/app/exports/templates.py`; no sample values are copied. The IPO Working workbook opens
 on **IPO Summary** (labels in column A, value in B, unit or period in C, a plain-language note in
@@ -289,7 +289,6 @@ blocked or failed request is recorded in the worker output (`fallback` with outc
 | Ingestion labels | `format_version: 1`: per-document page counts, scanned and redacted pages, and `fields[]` with page numbers | `fixtures/synthetic/labels/gold_fields.json` |
 | Vision replay | [vision_replay.schema.json](schemas/vision_replay.schema.json): `format: "auris.vision-replay/1"`, `readings[]` keyed by `document_sha256` and `page`, so a recording answers only for the exact document it was read from | wherever `AURIS_VISION_FALLBACK_REPLAY_PATH` points |
 
-Score a run against a key with
-`python -m app.extraction.evaluate --gold <key.json> --run <run id>`. It reports correct,
-incorrect and missing with their denominators, and whether each fact cites the expected page.
-Regenerate the schemas with `python -m app.devtools.schemas` (a test fails while they are stale).
+The [synthetic rehearsal](../mvp-readiness.md) calls the scoring code with the public key and reports correct, incorrect and missing facts as well as page matches. The standalone `app.extraction.evaluate` command expects direct read access to the fields endpoint and does not sign in to a staff session. Use the rehearsal for a reproducible local check.
+
+Regenerate the schemas from `backend/` with `python -m app.devtools.schemas`. [Schema tests](../../backend/tests/test_schemas.py) compare generated and committed versions.

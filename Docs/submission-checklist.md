@@ -1,46 +1,26 @@
 # Submission checklist
 
-Deadline: **20 Dec 2026, 12:00 IST**. Tick each box in order; stop at the first one that fails.
+[Live site](https://auris-red.vercel.app) · [Workbench](https://auris-red.vercel.app/dashboard) · [Video](https://auris-red.vercel.app/pitch) · [Source](https://github.com/Adit-Jain-srm/AURIS) · [Slides](AURIS-pitch-deck.pptx)
 
-## 1. Privacy (the organiser's rules)
-- [ ] No real Tonbo file, page image or screenshot is committed (`git ls-files | grep -i -E "pdf|pptx|xlsx"` shows only synthetic samples).
-- [ ] The public site shows only the synthetic "Example Optics" case.
-- [ ] No real Tonbo data was sent to an online AI service.
-- [ ] The video of real data goes only to the organiser, never public.
-- [ ] No passwords in git, chat or tickets (`AURIS-LOCAL-LOGIN.txt` stays outside the repo).
+## Public package
 
-## 2. Ship the code
-- [ ] Open the pull request: https://github.com/Adit-Jain-srm/AURIS/compare/main...feature/frontend-polish?expand=1
-- [ ] CI is green, then merge.
-- [ ] Wait 1–2 minutes for Vercel, then open https://auris-red.vercel.app in a private window.
-- [ ] Start the guest demo and open the run page: it loads in a few seconds, not "Loading run…" for long.
-- [ ] Download the IC Note from the demo run and open it.
+1. Open the links above in a signed-out browser. Check the [direct MP4](https://auris-red.vercel.app/media/auris-ipo.mp4), [transcript](../frontend/public/media/auris-transcript.txt) and [sample reports](../frontend/public/examples).
+2. Check the [main workflow](https://github.com/Adit-Jain-srm/AURIS/actions/workflows/ci.yml) for the submitted commit. Verify the frontend, backend, spreadsheet and Docker jobs.
+3. Inspect the files included in the submission. Keep originals, private screenshots, answer keys, passwords, database copies and local rendering archives outside the public package. Use the [packet guide](../usecase%202_IPO%20Working%20Note6811419/README.md) for authorised local work.
+4. Keep public demonstrations on the synthetic Example Optics case. Share any separately authorised private material only through the designated evaluation channel.
 
-## 3. Real-packet run (for the video)
-- [ ] Rebuild the Docker image so Strengths and Strategies are included, then start a fresh database if you want to show upload.
-- [ ] Upload the nine documents, start a run, wait for it to finish (about 3 minutes).
-- [ ] IC Note shows 6 competitive strengths and 4 business strategies with page numbers.
+## Demonstration sequence
 
-## 4. Stopwatch test (Productivity, 10%)
-- [ ] Time the reviewer's work on the run; fill in `STOPWATCH-WORKSHEET.md`.
-- [ ] Time a manual baseline for the same task.
-- [ ] Tell Claude the two numbers so the scorecard can be updated.
+| Show | Evidence |
+| --- | --- |
+| Document intake and table validation | Use the [local rehearsal](mvp-readiness.md) to show the source packet, OCR crop and reconciliation of investor rows to the letter total. |
+| Source conflict | In the analyst exercise compare ₹150 with ₹105, adopt the cited reading and enter the reason. |
+| Calculation and policy | Inspect the ₹3.15 crore allocation and a price scenario. Explain the inputs and open definition behind a policy check. Record R01 and submit. |
+| Review | Start the independent reviewer case. Inspect the submission, enter a reason, approve or reject, and check the history. Use two [staff accounts](workbench-access.md#staff-accounts) to demonstrate a shared handoff. |
+| Reports | Open the workbook and IC note. Match the cited value and review event to the audit ZIP. Save each session’s files before switching. |
 
-## 5. Demo video (show all seven)
-- [ ] Ingest the documents
-- [ ] IPO working and IC Note draft
-- [ ] One table validation
-- [ ] One valuation calculation
-- [ ] One policy-limit check
-- [ ] One source conflict
-- [ ] One reviewer override (maker, then checker)
-- [ ] Say it out loud: facts, calculations and judgement are kept separate. AI extracts, code calculates, humans approve.
+## Claims and handoff
 
-## 6. Final
-- [ ] README and `Docs/evaluation-scorecard.md` match what you showed.
-- [ ] Tag the release: `git tag v0.1.0 && git push origin v0.1.0`
-- [ ] Fill the submission form: live URL, repository link, video link.
-- [ ] Open the submitted links once from a different device or private window.
-
-## Minimum if time is short
-Privacy check, merge, video, submit.
+- Use the [scorecard](evaluation-scorecard.md) to distinguish development results from synthetic formula checks. Keep the [timing estimate](time-measurement.md) separate from measured processing time.
+- Disclose unresolved policy definitions and [workbook layout differences](template-verification.md). A reviewer approves an appraisal version. The investment decision remains with the bank.
+- Supply the repository, deployment, video and presentation links in the organiser’s form. Record the submitted commit and confirm receipt through the submission channel.
