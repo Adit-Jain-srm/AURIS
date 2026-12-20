@@ -745,7 +745,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
         {pending ? `${pending} pending` : ""}
       </StepHead>
       <div className="table-wrap" role="region" aria-label="Policy results" tabIndex={0}>
-        <table className="table" aria-label="Policy outcomes">
+        <table className="table policy-table" aria-label="Policy outcomes">
           <thead>
             <tr>
               <th>Rule</th>
@@ -823,7 +823,7 @@ function SignOff({ runId, actor, version }: { runId: string; actor: string; vers
       {!demo && (showDecision || showRelease) && (
         <>
           <Rationale value={rationale} onChange={setRationale} label="Sign-off rationale (required)"
-            disabled={busy || (reviewer ? !showDecision && !s.can_release : !s.can_submit)} />
+            disabled={busy} />
           <div className="toolbar">
             {!reviewer && (
               <button className="btn btn-primary" disabled={busy || !s.can_submit} onClick={() => act("submit")}>
