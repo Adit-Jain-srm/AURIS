@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
+
+import pymupdf
 
 from app.extraction.base import Emitter, ExtractionOutput
 from app.extraction.catalog import get_spec
@@ -25,7 +28,7 @@ from app.extraction.extractors.common import (
     ref_for_ruled_cells,
 )
 from app.extraction.numbers import ParsedNumber, parse_cell
-from app.extraction.pages import ref_for_cells
+from app.extraction.pages import EvidenceRef, ref_for_cells
 from app.extraction.periods import (
     Period,
     as_at,
@@ -35,7 +38,7 @@ from app.extraction.periods import (
 )
 from app.extraction.tables import StatementTable, extract_statement_tables
 from app.extraction.units import Unit, detect_money_unit, unit_after_number
-from app.models import DocumentType, ValidationStatus
+from app.models import DocumentType, ExtractionMethod, ValidationStatus
 
 BASIS = "consolidated_restated"  # what the Summary Financial Information chapter presents
 # Accounting basis as printed in a statement's heading. Most specific first.
@@ -176,6 +179,8 @@ _NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "six": 6, "nine": 9, "twelve": 12, "eighteen": 18,
     "twenty four": 24, "thirty six": 36,
 }  # fmt: skip
+_STRENGTHS_TITLE = re.compile(r"^OUR\s+(COMPETITIVE\s+)?STRENGTHS$", re.I)
+_STRATEGIES_TITLE = re.compile(r"^OUR\s+(BUSINESS\s+)?STRATEGIES$", re.I)
 _RISK_HEADING = re.compile(r"^(?P<n>\d{1,3})\.$")
 _RISK_CATEGORY = re.compile(
     r"^(?:(?:internal|external)\s+risk\s+factors?|risks?\s+(?:relat\w+|in\s+relation)\s+to\s+.{3,70})$",
@@ -262,6 +267,7 @@ class RhpExtractor:
         self._contingent(em, ctx)
         self._directors(em, ctx)
         self._risk_factors(em, ctx)
+        self._strengths_and_strategies(em, ctx)
         return em.output()
 
     # ------------------------------------------------------------------ page targeting
@@ -1147,6 +1153,115 @@ class RhpExtractor:
                 i = j
         if last == 0:
             em.not_found("risk.factor", "no numbered risk factor headings")
+
+    # ------------------------------------------------------------------ strengths, strategies
+
+    def _strengths_and_strategies(self, em: Emitter, ctx: DocumentContext) -> None:
+        """The bold headings under "OUR STRENGTHS" and "OUR STRATEGIES" in the business chapter.
+
+        Each heading is a bold line that starts a new paragraph (a gap above it), plus the bold
+        lines that wrap under it. Bold tails of a cross-reference ("... on page 166.") sit
+        right under a normal line, with no gap above, so they are left out. The paragraph
+        text is not read: only the heading, with its page and position.
+        """
+        pages = self._chapter(ctx, r"OUR BUSINESS$", (1, 0))
+        mode: str | None = None
+        counts = {"business.strength": 0, "business.strategy": 0}
+        for number in pages:
+            if ctx.page(number).method != ExtractionMethod.NATIVE_TEXT:
+                continue
+            lines = _bold_lines(ctx, number)
+            group: list[_Line] = []
+            above: _Line | None = None
+
+            for line in lines:
+                if line.bold and _STRENGTHS_TITLE.match(line.text):
+                    self._emit_heading(em, group, number, mode, counts)
+                    mode = "business.strength"
+                elif line.bold and _STRATEGIES_TITLE.match(line.text):
+                    self._emit_heading(em, group, number, mode, counts)
+                    mode = "business.strategy"
+                elif line.bold and line.text.isupper() and len(line.text) > 3:
+                    self._emit_heading(em, group, number, mode, counts)
+                    mode = None  # the next chapter heading ("OUR PRODUCTS")
+                elif mode is not None and line.bold:
+                    wraps = group and line.top - group[-1].bottom <= 4
+                    fresh = above is None or line.top - above.bottom >= 6
+                    if wraps:
+                        group.append(line)
+                    elif fresh:
+                        self._emit_heading(em, group, number, mode, counts)
+                        group.append(line)
+                    else:
+                        self._emit_heading(
+                            em, group, number, mode, counts
+                        )  # the bold tail of a cross-reference
+                else:
+                    self._emit_heading(em, group, number, mode, counts)
+                above = line
+            self._emit_heading(em, group, number, mode, counts)
+        for key, count in counts.items():
+            if count == 0:
+                em.not_found(key, "no headings under that chapter title")
+
+    @staticmethod
+    def _emit_heading(
+        em: Emitter, group: list[_Line], page: int, key: str | None, counts: dict[str, int]
+    ) -> None:
+        """Write the heading collected in `group` (if any) as a fact, and empty the group."""
+        lines = list(group)
+        group.clear()
+        if not lines or key is None:
+            return
+        group = lines
+        text = " ".join(" ".join(line.text for line in group).split())
+        if len(text) < 8 or re.search(r"\bpages? \d+", text):
+            return
+        counts[key] += 1
+        box = (
+            min(line.x0 for line in group),
+            min(line.top for line in group),
+            max(line.x1 for line in group),
+            max(line.bottom for line in group),
+        )
+        em.text(
+            key,
+            text,
+            EvidenceRef(page, box, text, ExtractionMethod.NATIVE_TEXT),
+            details={"number": counts[key]},
+        )
+
+
+@dataclass(frozen=True)
+class _Line:
+    text: str
+    x0: float
+    x1: float
+    top: float
+    bottom: float
+    bold: bool
+
+
+def _bold_lines(ctx: DocumentContext, number: int) -> list[_Line]:
+    """Every text line of a native page, top to bottom, with whether all of it is bold."""
+    page = ctx.pdf[number - 1]
+    out: list[_Line] = []
+    for block in page.get_text("dict")["blocks"]:
+        for raw in block.get("lines", []):
+            spans = [s for s in raw["spans"] if s["text"].strip()]
+            text = " ".join("".join(s["text"] for s in spans).split())
+            if not text:
+                continue
+            rect = pymupdf.Rect(raw["bbox"]) * page.rotation_matrix
+            rect.normalize()
+            # Small capitals ("OUR STRATEGIES") mix 10 pt and 8 pt spans: judge size by the largest.
+            bold = (
+                all("bold" in s["font"].lower() for s in spans)
+                and max(s["size"] for s in spans) >= 9.5
+            )
+            out.append(_Line(text, rect.x0, rect.x1, rect.y0, rect.y1, bold))
+    out.sort(key=lambda line: (round(line.top), line.x0))
+    return out
 
 
 def _clean_name(text: str) -> str:

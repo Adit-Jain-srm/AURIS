@@ -271,6 +271,12 @@ _f("director.din", "Director identification number (DIN)", "governance", "text",
 _f("risk.factor", "Risk factor", "risk", "text", Unit.TEXT,
    "Each numbered risk factor heading, in order, with its category (internal / external).",
    multi=True, tiers=((RHP,),), section="IC Note: Key Risks")  # fmt: skip
+_f("business.strength", "Competitive strength", "business", "text", Unit.TEXT,
+   "Each competitive strength heading under the RHP's 'Our Strengths', in order.",
+   multi=True, tiers=((RHP,),), section="IC Note: COMPETITIVE STRENGTHS")  # fmt: skip
+_f("business.strategy", "Business strategy", "business", "text", Unit.TEXT,
+   "Each business strategy heading under the RHP's 'Our Strategies', in order.",
+   multi=True, tiers=((RHP,),), section="IC Note: Key Business Strategies")  # fmt: skip
 
 # --------------------------------------------------------------------------- financials
 # Restated consolidated statements, in INR million in the RHP and stored as INR crore.

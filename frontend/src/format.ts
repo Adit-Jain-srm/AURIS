@@ -136,6 +136,7 @@ export const GROUP_LABELS: Record<string, string> = {
   lockin: "Lock-in",
   governance: "Board of directors",
   risk: "Risk factors",
+  business: "Strengths and strategies",
   financial: "Financials (restated)",
   contingent: "Contingent liabilities",
   valuation: "Valuation and peers",

@@ -300,6 +300,13 @@ def _facts_list(doc: DocxDoc, facts: list[ExportFact]) -> None:
         doc.add_paragraph(_line(fact), style="List Bullet")
 
 
+def _bullets_or_placeholder(doc: DocxDoc, facts: list[ExportFact], what: str) -> None:
+    if facts:
+        _facts_list(doc, facts)
+    else:
+        _placeholder(doc, what)
+
+
 def _metrics_list(doc: DocxDoc, data: ExportData, prefixes: tuple[str, ...]) -> None:
     for metric in data.metrics:
         if (
@@ -333,9 +340,13 @@ def _business(doc: DocxDoc, data: ExportData) -> None:
     _heading(doc, "Business Overview")
     _ai_section(doc, data, "business")
     _heading(doc, "COMPETITIVE STRENGTHS")
-    _placeholder(doc, "competitive strengths as stated in the RHP")
+    _bullets_or_placeholder(
+        doc, data.facts_for("business.strength"), "competitive strengths as stated in the RHP"
+    )
     _heading(doc, "Key Business Strategies")
-    _placeholder(doc, "business strategies as stated in the RHP")
+    _bullets_or_placeholder(
+        doc, data.facts_for("business.strategy"), "business strategies as stated in the RHP"
+    )
 
 
 def _analysis(doc: DocxDoc, data: ExportData) -> None:
