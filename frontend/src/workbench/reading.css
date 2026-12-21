@@ -374,17 +374,6 @@
   animation: laser 1.2s linear infinite;
 }
 
-/* The first load has nothing around it: hold the loader in the middle of the screen. */
-.loading-page {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 24px;
-}
-
 @media (max-width: 900px) {
   .reading {
     grid-template-columns: 1fr;

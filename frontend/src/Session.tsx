@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { api, demo, hasSnapshot, sessions, type Access, type Identity } from "./api";
 import { LiveUpdates, UpdateStatus } from "./LiveUpdates";
-import { Loading } from "./components";
+import PageLoader from "./workbench/PageLoader";
 import Logo from "./landing/Logo";
 import { Contours } from "./landing/Contours";
 import "./workbench/session.css";
@@ -123,13 +123,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         <LiveUpdates initial={user.version}>{children}</LiveUpdates>
       </IdentityContext>
     );
-  if (!access && !error)
-    return (
-      <div className="loading-page">
-        <Logo />
-        <Loading what="your workspace" />
-      </div>
-    );
+  if (!access && !error) return <PageLoader />;
   return (
     <div className="access">
       <header>

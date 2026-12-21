@@ -1,0 +1,83 @@
+.page-loader {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(60% 50% at 50% 42%, #e3f3fd 0%, transparent 70%);
+}
+.loader-stage { position: relative; width: 190px; height: 244px; margin: 18px 0 8px; }
+.loader-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 30px 24px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #dfe9f1;
+  box-shadow: 0 24px 48px -24px #0a4a7559;
+  animation: loader-float 3.2s ease-in-out infinite;
+}
+.loader-behind { transform: rotate(6deg) translate(10px, 4px); opacity: 0.7; animation: none; }
+.loader-line { flex: none; height: 8px; border-radius: 4px; background: #e4ecf3; }
+.loader-line:first-child { height: 11px; background: #33424f; }
+.loader-mark { animation: loader-mark 2.4s ease-in-out infinite both; }
+.loader-laser {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: #38b6f8;
+  box-shadow: 0 0 16px 4px #38b6f873;
+  animation: loader-scan 2.4s ease-in-out infinite;
+}
+.page-loader p { margin: 0; }
+.loader-title { font-size: 1.15rem; font-weight: 750; color: #26323d; }
+.loader-sub { font-size: 0.9rem; color: #66788a; }
+.loader-bar {
+  position: relative;
+  width: 190px;
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e4ecf3;
+}
+.loader-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #38b6f8, #ee5a28);
+  animation: loader-slide 1.4s ease-in-out infinite;
+}
+@keyframes loader-scan {
+  0% { top: 4%; opacity: 0; }
+  10%, 90% { opacity: 1; }
+  100% { top: 95%; opacity: 0; }
+}
+@keyframes loader-mark {
+  0%, 12% { background: #e4ecf3; }
+  30%, 70% { background: #9fdbfc; box-shadow: 0 0 0 4px #9fdbfc55; }
+  100% { background: #e4ecf3; }
+}
+@keyframes loader-float { 50% { transform: translateY(-7px); } }
+@keyframes loader-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-loader *,
+  .page-loader *::after { animation: none !important; }
+  .loader-laser { display: none; }
+}
