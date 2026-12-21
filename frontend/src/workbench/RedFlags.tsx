@@ -7,13 +7,30 @@ import { useLoad } from "../hooks";
 import "./redflags.css";
 
 function shown(input: RedFlagInput): string {
-  return formatValue({ value_decimal: input.value, value_text: null, normalized_unit: input.unit, validation_status: "valid" });
+  const negative = input.value.startsWith("-");
+  const text = formatValue({
+    value_decimal: negative ? input.value.slice(1) : input.value,
+    value_text: null,
+    normalized_unit: input.unit,
+    validation_status: "valid",
+  });
+  return negative ? `−${text}` : text;
+}
+
+const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** "3M to 30 Jun 2026", "As at 30 Jun 2026", or the financial year as it is. */
+function periodName(period: string): string {
+  const part = /^(?:(\d{1,2}M)_to_|AS_AT_)(\d{4}-\d{2}-\d{2})$/.exec(period);
+  if (!part) return period;
+  const date = day.format(new Date(part[2]!));
+  return part[1] ? `${part[1]} to ${date}` : `As at ${date}`;
 }
 
 function Evidence({ input }: { input: RedFlagInput }) {
   const body = (
     <>
-      <span className="flag-fact">{input.label} · {input.period.replace("AS_AT_", "as at ").replace("_to_", " to ")}</span>
+      <span className="flag-fact">{input.label} · {periodName(input.period)}</span>
       <strong>{shown(input)}</strong>
       <span className="flag-page">
         {input.page ? `${input.statement} p.${input.page}` : `${input.statement} · no page`}
