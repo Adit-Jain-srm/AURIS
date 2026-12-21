@@ -25,7 +25,8 @@ const HOLD = 9000; // after a person picks a figure, autoplay waits this long
  * board towards the pointer never puts a wire out of line.
  */
 export default function Trace() {
-  const [still] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== false);
+  const [preference] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)"));
+  const [still, setStill] = useState(preference?.matches !== false);
   const [active, setActive] = useState(0);
   const [run, setRun] = useState(0);
   const [landed, setLanded] = useState(still);
@@ -46,6 +47,18 @@ export default function Trace() {
   const held = useRef(0);
   const row = rows[active]!;
   const value = useCount(row.value, landings, still || row.count === false);
+
+  // CSS stops the engraving. Settle the current flight and its timers at the same time.
+  useEffect(() => {
+    if (!preference) return;
+    const change = () => {
+      setStill(preference.matches);
+      setFlying(false);
+      setLanded(preference.matches);
+    };
+    preference.addEventListener("change", change);
+    return () => preference.removeEventListener("change", change);
+  }, [preference]);
 
   function go(i: number) {
     setActive(i);

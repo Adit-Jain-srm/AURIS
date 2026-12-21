@@ -1,19 +1,21 @@
 # Orchestration and human review
 
-*AI extracts. Code calculates. Humans approve.* This is the part where humans approve. It covers
-the workflow's review interrupt, the analyst exception queue, audited corrections, lineage,
-change propagation and maker-checker sign-off. Code: `backend/app/review/`,
-`backend/app/workflow/graph.py`, `backend/app/api/review.py`; UI: the run page's **Review** tab.
+The analyst checks evidence and submits the draft. A different authorised person reviews that exact version. [Staff roles](workbench-access.md#staff-accounts) govern who can submit, approve, reject or release. Guest scenarios are independent copies.
+
+[Workflow graph](../backend/app/workflow/graph.py) · [Review services](../backend/app/review) · [API](../backend/app/api/review.py)
 
 ## Workflow and checkpoints
 
-```
-ingest ×N ─▶ extract ×N ─▶ aggregate ─▶ record_manifest ─▶ calculate ─▶ evaluate_policy ─▶ review_gate
-                                                                                          │      ▲
-                                                                       (nothing material) │      │
-                                                                                          ▼      │
-                                                         finalize ◀────────────────── open? ─▶ await_review ─▶ reverify
-                                                                                               (interrupt)
+```mermaid
+flowchart TD
+    Ingest["Ingest each document"] --> Extract["Run readers in parallel"]
+    Extract --> Merge["Aggregate and record manifest"]
+    Merge --> Calc["Calculate metrics and evaluate policy"]
+    Calc --> Gate{"Open blockers?"}
+    Gate -->|Yes| Hold["Checkpoint and wait for analyst"]
+    Hold -->|Resume| Verify["Reverify and refresh affected records"]
+    Verify --> Gate
+    Gate -->|No| Final["Complete run and allow submission"]
 ```
 
 - **One LangGraph thread per run**: `thread_id = run:<run id>`. Every step is checkpointed:
@@ -119,10 +121,21 @@ and what actually changed. `GET /api/runs/{id}/review/propagations`, `GET …/re
 
 ## Maker-checker sign-off and release
 
-```
-maker submits ─▶ authorised checker (≠ maker) approves ─▶ release
-      ▲                              │ rejects
-      └──────────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant A as Analyst
+    participant S as Appraisal API
+    participant R as Reviewer
+    A->>S: Submit current version and rationale
+    R->>S: Read evidence, policy outcomes and version
+    alt Rejected
+        R->>S: Reject with a reason
+        S-->>A: Return for revision and resubmission
+    else Approved
+        R->>S: Approve unchanged submission
+        R->>S: Request release
+        S-->>R: Verify chain and serve release ZIP
+    end
 ```
 
 - A sign-off covers a **content hash** of the active facts, fresh metrics, current policy
@@ -142,8 +155,8 @@ maker submits ─▶ authorised checker (≠ maker) approves ─▶ release
   records and `release.json` list every rule's outcome, with `pending_policies` (manual review,
   including deferred rules) and `failed_policies`. Release does not turn them into passes.
 
-Drafts (`…/exports/*.xlsx|docx|zip`) are available for completed runs and for runs waiting at
-the review gate; they say DRAFT. Their layouts follow the approved sample templates
+Drafts (XLSX, DOCX, PDF and audit ZIP) are available for completed runs and for runs waiting at
+the review gate; they say DRAFT. The files use the coded template mapping
 ([template-verification.md](template-verification.md)).
 
 - **AI-generated analysis is reviewed like a fact**: each section is accepted or rejected with a

@@ -27,6 +27,7 @@ test("opens immediately with a readable brand, navigation and working sample lin
   expect(container.querySelector(".brand-au")).toHaveTextContent("AU");
   expect(container.querySelector(".brand-ris")).toHaveTextContent("ris");
   const nav = screen.getByRole("navigation", { name: "Main" });
+  expect(screen.getByRole("link", { name: "Watch pitch" })).toHaveAttribute("href", "/pitch");
   for (const link of nav.querySelectorAll("a"))
     expect(container.querySelector(link.hash)).toBeTruthy();
   for (const link of screen.getAllByRole("link", { name: /Open workbench/ }))
@@ -52,6 +53,40 @@ function filledBoard() {
   }));
   return show();
 }
+
+test.each(["default", "reduced"])("the hero keeps both decorative layers with %s motion", (motion) => {
+  const { container } = motion === "reduced" ? filledBoard() : show();
+  const engraving = container.querySelector(".hero-stage .engraving");
+  expect(engraving).toHaveAttribute("aria-hidden", "true");
+  expect(engraving?.querySelector("svg.contours:not(.counterprint) path")).toBeInTheDocument();
+  expect(engraving?.querySelector("svg.counterprint path")).toBeInTheDocument();
+});
+
+test("switching to reduced motion stops the example on the chosen figure without a reload", () => {
+  vi.useFakeTimers();
+  const preference = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => preference);
+  const { container } = show();
+  const bid = screen.getByRole("button", { name: "Minimum bid 140 shares" });
+  fireEvent.click(bid);
+  expect(container.querySelector(".cell")).not.toHaveClass("landed");
+
+  function reduce(matches: boolean) {
+    preference.matches = matches;
+    act(() => {
+      preference.dispatchEvent(new Event("change"));
+    });
+  }
+  reduce(true);
+  expect(container.querySelector(".cell")).toHaveClass("landed");
+  expect(container.querySelector(".cell-body strong")).toHaveTextContent("140 shares");
+  act(() => vi.advanceTimersByTime(12_000));
+  expect(bid).toHaveAttribute("aria-pressed", "true");
+  expect(container.querySelector(".chip, .spark, .steps .run")).toBeNull();
+  reduce(false);
+  expect(bid).toHaveAttribute("aria-pressed", "true");
+  expect(container.querySelector(".cell")).not.toHaveClass("landed");
+});
 
 test("the hero tells one figure after another, like a story", () => {
   vi.useFakeTimers();
@@ -206,6 +241,7 @@ test("the workbench preview shows the source of the exception you pick", () => {
   show();
   const preview = screen.getByRole("region", { name: /One screen for the/ });
   expect(preview).toHaveTextContent("anchor_allocation.pdf");
+  expect(preview).toHaveTextContent("Entered: ₹150");
   const rating = screen.getByRole("button", { name: /Credit rating rule R01/ });
   fireEvent.click(rating);
   expect(rating).toHaveAttribute("aria-pressed", "true");

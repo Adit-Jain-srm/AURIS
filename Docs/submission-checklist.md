@@ -1,46 +1,25 @@
-# Submission checklist
+# Evaluate the IPO appraisal
 
-Deadline: **20 Dec 2026, 12:00 IST**. Tick each box in order; stop at the first one that fails.
+[Live site](https://auris-red.vercel.app) · [Workbench](https://auris-red.vercel.app/dashboard) · [Video](https://auris-red.vercel.app/pitch) · [Source](https://github.com/Adit-Jain-srm/AURIS) · [Slides](AURIS-pitch-deck.pptx)
 
-## 1. Privacy (the organiser's rules)
-- [ ] No real Tonbo file, page image or screenshot is committed (`git ls-files | grep -i -E "pdf|pptx|xlsx"` shows only synthetic samples).
-- [ ] The public site shows only the synthetic "Example Optics" case.
-- [ ] No real Tonbo data was sent to an online AI service.
-- [ ] The video of real data goes only to the organiser, never public.
-- [ ] No passwords in git, chat or tickets (`AURIS-LOCAL-LOGIN.txt` stays outside the repo).
+## Start with one figure
 
-## 2. Ship the code
-- [ ] Open the pull request: https://github.com/Adit-Jain-srm/AURIS/compare/main...feature/frontend-polish?expand=1
-- [ ] CI is green, then merge.
-- [ ] Wait 1–2 minutes for Vercel, then open https://auris-red.vercel.app in a private window.
-- [ ] Start the guest demo and open the run page: it loads in a few seconds, not "Loading run…" for long.
-- [ ] Download the IC Note from the demo run and open it.
+The [allocation letter](../fixtures/synthetic/packet/documents/anchor_allocation.pdf) lists 300,000 shares at ₹105. The analyst exercise begins with a conflicting ₹150 entry. Follow the [walkthrough](demo-questions.md) to see why AUris holds the calculation, then check the corrected ₹3.15 crore in the reports.
 
-## 3. Real-packet run (for the video)
-- [ ] Rebuild the Docker image so Strengths and Strategies are included, then start a fresh database if you want to show upload.
-- [ ] Upload the nine documents, start a run, wait for it to finish (about 3 minutes).
-- [ ] IC Note shows 6 competitive strengths and 4 business strategies with page numbers.
+The live case uses seven fictional Example Optics documents. No registration or local setup is required. To inspect the case offline, use the [MP4](https://auris-red.vercel.app/media/auris-ipo.mp4), [transcript](../frontend/public/media/auris-transcript.txt) and [sample reports](../frontend/public/examples).
 
-## 4. Stopwatch test (Productivity, 10%)
-- [ ] Time the reviewer's work on the run; fill in `STOPWATCH-WORKSHEET.md`.
-- [ ] Time a manual baseline for the same task.
-- [ ] Tell Claude the two numbers so the scorecard can be updated.
+## Demonstration sequence
 
-## 5. Demo video (show all seven)
-- [ ] Ingest the documents
-- [ ] IPO working and IC Note draft
-- [ ] One table validation
-- [ ] One valuation calculation
-- [ ] One policy-limit check
-- [ ] One source conflict
-- [ ] One reviewer override (maker, then checker)
-- [ ] Say it out loud: facts, calculations and judgement are kept separate. AI extracts, code calculates, humans approve.
+| Show | Evidence |
+| --- | --- |
+| Document intake and table validation | Use the [local rehearsal](mvp-readiness.md) to show the source packet, OCR crop and reconciliation of investor rows to the letter total. |
+| Source conflict | In the analyst exercise compare ₹150 with ₹105, adopt the cited reading and enter the reason. |
+| Calculation and policy | Inspect the ₹3.15 crore allocation. Try a different price in the scenario view. Check the rating evidence against [R01](contracts/policy-rules.md) and record a decision before submitting. |
+| Review | Start the independent reviewer case. Inspect the submission, enter a reason, approve or reject, and check the history. Use two [staff accounts](workbench-access.md#staff-accounts) to demonstrate a shared handoff. |
+| Reports | Open the workbook and IC note. Match the cited value and review event to the audit ZIP. Save each session’s files before switching. |
 
-## 6. Final
-- [ ] README and `Docs/evaluation-scorecard.md` match what you showed.
-- [ ] Tag the release: `git tag v0.1.0 && git push origin v0.1.0`
-- [ ] Fill the submission form: live URL, repository link, video link.
-- [ ] Open the submitted links once from a different device or private window.
+## Reproduce the checks
 
-## Minimum if time is short
-Privacy check, merge, video, submit.
+- The [local setup](development.md) runs without a hosted service. After installation, `python -m app.devtools.mvp` in `backend/` checks 78 labelled answers and writes the evidence report. [CI](https://github.com/Adit-Jain-srm/AURIS/actions/workflows/ci.yml) also verifies the frontend, backend, spreadsheet recalculation and Docker builds.
+- The [scorecard](evaluation-scorecard.md) covers a different, nine-document development packet. The [timing study](time-measurement.md) separates processing time from estimated analyst savings. The [template comparison](template-verification.md) records where the workbook differs from the reference.
+- Approval applies to a specific version of the appraisal. The bank retains the investment decision. [Organiser material](../usecase%202_IPO%20Working%20Note6811419/README.md) stays outside the public demonstration.

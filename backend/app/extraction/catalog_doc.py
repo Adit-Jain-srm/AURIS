@@ -35,8 +35,8 @@ def render() -> str:
     lines = [
         "# Field catalogue",
         "",
-        "Every fact the extraction layer produces. The financial and policy engines read these keys, "
-        "in these units. Generated from `app/extraction/catalog.py`; do not edit by hand.",
+        "The calculation and policy engines use these keys and units. "
+        "Regenerate this page from [the catalogue](catalog.py) with `python -m app.extraction.catalog_doc`.",
         "",
         "**Conventions**",
         "",
@@ -50,7 +50,7 @@ def render() -> str:
         "- `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have "
         "one value per item.",
         "- `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, "
-        "audit). The mapping is proposed: it has not been checked against an approved sample template.",
+        "audit). See [template verification](../../../Docs/template-verification.md) for layout checks.",
         "",
         f"{len(specs)} fields, {sum(s.mandatory for s in specs)} mandatory.",
         "",

@@ -1,9 +1,19 @@
 # Template verification
 
-AURIS's IPO Working (XLSX) and IC Note (DOCX) were mapped to the approved sample templates
-supplied for the use case (an IPO Working workbook and an Investment Approval Note for a real
-issuer). The samples are confidential and stay out of git (`/private/`); this repository holds
-labels only, never their values.
+The [report mapping](../backend/app/exports/templates.py) stores labels and layout rules from the reference IPO Working workbook and IC note. Source files remain private. The [checker](../backend/app/devtools/template_check.py) compares labels and order. It does not validate financial values or visual styling.
+
+## Result on 20 December 2026
+
+A fresh [synthetic run](mvp-readiness.md) passed both output-to-code checks. The separate comparison between the code and the supplied workbook flagged differences. The full checker returned exit code 1.
+
+| Comparison | Result |
+| --- | --- |
+| Generated workbook against code | All expected sheets and labels present in the expected order |
+| Generated note against code | Header, headings, order and table labels matched |
+| Reference note against code | Header, headings, order and table labels matched |
+| Reference workbook against code | Sheet names matched. Six summary labels were unmatched. Five summary and eight working-sheet labels were flagged for ordering. |
+
+The earlier check counted 146 mapped labels across the samples. The current check compares each sheet separately and checks order. Reconcile the unmatched labels and ordering with the template owner before claiming an exact workbook match. The public CI suite checks synthetic outputs against the code and cannot access the private reference files.
 
 ## What was compared
 
@@ -11,7 +21,7 @@ labels only, never their values.
 |---|---|---|
 | Sheet names | `IPO Summary`, `IPO working` | Same two sheets first, then Summary, Facts, Financials, Policy & Limits, Exceptions & Sources |
 | IPO Summary layout | Labels in A, values in B | Same; C unit or period, D a plain note, E the source citation (additions) |
-| Summary labels | Issue details, price band, lot, EPS and P/E, category table, application, policy table, limits | All present with the sample's wording and order, including its spelling ("Lisiting Date") |
+| Summary labels | Issue details, price band, lot, EPS and P/E, category table, application, policy table, limits | Mapped in code, with the reference differences recorded above |
 | Derived cells | Spreadsheet formulas | Formulas for P/E, category % and amount, extra shares, full book size, application and allotment, available limit, cost of funds and the scenario table (subscription times 50–200) |
 | Reviewer inputs | Typed values | Yellow cells left blank (bank proposal, limits, margin, TREPS/FD rates, listing premium); nothing filled from a source |
 | IC Note header | `INVESTMENT APPROVAL NOTE` | Same, with a page number footer |
@@ -23,28 +33,14 @@ labels only, never their values.
 
 ## How to re-run
 
-```
-cd backend
+Run the [rehearsal](mvp-readiness.md) first. From `backend/`, set `SAMPLE_XLSX` and `SAMPLE_DOCX` to the private reference paths and `REPORT_DIR` to the printed directory containing the generated workbook and note.
+
+```bash
 python -m app.devtools.template_check \
-  --sample-xlsx "../private/uc2/04 Expected Output/<sample>.xlsx" \
-  --sample-docx "../private/uc2/04 Expected Output/<sample>.docx" \
-  --xlsx <generated ipo-working.xlsx> --docx <generated ic-note.docx>
+  --sample-xlsx "$SAMPLE_XLSX" --sample-docx "$SAMPLE_DOCX" \
+  --xlsx "$REPORT_DIR/ipo-working.xlsx" --docx "$REPORT_DIR/ic-note.docx"
 ```
 
-It prints JSON with lists of missing sheets, labels and headings (labels only, no cell values)
-and exits 1 on any miss. The packet end-to-end test runs the same check on generated output.
+## Human review
 
-## Result (2026-12-18)
-
-The original sample comparison reported all 146 mapped labels. The current checker also tests
-each workbook sheet separately and checks row order. CI uses the synthetic output to verify
-the mapping and deliberately moves, removes and reorders labels to test for regressions.
-The confidential samples are unavailable in CI. Rerun the command above with the originals
-to verify them under the stricter checks. All figures in an export come from its own run.
-
-## Still for people to confirm
-
-- That the additions (columns C–E, the extra sections and annexure) are acceptable to the
-  committee.
-- The sample's free-text sections (promoter background, competitive strengths, strategies) are
-  left as *analyst to complete*: AURIS does not extract them.
+Confirm whether the extra citation columns, sections and annexure are appropriate for the committee. The readers can extract strengths and strategies from the prospectus headings. An analyst still checks context and completes missing sections. Recommendation and signatures remain human responsibilities.

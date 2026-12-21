@@ -8,6 +8,11 @@
 /data/
 /private/
 fixtures/real/
+/usecase 2_IPO Working Note6811419/*
+!/usecase 2_IPO Working Note6811419/README.md
+
+# Local pitch renders and editing archives. The web copy lives in frontend/public/media.
+/output/
 
 # Python
 .venv/
@@ -28,6 +33,7 @@ dist/
 
 # OS / editor
 .DS_Store
+/.cursor/
 .idea/
 .vscode/
 *.tsbuildinfo

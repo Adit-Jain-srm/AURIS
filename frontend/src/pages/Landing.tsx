@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, FileSearch, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CirclePlay, Menu, X } from "lucide-react";
+import { Contours } from "../landing/Contours";
 import Logo from "../landing/Logo";
 import Impact from "../landing/Impact";
 import Outputs from "../landing/Outputs";
@@ -89,6 +90,10 @@ export default function Landing() {
       <main>
         <section id="overview" aria-labelledby="intro-title">
           <div className="hero-stage">
+            <div className="engraving" aria-hidden="true">
+              <Contours />
+              <Contours reverse />
+            </div>
             <div className="hero-content story-width">
               <div className="hero-copy">
                 <div className="edition">
@@ -108,9 +113,9 @@ export default function Landing() {
                   <Link className="action" to="/dashboard" onClick={enter}>
                     {leaving ? "Opening…" : "Open workbench"} <ArrowRight size={21} />
                   </Link>
-                  <a href="#method" className="demo-link">
-                    <FileSearch size={20} /> Explore example
-                  </a>
+                  <Link to="/pitch" className="demo-link">
+                    <CirclePlay size={21} aria-hidden="true" /> Watch pitch
+                  </Link>
                 </div>
                 <Impact />
               </div>

@@ -1,6 +1,6 @@
 # Field catalogue
 
-Every fact the extraction layer produces. The financial and policy engines read these keys, in these units. Generated from `app/extraction/catalog.py`; do not edit by hand.
+The calculation and policy engines use these keys and units. Regenerate this page from [the catalogue](catalog.py) with `python -m app.extraction.catalog_doc`.
 
 **Conventions**
 
@@ -9,7 +9,7 @@ Every fact the extraction layer produces. The financial and policy engines read 
 - `Sources` lists the authority tiers, most authoritative first. Documents in the same tier are equally authoritative: if they disagree, a person decides.
 - A fact with `validation_status = needs_review` is not agreed and must not feed a calculation or a policy decision until a reviewer confirms it. Draft policy rules are always `needs_review`.
 - `entity` scoped fields have one value per peer, investor or shareholder; `list` fields have one value per item.
-- `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, audit). The mapping is proposed: it has not been checked against an approved sample template.
+- `Output` is where the value goes in the deliverables (IPO Working summary, IC Note section, audit). See [template verification](../../../Docs/template-verification.md) for layout checks.
 
 167 fields, 54 mandatory.
 

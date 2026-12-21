@@ -1,8 +1,19 @@
 # Workbench access
 
+[Try the exercises](https://auris-red.vercel.app/dashboard) · [Walkthrough](demo-questions.md) · [Local setup](development.md)
+
 The guest cases use seven synthetic Example Optics files. Both start from a separate copy
-of a prepared run. An analyst's submission never becomes the reviewer's case. For a real
-handoff between people, use two staff accounts on the same private backend.
+of a prepared run. An analyst's submission never becomes the reviewer's case. For a shared
+handoff, use two staff accounts on the same private backend.
+
+| Workspace | Start here | What you can do |
+| --- | --- | --- |
+| Analyst exercise | **Enter as analyst** | Correct the anchor price, record a policy decision and submit |
+| Reviewer exercise | **Enter as reviewer** | Inspect a separate submission, approve or reject, and check the audit history |
+| Shared staff installation | **Staff sign in** | Work on the same appraisal from separate profiles |
+| [Snapshot](https://auris-red.vercel.app/dashboard?snapshot=1) | Open the static link | Inspect the example without saving changes |
+
+**End session & switch role** discards the active exercise. Download the audit ZIP first.
 
 ## Staff accounts
 
@@ -105,7 +116,7 @@ private backend. No staff credentials are needed for the public exercises.
    are unavailable. Test a second reviewer session to check that it starts undecided.
 
 `npm run preview` serves static files only. For local interaction run the frontend dev server
-and the backend in the [development instructions](../README.md#local-development).
+and the backend in the [development instructions](development.md#run-the-api).
 For just the two cases, the lighter backend command is
 `uvicorn app.web:evaluation_app --factory --host 127.0.0.1 --port 8000` from `backend/`.
 It uses local session storage, ignores dotenv files and needs no cloud account.

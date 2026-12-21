@@ -6,6 +6,9 @@ const backend = process.env.AURIS_BACKEND_URL ?? "http://localhost:8000";
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: { input: ["index.html", "pitch.html"] },
+  },
   server: {
     port: 5173,
     proxy: { "/api": { target: backend, changeOrigin: true } },

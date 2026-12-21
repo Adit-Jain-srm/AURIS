@@ -10,7 +10,9 @@ Only `FieldRole.CANONICAL` facts are selected. Existing validators also require 
 
 ## Selection and compatibility
 
-Facts are loaded in deterministic order, but ordering is never used to resolve semantic ambiguity. Growth needs exactly two revenue/PAT periods; the earlier and later facts are assigned previous/current, and calculator validation checks period type, duration, ordering, entity, and basis. For single-period metrics the service requires a unique canonical fact per required key. ROE selects only balance-sheet facts exactly AS_AT the explicit PAT start/end dates. If selection is ambiguous, a structured INVALID_FACT or PERIOD_INCOMPATIBLE issue is produced.
+For multiple financial years, the [period selector](../../backend/app/calculations/service.py) honours `current_period` and `prior_period`. With no selection it uses the latest full year and the previous available full year. A default selection on ambiguous history carries a warning. Keys with a single fact retain that reading. If a requested year is absent from a multi-year series, the metric blocks.
+
+Growth requires two eligible observations after selection. The validator checks their order, duration, entity and accounting basis. A single-period metric needs one eligible observation per key. ROE checks opening and closing equity against the PAT period boundaries. Remaining ambiguity produces a structured issue.
 
 ## Missing, invalid, and reconciliation cases
 
@@ -18,4 +20,4 @@ Missing facts are passed as missing calculator inputs and become structured BLOC
 
 ## Conditional/manual review
 
-Existing calculator functions emit COMPUTED or BLOCKED only. Persistence preserves CONDITIONAL and MANUAL_REVIEW should a future caller provide them, but orchestration does not synthesize either status without an approved policy rule. Legacy status projection never represents them as computed.
+The calculation engine emits `computed` or `blocked`. The persistence model can also represent `conditional` and `manual_review`. The [policy workflow](../contracts/policy-rules.md) records its own outcomes separately. A computed amount does not imply a passing policy check.

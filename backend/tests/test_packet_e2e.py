@@ -147,7 +147,14 @@ def test_the_whole_packet_extracts_with_every_fact_cited(
                     assert source["crop"] in bundle.namelist()
                 else:  # a slide deck: cited by slide and excerpt, there is no page image
                     assert source["crop"] is None and source["excerpt"].strip()
-        assert b"<!--DATA-->" not in bundle.read("index.html")
+        html = bundle.read("index.html").decode()
+        embedded = json.loads(html.split('id="data">', 1)[1].split("</script>", 1)[0])
+        labels = embedded["metric_labels"]
+        assert labels.keys() == summary["computed"].keys()
+        assert all(name and unit for name, unit in labels.values())
+        assert labels["financial.revenue_growth"] == ["Revenue growth", "%"]
+        assert labels["exposure.headroom_internal_pct"][1] == "percentage points"
+        assert labels["anchor.allocation_crore"][1] == "₹ crore"
         assert bundle.read("audit.zip") == (target / "audit.zip").read_bytes()
     # The note's limits table carries the headroom the engine calculated from the deck's figures.
     limits = next(

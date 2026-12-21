@@ -192,6 +192,25 @@ def test_full_seller_list_adds_sellers_the_cover_leaves_out_without_double_count
     assert waca["Asha Rao"].evidence.page == 1  # already on the cover: not read again
 
 
+def test_cover_sellers_are_read_when_ruled_table_detection_misses_the_table() -> None:
+    ctx = context(layout_pdf([COVER]))
+    ctx.ruled_tables = lambda _number: []  # type: ignore[method-assign]
+
+    out = RhpExtractor().extract(ctx)
+    shares = by_entity(out, "issue.selling_shareholder_shares")
+    assert {name: candidate.value for name, candidate in shares.items()} == {
+        "Asha Rao": D("600000"),
+        "Example Holdings Private Limited": D("300000"),
+    }
+    assert all(candidate.evidence.page == 1 for candidate in shares.values())
+    waca = by_entity(out, "issue.selling_shareholder_waca")
+    assert {name: candidate.value for name, candidate in waca.items()} == {
+        "Asha Rao": D("10.50"),
+        "Example Holdings Private Limited": D("0"),
+    }
+    assert waca["Asha Rao"].evidence.page == 1
+
+
 def test_a_seller_whose_count_differs_between_lists_is_stated_twice_so_it_is_flagged() -> None:
     out = extract(asha_shares="650,000")
     asha = [c for c in all_of(out, "issue.selling_shareholder_shares") if c.entity == "Asha Rao"]
