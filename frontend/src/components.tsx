@@ -8,6 +8,7 @@ import {
   STATUS_LABELS,
 } from "./format";
 import type { DocumentRead, OcrStatus, PageKind, RunStatus } from "./api";
+import LoaderSheet from "./workbench/LoaderSheet";
 
 type Tone = "neutral" | "good" | "warn" | "bad" | "info";
 
@@ -92,10 +93,10 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 
 export function Loading({ what }: { what: string }) {
   return (
-    <p className="loading-mini" role="status">
-      <span className="mini-sheet" aria-hidden="true" />
-      Loading {what}…
-    </p>
+    <div className="loading-block" role="status">
+      <LoaderSheet />
+      <p>Loading {what}…</p>
+    </div>
   );
 }
 

@@ -149,7 +149,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
             <p>Trace a figure to its source or decide whether to approve a draft. No registration required.</p>
             <div className="scenario-list">
               {scenarios.map(({ role, title, detail, icon: Icon }) => (
-                <button
+                <button aria-busy={pending === role}
                   type="button"
                   key={role}
                   disabled={!!pending}
@@ -201,7 +201,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
                   maxLength={256}
                 />
               </label>
-              <button className="btn btn-primary" disabled={!!pending}>
+              <button aria-busy={pending === "staff"} className="btn btn-primary" disabled={!!pending}>
                 {pending === "staff" ? "Signing in…" : "Sign in"}
               </button>
             </form>

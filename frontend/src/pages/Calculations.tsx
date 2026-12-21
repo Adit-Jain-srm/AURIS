@@ -121,7 +121,7 @@ export default function Calculations({ runId }: { runId: string }) {
     <>
       <div className="toolbar">
         {!demo && identity?.role !== "reviewer" && (
-          <button className="btn btn-primary" disabled={pending} onClick={calculate}>
+          <button aria-busy={pending} className="btn btn-primary" disabled={pending} onClick={calculate}>
             {pending ? "Calculating…" : rows.length ? "Recalculate metrics" : "Calculate metrics"}
           </button>
         )}
