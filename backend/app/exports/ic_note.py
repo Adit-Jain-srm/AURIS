@@ -508,6 +508,40 @@ def _recommendation(doc: DocxDoc) -> None:
     doc.add_paragraph("Approved by ____________________   Date: __________")
 
 
+def _concerns(doc: DocxDoc, data: ExportData) -> None:
+    """What the figures give reason to ask, each with its pages. Screening, never a view."""
+    _heading(doc, "Key Concerns and Questions for Management")
+    doc.add_paragraph().add_run(
+        "Screening prompts worked out by code from cited figures, with fixed thresholds. "
+        "They are not a recommendation, and no AI-generated text is used here."
+    ).italic = True
+    raised = [check for check in data.red_flags if check.status == "flag"]
+    if not raised:
+        doc.add_paragraph("No check that could run breached its threshold.")
+    for number, check in enumerate(raised, start=1):
+        level = "High" if check.severity == "high" else "Watch"
+        doc.add_paragraph().add_run(f"{number}. {check.title} ({level})").bold = True
+        for finding in check.findings:
+            doc.add_paragraph(finding, style="List Bullet")
+        if check.question:
+            doc.add_paragraph(f"Question for management: {check.question}")
+        cited = source_line((i.filename or "document", i.page) for i in check.inputs)
+        pending = (
+            " Includes figures awaiting review."
+            if any(i.needs_review for i in check.inputs)
+            else ""
+        )
+        _small(doc, f"Rule: {check.rule} {cited}.{pending}")
+    clear = [check.topic for check in data.red_flags if check.status == "clear"]
+    if clear:
+        doc.add_paragraph(f"Within thresholds: {', '.join(clear)}.")
+    unchecked = [c for c in data.red_flags if c.status == "not_checked"]
+    if unchecked:
+        doc.add_paragraph("Not checked, so no comfort should be taken from their absence above:")
+        for check in unchecked:
+            doc.add_paragraph(f"{check.topic}: {check.reason}", style="List Bullet")
+
+
 def _annexure(doc: DocxDoc, data: ExportData) -> None:
     _heading(doc, "Annexure 1")
     doc.add_paragraph(data.issuer).runs[0].bold = True
@@ -628,6 +662,7 @@ def build_ic_note(data: ExportData) -> bytes:
     _policy(doc, data)
     _exceptions(doc, data)
     _recommendation(doc)
+    _concerns(doc, data)
     _annexure(doc, data)
 
     _heading(doc, "Annexure 2: Cited Facts Register")

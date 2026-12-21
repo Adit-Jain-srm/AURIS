@@ -437,3 +437,22 @@ def test_review_report_distinguishes_stale_revisions_from_computed_zero(client: 
     results = {r[1]: r[2] for r in wb["Calculations"].values if r[0] == "fin.test"}
     assert results["stale"] == "STALE"
     assert Decimal(results["computed"].removesuffix(" percent")) == 0
+
+
+def test_the_ic_note_carries_the_concerns_and_never_reads_an_unchecked_item_as_clean(
+    client: TestClient, rhp_pdf: bytes
+) -> None:
+    run_id = _completed_run(client, rhp_pdf)
+    checks = client.get(f"/api/runs/{run_id}/red-flags").json()
+    doc = DocxDocument(io.BytesIO(client.get(f"/api/runs/{run_id}/exports/ic-note.docx").content))
+    text = [p.text for p in doc.paragraphs]
+    start = text.index("Key Concerns and Questions for Management")
+    section = text[start : text.index("Annexure 1")]
+    assert "not a recommendation" in section[1]
+    for check in checks:
+        if check["status"] == "flag":
+            assert f"Question for management: {check['question']}" in section
+            assert all(finding in section for finding in check["findings"])
+        elif check["status"] == "not_checked":
+            assert f"{check['topic']}: {check['reason']}" in section
+    assert any(check["status"] == "not_checked" for check in checks)
