@@ -35,6 +35,18 @@ EBITDA = "kpi.ebitda"
 _ANNUAL = re.compile(r"^FY\d{4}$")
 _INTERIM = re.compile(r"^\d{1,2}M_to_(\d{4}-\d{2}-\d{2})$")
 _HUNDRED = Decimal(100)
+_STATEMENT = {
+    REVENUE: "P&L",
+    PAT: "P&L",
+    PBT: "P&L",
+    OTHER_INCOME: "P&L",
+    CASH_FLOW: "Cash flow",
+    RECEIVABLES: "Balance sheet",
+    INVENTORIES: "Balance sheet",
+    DEBT_LONG: "Balance sheet",
+    DEBT_SHORT: "Balance sheet",
+    EBITDA: "KPI table",
+}
 
 
 @dataclass(frozen=True)
@@ -42,6 +54,7 @@ class Input:
     field_key: str
     label: str
     period: str
+    statement: str
     value: str
     unit: str
     needs_review: bool
@@ -82,6 +95,7 @@ class _Facts:
         }
         seen: dict[tuple[str, str], dict[tuple[Decimal, str], _Point]] = {}
         interim_ends: dict[str, date] = {}
+        balance_ends: dict[str, date] = {}
         for row in rows:
             if row.entity or not row.period or row.value_decimal_exact is None:
                 continue
@@ -93,8 +107,11 @@ class _Facts:
             elif interim:
                 label = row.period
                 interim_ends[label] = date.fromisoformat(interim.group(1))
-            elif row.period_end in year_ends and row.period.startswith("AS_AT_"):
-                label = year_ends[row.period_end]  # a year-end balance sheet belongs to that year
+            elif row.period.startswith("AS_AT_"):
+                # A year-end balance sheet belongs to that year; a later one keeps its date.
+                label = year_ends.get(row.period_end, row.period) if row.period_end else row.period
+                if label == row.period and row.period_end:
+                    balance_ends[label] = row.period_end
             else:
                 continue
             value = Decimal(row.value_decimal_exact)
@@ -103,6 +120,7 @@ class _Facts:
                 field_key=row.field_key,
                 label=get_spec(row.field_key).label,
                 period=label,
+                statement=_STATEMENT.get(row.field_key, "Source"),
                 value=row.value_decimal_exact,
                 unit=unit,
                 needs_review=row.validation_status == ValidationStatus.NEEDS_REVIEW,
@@ -119,6 +137,8 @@ class _Facts:
         last_year_end = max(year_ends) if year_ends else date.min
         later = [label for label, end in interim_ends.items() if end > last_year_end]
         self.interim = max(later, key=lambda label: interim_ends[label]) if later else None
+        after = [label for label, end in balance_ends.items() if end > last_year_end]
+        self.latest_balance = max(after, key=lambda label: balance_ends[label]) if after else None
 
     def get(self, key: str, period: str) -> _Point | None:
         return self.points.get((key, period))
@@ -149,6 +169,14 @@ def _money(point: _Point) -> str:
     if point.source.unit == "INR_crore":
         return f"{sign}₹{amount} crore"
     return f"{sign}{amount}"
+
+
+def _period_name(label: str) -> str:
+    """'3M to 30 Jun 2026', 'as at 30 Jun 2026' or the financial year as it is."""
+    if label.startswith("AS_AT_"):
+        return f"as at {date.fromisoformat(label[6:]):%d %b %Y}"
+    months, found, until = label.partition("M_to_")
+    return f"{months}M to {date.fromisoformat(until):%d %b %Y}" if found else label
 
 
 def _signed(pct: Decimal) -> str:
@@ -185,12 +213,12 @@ def _cash_conversion(facts: _Facts) -> Check:
     check = Check(
         "cash_conversion",
         "Cash conversion",
-        "Profit is not turning into cash",
-        "Operating cash flow below half of profit after tax. High when it is negative.",
-        question="Why has reported profit not come through as cash, and where is it tied up?",
+        "Positive profit, weak cash conversion",
+        "PAT > 0 and OCF / PAT < 0.5x. High when OCF < 0.",
+        question="When will these earnings convert to cash, and what is tying up working capital?",
     )
     assessed = 0
-    for year in facts.years:
+    for year in [*facts.years, *([facts.interim] if facts.interim else [])]:
         found = facts.together((PAT, CASH_FLOW), year)
         if not found or found[0].value <= 0:
             continue
@@ -199,7 +227,7 @@ def _cash_conversion(facts: _Facts) -> Check:
         if cash.value < pat.value / 2:
             _flag(
                 check,
-                f"{year}: profit {_money(pat)}, operating cash flow {_money(cash)}.",
+                f"{_period_name(year)}: profit {_money(pat)}, operating cash flow {_money(cash)}.",
                 found,
                 high=cash.value < 0,
             )
@@ -233,8 +261,8 @@ def _receivables(facts: _Facts) -> Check:
     check = Check(
         "receivables_growth",
         "Receivables against sales",
-        "Receivables are growing faster than sales",
-        "Receivables growth more than 20 points above revenue growth. High above 50 points.",
+        "Receivables growing ahead of revenue",
+        "Receivables growth - revenue growth > 20 pts, full years. High > 50 pts.",
         question="Which customers make up the increase, how old is it, and how much is collected?",
     )
     return _outpaces_revenue(facts, RECEIVABLES, check, "receivables")
@@ -244,8 +272,8 @@ def _inventory(facts: _Facts) -> Check:
     check = Check(
         "inventory_growth",
         "Inventory against sales",
-        "Inventory is building up faster than sales",
-        "Inventory growth more than 20 points above revenue growth. High above 50 points.",
+        "Inventory build-up ahead of revenue",
+        "Inventory growth - revenue growth > 20 pts, full years. High > 50 pts.",
         question="What is in the added inventory, is there a firm order for it, and is any slow?",
     )
     return _outpaces_revenue(facts, INVENTORIES, check, "inventory")
@@ -255,8 +283,8 @@ def _revenue_decline(facts: _Facts) -> Check:
     check = Check(
         "revenue_decline",
         "Sales trend",
-        "Sales fell",
-        "Revenue from operations down more than 10% on the year. High above 20%.",
+        "Revenue contraction",
+        "Revenue from operations down > 10%, full year on full year. High > 20%.",
         question="What caused the fall in revenue, and what orders in hand support a recovery?",
     )
     assessed = 0
@@ -279,16 +307,48 @@ def _revenue_decline(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (REVENUE,))
 
 
+def _profit_decline(facts: _Facts) -> Check:
+    check = Check(
+        "profit_decline",
+        "Profit after tax",
+        "Profit decline or swing to loss",
+        "PAT down > 10%, full year on full year. High > 20% or a swing to loss.",
+        question="How much of the fall in profit is one-off, and when does it recover?",
+    )
+    assessed = 0
+    for before, after in facts.pairs():
+        old = facts.together((PAT,), before)
+        new = facts.together((PAT,), after)
+        if not old or not new:
+            continue
+        change = _growth(old[0].value, new[0].value)
+        if change is None:
+            continue
+        assessed += 1
+        if change < -10:
+            what = "swung to a loss" if new[0].value < 0 else f"{_signed(change)}"
+            _flag(
+                check,
+                f"{after}: profit after tax {what}, from {_money(old[0])} to {_money(new[0])}.",
+                [*old, *new],
+                high=change < -20,
+            )
+    return _finish(check, assessed, facts, (PAT,))
+
+
 def _debt(facts: _Facts) -> Check:
     check = Check(
         "debt_growth",
         "Borrowings",
-        "Borrowings have risen",
-        "Long and short term borrowings together up more than 20% on the year. High above 50%.",
+        "Rising borrowings",
+        "Long + short term borrowings up > 20% between balance sheet dates. High > 50%.",
         question="What was the new borrowing used for, and will the issue proceeds repay it?",
     )
     assessed = 0
-    for before, after in facts.pairs():
+    spans = facts.pairs()
+    if facts.latest_balance and facts.years:
+        spans = [*spans, (facts.years[-1], facts.latest_balance)]
+    for before, after in spans:
         old = facts.together((DEBT_LONG, DEBT_SHORT), before)
         new = facts.together((DEBT_LONG, DEBT_SHORT), after)
         if not old or not new:
@@ -302,7 +362,7 @@ def _debt(facts: _Facts) -> Check:
         if change > 20:
             _flag(
                 check,
-                f"{after}: total borrowings {_signed(change)}.",
+                f"{_period_name(after)}: total borrowings {_signed(change)} since {before}.",
                 [*old, *new],
                 high=change > 50,
             )
@@ -313,8 +373,8 @@ def _other_income(facts: _Facts) -> Check:
     check = Check(
         "other_income",
         "Other income share",
-        "A large part of profit is not from operations",
-        "Other income above 20% of profit before tax. High above 40%.",
+        "High reliance on other income",
+        "PBT > 0 and other income / PBT > 20%. High > 40%.",
         question="What is in other income, and how much of it will repeat after listing?",
     )
     assessed = 0
@@ -338,8 +398,8 @@ def _profit_jump(facts: _Facts) -> Check:
     check = Check(
         "profit_jump",
         "Profit against sales",
-        "Profit rose much faster than sales",
-        "Profit after tax growth more than 25 points above revenue growth.",
+        "Profit growth well ahead of revenue",
+        "PAT growth - revenue growth > 25 pts, full years.",
         question="Which cost or one-off item explains the jump in profit before the issue?",
     )
     assessed = 0
@@ -366,12 +426,15 @@ def _margin_swing(facts: _Facts) -> Check:
     check = Check(
         "margin_swing",
         "Operating margin",
-        "Operating margin moved sharply",
-        "EBITDA margin up or down by more than 5 points on the year.",
+        "Sharp move in operating margin",
+        "EBITDA margin moves > 5 pts against the previous full year. Part year may be seasonal.",
         question="What changed in pricing, mix or cost, and is the new margin sustainable?",
     )
     assessed = 0
-    for before, after in facts.pairs():
+    spans = facts.pairs()
+    if facts.interim and facts.years:
+        spans = [*spans, (facts.years[-1], facts.interim)]
+    for before, after in spans:
         old = facts.together((EBITDA, REVENUE), before)
         new = facts.together((EBITDA, REVENUE), after)
         if not old or not new or old[1].value <= 0 or new[1].value <= 0:
@@ -382,7 +445,7 @@ def _margin_swing(facts: _Facts) -> Check:
         if abs(now - was) > 5:
             _flag(
                 check,
-                f"{after}: EBITDA margin {was:.1f}% to {now:.1f}%.",
+                f"{_period_name(after)}: EBITDA margin {now:.1f}% against {was:.1f}% in {before}.",
                 [*old, *new],
             )
     return _finish(check, assessed, facts, (EBITDA, REVENUE))
@@ -392,8 +455,8 @@ def _latest_loss(facts: _Facts) -> Check:
     check = Check(
         "latest_loss",
         "Latest part-year result",
-        "The latest period shows a loss",
-        "Profit after tax below zero in a part-year period after the last full year.",
+        "Loss in the latest part year",
+        "PAT < 0 in a part-year period after the last full year.",
         question="What drove the latest loss, and how did the same months look a year earlier?",
     )
     period = facts.interim
@@ -419,6 +482,7 @@ _CHECKS: tuple[Callable[[_Facts], Check], ...] = (
     _receivables,
     _inventory,
     _revenue_decline,
+    _profit_decline,
     _debt,
     _other_income,
     _profit_jump,

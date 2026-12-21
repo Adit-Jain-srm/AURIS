@@ -236,7 +236,7 @@ describe("RunDetail", () => {
 
   it("raises red flags with their pages, a question, and what could not be checked", async () => {
     const input = {
-      field_key: "fin.pat", label: "Profit after tax", period: "FY2025", value: "70.000", unit: "INR_crore",
+      field_key: "fin.pat", label: "Profit after tax", period: "FY2025", statement: "P&L", value: "70.000", unit: "INR_crore",
       needs_review: false, document_id: "doc-1", filename: "synthetic-rhp.pdf", page: 94, evidence_id: "ev-1",
     };
     const base = { severity: null, findings: [], question: null, reason: null, inputs: [], rule: "A stated threshold.", topic: "A topic" };
@@ -255,6 +255,7 @@ describe("RunDetail", () => {
     expect(within(card).getByRole("link", { name: /Profit after tax/ })).toHaveAttribute(
       "href", "/documents/doc-1?page=94&evidence=ev-1",
     );
+    expect(within(card).getByText("P&L p.94")).toBeInTheDocument();
     expect(screen.getByText("Needs inventories.")).toBeInTheDocument();
     // A clear check is named neutrally, never by the problem it looked for.
     expect(screen.getByText("Other income share")).toBeInTheDocument();

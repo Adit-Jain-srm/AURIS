@@ -13,10 +13,10 @@ function shown(input: RedFlagInput): string {
 function Evidence({ input }: { input: RedFlagInput }) {
   const body = (
     <>
-      <span className="flag-fact">{input.label} · {input.period.replace("_to_", " to ")}</span>
+      <span className="flag-fact">{input.label} · {input.period.replace("AS_AT_", "as at ").replace("_to_", " to ")}</span>
       <strong>{shown(input)}</strong>
       <span className="flag-page">
-        {input.page ? `p.${input.page}` : "no page"}
+        {input.page ? `${input.statement} p.${input.page}` : `${input.statement} · no page`}
         {input.needs_review ? " · awaiting review" : ""}
       </span>
     </>

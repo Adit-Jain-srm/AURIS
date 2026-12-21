@@ -162,3 +162,32 @@ def test_an_unreviewed_input_is_marked_and_flags_come_first() -> None:
     checks = red_flags(session, run)
     assert checks[0].key == "cash_conversion"
     assert [i.needs_review for i in checks[0].inputs] == [True, False]
+
+
+def test_a_profit_fall_and_a_swing_to_loss_are_flagged_on_full_years_only() -> None:
+    session, run = _session()
+    _fact(session, run, PAT, "FY2025", "70")
+    _fact(session, run, PAT, "FY2026", "-5")
+    _fact(session, run, PAT, "3M_to_2026-06-30", "1")
+    check = _checks(session, run)["profit_decline"]
+    assert (check.status, check.severity) == ("flag", "high")
+    assert check.findings == [
+        "FY2026: profit after tax swung to a loss, from ₹70.00 crore to -₹5.00 crore."
+    ]
+
+
+def test_part_year_ratios_and_balance_dates_are_read() -> None:
+    session, run = _session()
+    _fact(session, run, REVENUE, "FY2026", "400")
+    _fact(session, run, PAT, "3M_to_2026-06-30", "10")
+    _fact(session, run, CASH, "3M_to_2026-06-30", "-4")
+    _fact(session, run, LONG, "AS_AT_2026-03-31", "0")
+    _fact(session, run, SHORT, "AS_AT_2026-03-31", "100")
+    _fact(session, run, LONG, "AS_AT_2026-06-30", "0")
+    _fact(session, run, SHORT, "AS_AT_2026-06-30", "160")
+    checks = _checks(session, run)
+    assert checks["cash_conversion"].findings[0].startswith("3M to 30 Jun 2026:")
+    assert checks["debt_growth"].findings == [
+        "as at 30 Jun 2026: total borrowings +60.0% since FY2026."
+    ]
+    assert {i.statement for i in checks["cash_conversion"].inputs} == {"P&L", "Cash flow"}

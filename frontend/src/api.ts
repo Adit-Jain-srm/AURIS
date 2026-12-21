@@ -408,6 +408,7 @@ export interface RedFlagInput {
   field_key: string;
   label: string;
   period: string;
+  statement: string;
   value: string;
   unit: string;
   needs_review: boolean;
