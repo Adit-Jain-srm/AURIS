@@ -431,7 +431,24 @@ export interface RedFlag {
   inputs: RedFlagInput[];
 }
 
+export interface TieResult {
+  period: string;
+  period_name: string;
+  ok: boolean;
+  printed: string;
+  worked: string;
+  difference: string;
+  inputs: RedFlagInput[];
+}
+
+export interface SumCheck {
+  key: string;
+  title: string;
+  results: TieResult[];
+}
+
 export const factsApi = {
+  selfCheck: (id: string) => request<SumCheck[]>(`/runs/${id}/self-check`),
   redFlags: (id: string) => request<RedFlag[]>(`/runs/${id}/red-flags`),
   compare: (id: string, base?: string) =>
     request<CompareRead>(`/runs/${id}/compare${base ? `?base=${encodeURIComponent(base)}` : ""}`),

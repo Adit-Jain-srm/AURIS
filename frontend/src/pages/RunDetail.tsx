@@ -11,6 +11,7 @@ import Review from "./Review";
 import Reading from "../workbench/Reading";
 import Compare from "../workbench/Compare";
 import RedFlags from "../workbench/RedFlags";
+import SelfCheck from "../workbench/SelfCheck";
 
 const tabs = {
   review: "Review & sign-off",
@@ -18,7 +19,7 @@ const tabs = {
   calculations: "Calculations",
   facts: "Facts",
   exceptions: "Exceptions",
-  coverage: "Coverage",
+  coverage: "Checks & coverage",
   compare: "Compare",
 };
 // One line under the tabs, so nobody has to guess what a tab is for.
@@ -28,7 +29,7 @@ const TAB_HELP: Record<keyof typeof tabs, string> = {
   calculations: "Every ratio and total, worked out by code from cited facts. A figure built on a doubtful input stays blocked.",
   facts: "Everything read from the documents, each with the page it came from. Open Sources to compare readings.",
   exceptions: "Every problem the checks found, most serious first.",
-  coverage: "How many of the fields the IPO working needs were found, by section.",
+  coverage: "Whether the figures read add up, and how many of the fields the IPO working needs were found.",
   compare: "What changed since the documents were first read, or against another run, with pages.",
 };
 type Tab = keyof typeof tabs;
@@ -567,7 +568,12 @@ export default function RunDetail() {
           )}
           {activeTab === "facts" && <Facts runId={r.id} specs={specs} />}
           {activeTab === "exceptions" && <Exceptions runId={r.id} />}
-          {activeTab === "coverage" && <CoverageTab runId={r.id} />}
+          {activeTab === "coverage" && (
+            <>
+              <SelfCheck key={`check-${r.id}`} runId={r.id} />
+              <CoverageTab runId={r.id} />
+            </>
+          )}
           {activeTab === "calculations" && <Calculations key={r.id} runId={r.id} />}
           {activeTab === "compare" && <Compare key={r.id} runId={r.id} />}
           {activeTab === "flags" && <RedFlags key={r.id} runId={r.id} />}

@@ -46,6 +46,18 @@ _STATEMENT = {
     DEBT_LONG: "Balance sheet",
     DEBT_SHORT: "Balance sheet",
     EBITDA: "KPI table",
+    "fin.total_income": "P&L",
+    "fin.total_expenses": "P&L",
+    "fin.pbt_before_exceptional": "P&L",
+    "fin.tax_current": "P&L",
+    "fin.tax_deferred": "P&L",
+    "fin.total_assets": "Balance sheet",
+    "fin.total_equity": "Balance sheet",
+    "fin.total_liabilities": "Balance sheet",
+    "fin.equity_share_capital": "Balance sheet",
+    "fin.other_equity": "Balance sheet",
+    "kpi.ebitda_margin": "KPI table",
+    "kpi.pat_margin": "KPI table",
 }
 
 
@@ -84,7 +96,7 @@ class _Point:
     source: Input
 
 
-class _Facts:
+class Figures:
     """Issuer figures by (field, year label). A field whose sources differ is left out."""
 
     def __init__(self, rows: list[ExtractedField], filenames: dict[uuid.UUID, str]) -> None:
@@ -188,7 +200,7 @@ def _growth(before: Decimal, after: Decimal) -> Decimal | None:
     return (after - before) / before * _HUNDRED if before > 0 else None
 
 
-def _finish(check: Check, assessed: int, facts: _Facts, keys: tuple[str, ...]) -> Check:
+def _finish(check: Check, assessed: int, facts: Figures, keys: tuple[str, ...]) -> Check:
     if check.findings:
         check.status = "flag"
         check.severity = check.severity or "watch"
@@ -209,7 +221,7 @@ def _flag(check: Check, finding: str, points: list[_Point], *, high: bool = Fals
     check.inputs += [p.source for p in points if (p.source.field_key, p.source.period) not in known]
 
 
-def _cash_conversion(facts: _Facts) -> Check:
+def _cash_conversion(facts: Figures) -> Check:
     check = Check(
         "cash_conversion",
         "Cash conversion",
@@ -234,7 +246,7 @@ def _cash_conversion(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (PAT, CASH_FLOW))
 
 
-def _outpaces_revenue(facts: _Facts, key: str, check: Check, noun: str) -> Check:
+def _outpaces_revenue(facts: Figures, key: str, check: Check, noun: str) -> Check:
     assessed = 0
     for before, after in facts.pairs():
         old = facts.together((key, REVENUE), before)
@@ -257,7 +269,7 @@ def _outpaces_revenue(facts: _Facts, key: str, check: Check, noun: str) -> Check
     return _finish(check, assessed, facts, (key, REVENUE))
 
 
-def _receivables(facts: _Facts) -> Check:
+def _receivables(facts: Figures) -> Check:
     check = Check(
         "receivables_growth",
         "Receivables against sales",
@@ -268,7 +280,7 @@ def _receivables(facts: _Facts) -> Check:
     return _outpaces_revenue(facts, RECEIVABLES, check, "receivables")
 
 
-def _inventory(facts: _Facts) -> Check:
+def _inventory(facts: Figures) -> Check:
     check = Check(
         "inventory_growth",
         "Inventory against sales",
@@ -279,7 +291,7 @@ def _inventory(facts: _Facts) -> Check:
     return _outpaces_revenue(facts, INVENTORIES, check, "inventory")
 
 
-def _revenue_decline(facts: _Facts) -> Check:
+def _revenue_decline(facts: Figures) -> Check:
     check = Check(
         "revenue_decline",
         "Sales trend",
@@ -307,7 +319,7 @@ def _revenue_decline(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (REVENUE,))
 
 
-def _profit_decline(facts: _Facts) -> Check:
+def _profit_decline(facts: Figures) -> Check:
     check = Check(
         "profit_decline",
         "Profit after tax",
@@ -336,7 +348,7 @@ def _profit_decline(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (PAT,))
 
 
-def _debt(facts: _Facts) -> Check:
+def _debt(facts: Figures) -> Check:
     check = Check(
         "debt_growth",
         "Borrowings",
@@ -369,7 +381,7 @@ def _debt(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (DEBT_LONG, DEBT_SHORT))
 
 
-def _other_income(facts: _Facts) -> Check:
+def _other_income(facts: Figures) -> Check:
     check = Check(
         "other_income",
         "Other income share",
@@ -394,7 +406,7 @@ def _other_income(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (OTHER_INCOME, PBT))
 
 
-def _profit_jump(facts: _Facts) -> Check:
+def _profit_jump(facts: Figures) -> Check:
     check = Check(
         "profit_jump",
         "Profit against sales",
@@ -422,7 +434,7 @@ def _profit_jump(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (PAT, REVENUE))
 
 
-def _margin_swing(facts: _Facts) -> Check:
+def _margin_swing(facts: Figures) -> Check:
     check = Check(
         "margin_swing",
         "Operating margin",
@@ -451,7 +463,7 @@ def _margin_swing(facts: _Facts) -> Check:
     return _finish(check, assessed, facts, (EBITDA, REVENUE))
 
 
-def _latest_loss(facts: _Facts) -> Check:
+def _latest_loss(facts: Figures) -> Check:
     check = Check(
         "latest_loss",
         "Latest part-year result",
@@ -476,7 +488,7 @@ def _latest_loss(facts: _Facts) -> Check:
     return checked
 
 
-_CHECKS: tuple[Callable[[_Facts], Check], ...] = (
+_CHECKS: tuple[Callable[[Figures], Check], ...] = (
     _cash_conversion,
     _latest_loss,
     _receivables,
@@ -495,6 +507,6 @@ def red_flags(session: Session, run_id: uuid.UUID) -> list[Check]:
     """Every check for the run's current facts, the most serious first."""
     rows = active_fields(session, run_id)
     names = dict(session.execute(select(Document.id, Document.filename)).all())
-    facts = _Facts(rows, names)
+    facts = Figures(rows, names)
     checks = [run(facts) for run in _CHECKS]
     return sorted(checks, key=lambda c: _ORDER[(c.status, c.severity)])
