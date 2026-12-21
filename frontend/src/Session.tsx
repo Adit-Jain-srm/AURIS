@@ -123,7 +123,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
         <LiveUpdates initial={user.version}>{children}</LiveUpdates>
       </IdentityContext>
     );
-  if (!access && !error) return <Loading what="your workspace" />;
+  if (!access && !error)
+    return (
+      <div className="loading-page">
+        <Logo />
+        <Loading what="your workspace" />
+      </div>
+    );
   return (
     <div className="access">
       <header>
