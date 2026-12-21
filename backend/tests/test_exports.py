@@ -17,6 +17,7 @@ from openpyxl import load_workbook
 
 from app.exports import templates as tpl
 from app.exports.data import metric_display, metric_formula, uses_v1_formula
+from app.exports.ic_note import _period_columns
 from app.exports.workbook import SHEETS
 from app.models import (
     Metric,
@@ -456,3 +457,14 @@ def test_the_ic_note_carries_the_concerns_and_never_reads_an_unchecked_item_as_c
         elif check["status"] == "not_checked":
             assert f"{check['topic']}: {check['reason']}" in section
     assert any(check["status"] == "not_checked" for check in checks)
+
+
+def test_a_year_shares_one_column_with_its_closing_balance_sheet() -> None:
+    columns = _period_columns(
+        ["FY2025", "AS_AT_2025-03-31", "3M_to_2026-06-30", "AS_AT_2026-06-30", "FY2026"]
+    )
+    assert columns == [
+        ("3M to 30 Jun 2026", {"3M_to_2026-06-30", "AS_AT_2026-06-30"}),
+        ("FY2026", {"FY2026"}),
+        ("FY2025", {"FY2025", "AS_AT_2025-03-31"}),
+    ]
