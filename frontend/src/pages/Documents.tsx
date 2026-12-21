@@ -263,7 +263,7 @@ export default function Documents() {
             <span>
               <strong>{selected.size}</strong> {selected.size === 1 ? "file" : "files"} selected
             </span>
-            <button className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
+            <button aria-busy={starting} className="btn btn-primary" disabled={starting || selected.size === 0} onClick={startRun}>
               {starting ? "Starting…" : "Start run"}
             </button>
           </div>

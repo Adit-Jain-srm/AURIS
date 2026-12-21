@@ -489,7 +489,7 @@ function ComparisonPanel({
                       }
                     }} />
                 </label>
-                <button className="btn" type="button" disabled={searching || !query.trim()} onClick={search}>
+                <button aria-busy={searching} className="btn" type="button" disabled={searching || !query.trim()} onClick={search}>
                   {searching ? "Searching…" : "Search evidence"}
                 </button>
                 {matches && <span role="status">{matches.length} matching regions{matches.length === 25 && " shown. Narrow your search for more."}</span>}
@@ -509,7 +509,7 @@ function ComparisonPanel({
             )}
 
             <Rationale value={rationale} onChange={text => update({ rationale: text })} />
-            <button className="btn btn-primary" type="submit" disabled={busy}>
+            <button aria-busy={busy} className="btn btn-primary" type="submit" disabled={busy}>
               {busy ? "Recording…" : "Record decision"}
             </button>
           </fieldset>
@@ -1203,7 +1203,7 @@ export default function Review({ run, specs, onRunChanged }: { run: RunRead; spe
                 placeholder="note for the audit trail"
                 aria-label="Resume note"
               />
-              <button className="btn btn-primary" onClick={resume} disabled={busy}>
+              <button aria-busy={busy} className="btn btn-primary" onClick={resume} disabled={busy}>
                 {busy ? "Resuming…" : "Resume workflow"}
               </button>
             </div>

@@ -10,7 +10,7 @@
   text-align: center;
   background: radial-gradient(60% 50% at 50% 42%, #e3f3fd 0%, transparent 70%);
 }
-.loader-stage { position: relative; width: 190px; height: 244px; margin: 18px 0 8px; }
+.loader-stage { display: block; flex: none; position: relative; width: 190px; height: 244px; margin: 18px 0 8px; }
 .loader-sheet {
   position: absolute;
   inset: 0;
@@ -26,7 +26,7 @@
   animation: loader-float 3.2s ease-in-out infinite;
 }
 .loader-behind { transform: rotate(6deg) translate(10px, 4px); opacity: 0.7; animation: none; }
-.loader-line { flex: none; height: 8px; border-radius: 4px; background: #e4ecf3; }
+.loader-line { display: block; flex: none; height: 8px; border-radius: 4px; background: #e4ecf3; }
 .loader-line:first-child { height: 11px; background: #33424f; }
 .loader-mark { animation: loader-mark 2.4s ease-in-out infinite both; }
 .loader-laser {
@@ -61,6 +61,23 @@
   background: linear-gradient(90deg, #38b6f8, #ee5a28);
   animation: loader-slide 1.4s ease-in-out infinite;
 }
+/* A wait inside a page or a tab: the same sheet, a size down, in the middle of its space. */
+.loading-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  min-height: min(46vh, 340px);
+  padding: 24px 16px;
+  text-align: center;
+}
+.loading-block .loader-stage { width: 128px; height: 164px; margin: 0; }
+.loading-block .loader-sheet { gap: 9px; padding: 20px 16px; border-radius: 11px; }
+.loading-block .loader-line { height: 6px; }
+.loading-block .loader-line:first-child { height: 8px; }
+.loading-block p { margin: 0; font-size: 0.95rem; font-weight: 700; color: #3b4a57; }
 @keyframes loader-scan {
   0% { top: 4%; opacity: 0; }
   10%, 90% { opacity: 1; }
@@ -78,6 +95,30 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .page-loader *,
-  .page-loader *::after { animation: none !important; }
+  .page-loader *::after,
+  .loading-block * { animation: none !important; }
   .loader-laser { display: none; }
+}
+
+/* A button that is waiting: a small turning ring beside its words. */
+button[aria-busy="true"]:not(.feedback)::before,
+.feedback[aria-busy="true"] .feedback-icon::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  display: inline-block;
+  vertical-align: -2px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: loader-turn 0.7s linear infinite;
+}
+.feedback[aria-busy="true"] .feedback-icon > svg { display: none; }
+.feedback[aria-busy="true"] .feedback-icon::after { margin-right: 0; }
+@keyframes loader-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before,
+  .feedback-icon::after { animation: none !important; }
 }
