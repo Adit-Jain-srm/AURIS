@@ -234,6 +234,35 @@ describe("RunDetail", () => {
     expect(screen.getByText("₹3.15 crore")).toBeInTheDocument();
   });
 
+  it("raises red flags with their pages, a question, and what could not be checked", async () => {
+    const input = {
+      field_key: "fin.pat", label: "Profit after tax", period: "FY2025", value: "70.000", unit: "INR_crore",
+      needs_review: false, document_id: "doc-1", filename: "synthetic-rhp.pdf", page: 94, evidence_id: "ev-1",
+    };
+    const base = { severity: null, findings: [], question: null, reason: null, inputs: [], rule: "A stated threshold.", topic: "A topic" };
+    show({
+      [`/api/runs/${run.id}/red-flags`]: [
+        { ...base, key: "cash", title: "Profit is not turning into cash", status: "flag", severity: "high",
+          findings: ["FY2025: profit up, cash down."], question: "Where is the cash?", inputs: [input] },
+        { ...base, key: "other", title: "Too much other income", topic: "Other income share", status: "clear" },
+        { ...base, key: "stock", title: "Inventory build-up", status: "not_checked", reason: "Needs inventories." },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Red flags" }));
+    const card = await screen.findByRole("article", { name: "Profit is not turning into cash" });
+    expect(within(card).getByText("Where is the cash?")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Profit after tax/ })).toHaveAttribute(
+      "href", "/documents/doc-1?page=94&evidence=ev-1",
+    );
+    expect(screen.getByText("Needs inventories.")).toBeInTheDocument();
+    // A clear check is named neutrally, never by the problem it looked for.
+    expect(screen.getByText("Other income share")).toBeInTheDocument();
+    expect(screen.queryByText("Too much other income")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy the questions" }));
+    expect(await navigator.clipboard.readText()).toContain("1. Where is the cash?");
+  });
+
   it("hides the calculations tab on failed runs", async () => {
     show({ [`/api/runs/${run.id}`]: { ...run, status: "failed" } });
     await screen.findByRole("tab", { name: "Facts" });

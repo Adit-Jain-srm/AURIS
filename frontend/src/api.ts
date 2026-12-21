@@ -404,7 +404,34 @@ export interface CompareRead {
   metrics: { metric_key: string; unit: string | null; before: string | null; after: string | null }[];
 }
 
+export interface RedFlagInput {
+  field_key: string;
+  label: string;
+  period: string;
+  value: string;
+  unit: string;
+  needs_review: boolean;
+  document_id: string | null;
+  filename: string | null;
+  page: number | null;
+  evidence_id: string | null;
+}
+
+export interface RedFlag {
+  key: string;
+  topic: string;
+  title: string;
+  rule: string;
+  status: "flag" | "clear" | "not_checked";
+  severity: "high" | "watch" | null;
+  findings: string[];
+  question: string | null;
+  reason: string | null;
+  inputs: RedFlagInput[];
+}
+
 export const factsApi = {
+  redFlags: (id: string) => request<RedFlag[]>(`/runs/${id}/red-flags`),
   compare: (id: string, base?: string) =>
     request<CompareRead>(`/runs/${id}/compare${base ? `?base=${encodeURIComponent(base)}` : ""}`),
   metrics: (id: string) => request<MetricRead[]>(`/runs/${id}/metrics`),

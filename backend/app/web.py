@@ -15,6 +15,7 @@ from app.api import (
     facts,
     metrics,
     narrative,
+    red_flags,
     review,
     runs,
     system,
@@ -57,6 +58,7 @@ def register(
         exports.router,
         narrative.router,
         compare.router,
+        red_flags.router,
     ):
         app.include_router(router, dependencies=guards)
 

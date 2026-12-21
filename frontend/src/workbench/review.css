@@ -723,16 +723,25 @@ details.advanced[open] > summary {
   font-style: normal;
   text-align: left;
   white-space: normal;
-  opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, 4px);
-  transition:
-    opacity 0.15s,
-    transform 0.15s;
-}
-.info-tip:is(:hover, :focus-visible)::after {
-  opacity: 1;
   transform: translate(-50%, 0);
+  /* Not drawn until asked for: a hidden box still counts towards the page width on a phone. */
+  display: none;
+}
+.info-tip:is(:hover, :focus, :focus-visible)::after {
+  display: block;
+}
+@media (max-width: 600px) {
+  /* A tip centred on an icon near the edge would leave the screen: pin it above the menu. */
+  .info-tip::after {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(var(--desk-bottom, 64px) + 12px);
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
 }
 .draft-chip {
   display: inline-block;

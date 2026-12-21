@@ -10,9 +10,11 @@ import Calculations from "./Calculations";
 import Review from "./Review";
 import Reading from "../workbench/Reading";
 import Compare from "../workbench/Compare";
+import RedFlags from "../workbench/RedFlags";
 
 const tabs = {
   review: "Review & sign-off",
+  flags: "Red flags",
   calculations: "Calculations",
   facts: "Facts",
   exceptions: "Exceptions",
@@ -22,6 +24,7 @@ const tabs = {
 // One line under the tabs, so nobody has to guess what a tab is for.
 const TAB_HELP: Record<keyof typeof tabs, string> = {
   review: "Work through the flagged items, confirm the policy rules, then send the draft for approval.",
+  flags: "What an appraiser would question, each with its pages and a question for management.",
   calculations: "Every ratio and total, worked out by code from cited facts. A figure built on a doubtful input stays blocked.",
   facts: "Everything read from the documents, each with the page it came from. Open Sources to compare readings.",
   exceptions: "Every problem the checks found, most serious first.",
@@ -567,6 +570,7 @@ export default function RunDetail() {
           {activeTab === "coverage" && <CoverageTab runId={r.id} />}
           {activeTab === "calculations" && <Calculations key={r.id} runId={r.id} />}
           {activeTab === "compare" && <Compare key={r.id} runId={r.id} />}
+          {activeTab === "flags" && <RedFlags key={r.id} runId={r.id} />}
         </>
       )}
     </>
