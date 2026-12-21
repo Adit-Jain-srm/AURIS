@@ -118,6 +118,7 @@ function show(overrides: Record<string, unknown> = {}) {
     [`/api/runs/${run.id}/fields`]: fields,
     [`/api/runs/${run.id}/exceptions`]: exceptions,
     [`/api/runs/${run.id}/coverage`]: coverage,
+    [`/api/runs/${run.id}/self-check`]: [],
     "/api/catalog/fields": specs,
     "/api/documents": [],
     "/api/fields/f1": detail,
@@ -234,6 +235,61 @@ describe("RunDetail", () => {
     expect(screen.getByText("₹3.15 crore")).toBeInTheDocument();
   });
 
+  it("raises red flags with their pages, a question, and what could not be checked", async () => {
+    const input = {
+      field_key: "fin.pat", label: "Profit after tax", period: "FY2025", statement: "P&L", value: "70.000", unit: "INR_crore",
+      needs_review: false, document_id: "doc-1", filename: "synthetic-rhp.pdf", page: 94, evidence_id: "ev-1",
+    };
+    const base = { severity: null, findings: [], question: null, reason: null, inputs: [], rule: "A stated threshold.", topic: "A topic" };
+    show({
+      [`/api/runs/${run.id}/red-flags`]: [
+        { ...base, key: "cash", title: "Profit is not turning into cash", status: "flag", severity: "high",
+          findings: ["FY2025: profit up, cash down."], question: "Where is the cash?", inputs: [input] },
+        { ...base, key: "other", title: "Too much other income", topic: "Other income share", status: "clear" },
+        { ...base, key: "stock", title: "Inventory build-up", status: "not_checked", reason: "Needs inventories." },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Red flags" }));
+    const card = await screen.findByRole("article", { name: "Profit is not turning into cash" });
+    expect(within(card).getByText("Where is the cash?")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Profit after tax/ })).toHaveAttribute(
+      "href", "/documents/doc-1?page=94&evidence=ev-1",
+    );
+    expect(within(card).getByText("P&L p.94")).toBeInTheDocument();
+    expect(screen.getByText("Needs inventories.")).toBeInTheDocument();
+    // A clear check is named neutrally, never by the problem it looked for.
+    expect(screen.getByText("Other income share")).toBeInTheDocument();
+    expect(screen.queryByText("Too much other income")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy the questions" }));
+    expect(await navigator.clipboard.readText()).toContain("1. Where is the cash?");
+  });
+
+  it("shows which sums tie out, and asks for a look rather than calling a gap wrong", async () => {
+    const input = {
+      field_key: "fin.total_equity", label: "Total equity", period: "FY2025", statement: "Balance sheet",
+      value: "25.000", unit: "INR_crore", needs_review: false, document_id: "doc-1",
+      filename: "synthetic-rhp.pdf", page: 92, evidence_id: "ev-2",
+    };
+    const side = { period: "FY2025", period_name: "FY2025", inputs: [input] };
+    show({
+      [`/api/runs/${run.id}/self-check`]: [
+        { key: "equity", title: "Total equity = share capital + other equity",
+          results: [{ ...side, ok: false, printed: "25.00", worked: "18.00", difference: "7.00" }] },
+        { key: "pat", title: "Profit after tax = profit before tax - tax", results: [] },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("tab", { name: "Checks & coverage" }));
+    const panel = await screen.findByRole("region", { name: "Self-check" });
+    expect(within(panel).getByText("0 of 1 sums tie out")).toBeInTheDocument();
+    expect(within(panel).getByText(/difference 7.00/)).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "! FY2025" })).toHaveAttribute(
+      "href", "/documents/doc-1?page=92&evidence=ev-2",
+    );
+    expect(within(panel).getByText("Not checked")).toBeInTheDocument();
+  });
+
   it("hides the calculations tab on failed runs", async () => {
     show({ [`/api/runs/${run.id}`]: { ...run, status: "failed" } });
     await screen.findByRole("tab", { name: "Facts" });
@@ -306,7 +362,7 @@ describe("RunDetail", () => {
     show();
     const user = userEvent.setup();
     await screen.findByText("₹ 12.34 crore");
-    await user.click(screen.getByRole("tab", { name: "Coverage" }));
+    await user.click(screen.getByRole("tab", { name: "Checks & coverage" }));
     expect(await screen.findByText("Missing mandatory fields")).toBeInTheDocument();
     expect(screen.getByText("Price band (upper)")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("financial coverage")).toBeInTheDocument());

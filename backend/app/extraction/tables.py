@@ -103,7 +103,16 @@ _MIN_OVERLAP_SHARE = 0.4
 def _geometric_periods(
     cells: list[Cell], intervals: list[tuple[float, float]]
 ) -> list[Period | None]:
-    """Each column's period from the header phrases that sit above it."""
+    """Each column's period from the header phrases that sit above it.
+
+    "As at" is often printed once, over one column, for a row of balance-sheet dates. If the
+    header is such a one (it says "As at" and nothing about a year or period ended), a column
+    that carries only a date is read as that "as at" date.
+    """
+    header = " ".join(c.text for c in cells)
+    as_at_header = bool(re.search(r"\bas\s+at\b", header, re.I)) and not re.search(
+        r"\bfor\s+the\b|\bended\b|\byear\b|\bperiod\b|\bmonths?\b", header, re.I
+    )
     periods: list[Period | None] = []
     for left, right in intervals:
         above = [
@@ -113,7 +122,10 @@ def _geometric_periods(
             >= _MIN_OVERLAP_SHARE * max(min(c.bbox[2] - c.bbox[0], right - left), 1.0)
         ]
         above.sort(key=lambda c: (round(c.bbox[1]), c.bbox[0]))
-        parsed = columns_from_header(" ".join(c.text for c in above))
+        text = " ".join(c.text for c in above)
+        parsed = columns_from_header(text)
+        if not parsed and as_at_header:
+            parsed = columns_from_header(f"As at {text}")
         periods.append(parsed[-1] if parsed else None)
     return periods
 

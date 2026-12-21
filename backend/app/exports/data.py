@@ -26,6 +26,7 @@ from app.models import (
     Run,
     Severity,
 )
+from app.review.red_flags import Check, red_flags
 
 # Presentation is tied to the stored formula revision, independent of the live engine.
 CONCENTRATION = "anchor.largest_allocation_pct"
@@ -138,6 +139,7 @@ class ExportData:
     # facts and calculations are unchanged. Stale, rejected and superseded ones are left out.
     narratives: list[NarrativeSection] = field(default_factory=list)
     policy_sources: dict[str, tuple[str, int]] = field(default_factory=dict)
+    red_flags: list[Check] = field(default_factory=list)
 
     def facts_for(self, key: str) -> list[ExportFact]:
         return [f for f in self.facts if f.spec.key == key]
@@ -352,6 +354,7 @@ def load_export(session: Session, run_id: uuid.UUID) -> ExportData | None:
         events,
         _narratives(session, run_id),
         policy_sources,
+        red_flags=red_flags(session, run_id),
     )
 
 

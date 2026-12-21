@@ -12,15 +12,16 @@ chapter that owns it, never from a lucky match elsewhere in 550 pages.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import pymupdf
 
 from app.extraction.base import Emitter, ExtractionOutput
 from app.extraction.catalog import get_spec
-from app.extraction.context import DocumentContext, RuledCell, RuledTable
+from app.extraction.context import DocumentContext, PageSource, RuledCell, RuledTable
 from app.extraction.extractors.common import (
     Finder,
     number_of,
@@ -28,7 +29,7 @@ from app.extraction.extractors.common import (
     ref_for_ruled_cells,
 )
 from app.extraction.numbers import ParsedNumber, parse_cell
-from app.extraction.pages import EvidenceRef, ref_for_cells
+from app.extraction.pages import Cell, EvidenceRef, ref_for_cells
 from app.extraction.periods import (
     Period,
     as_at,
@@ -52,15 +53,22 @@ _COUNT = r"\d{1,3}(?:,\d{2,3})*"
 _APOS = "'’"
 
 _RHP_DATE = re.compile(
-    r"RED\s+HERRING\s+PROSPECTUS\s+Dated\s+(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+    r"RED\s+HERRING\s+PROSPECTUS\s+Dated:?\s+(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
 )
 _ISSUER = re.compile(
-    r"\n(?P<v>[A-Z][A-Z0-9 &.\-]{2,60}\sLIMITED)\s*\n\s*CORPORATE\s+IDENTITY\s+NUMBER", re.I
+    r"\n(?P<v>[A-Z][A-Z0-9 &.\-]{2,60}\sLIMITED)\s*\n\s*"
+    r"CORPORATE\s+IDENTI(?:TY|FICATION)\s+NUMBER",
+    re.I,
 )
 _CIN = re.compile(
-    r"CORPORATE\s+IDENTITY\s+NUMBER:\s*(?P<v>[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})", re.I
+    r"CORPORATE\s+IDENTI(?:TY|FICATION)\s+NUMBER:\s*(?P<v>[A-Z]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})",
+    re.I,
 )
-_PROMOTERS = re.compile(rf"OUR\s+PROMOTERS?:\s*(?P<v>[A-Z][A-Z ,.{_APOS}]+?)\s*\n", re.I)
+_PROMOTERS = re.compile(
+    rf"(?:THE\s+|OUR\s+)?PROMOTERS?(?:\s+OF\s+OUR\s+COMPANY)?:"
+    rf"\s*(?P<v>[A-Z][A-Z ,.{_APOS}]+?)\s*\n",
+    re.I,
+)
 _INCORPORATED = re.compile(
     r"originally\s+incorporated.*?certificate\s+of\s+incorporation\s+dated\s+"
     r"(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
@@ -72,6 +80,17 @@ _TOTAL = re.compile(
     r"\s+OF\s+(?:Rs\.?|INR|\W)?\s*(?P<fv>\d+(?:\.\d+)?)\s+EACH",
     re.I,
 )
+_LISTING_SENTENCE = re.compile(
+    r"proposed\s+to\s+be\s+listed\s+on\s+(?:the\s+)?(?:Stock\s+Exchanges,\s+being\s+)?"
+    r"(?P<a>BSE\s+Limited).{0,40}?\s+and\s+(?:the\s+)?"
+    r"(?P<b>National\s+Stock\s+Exchange\s+of\s+India\s+Limited)",
+    re.I | re.S,
+)
+_FACE_VALUE = re.compile(
+    r"Equity\s+Shares\s+of\s+(?:the\s+)?face\s+value\s+of\s+(?:Rs\.?|INR|₹)\s*(?P<fv>\d+(?:\.\d+)?)"
+    r"\s+each",
+    re.I,
+)
 _OFS_COVER = re.compile(
     rf"THROUGH\s+AN\s+OFFER\s+FOR\s+SALE\s+OF\s+UP\s+TO\s+(?P<n>{_COUNT})\s+EQUITY\s+SHARES", re.I
 )
@@ -79,17 +98,22 @@ _BID_DATES = (
     (
         "issue.date_anchor",
         re.compile(
-            r"Anchor\s+Investor\s+Bidding\s+Date\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+            r"Anchor\s+Investor\s+Bidding\s+Date(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
         ),
     ),
     (
         "issue.date_open",
-        re.compile(r"Bid/Offer\s+opens\s+on\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I),
+        re.compile(
+            r"Bid\s*/\s*Offer\s+opens\s+on(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
+        ),
     ),
     (
         "issue.date_close",
         re.compile(
-            r"Bid/Offer\s+closes\s+on(?:\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})", re.I
+            r"Bid\s*/\s*Offer\s+closes\s+on(?:\s*\(\d\))?\s+\w+,\s*(?P<d>[A-Za-z]+\s+\d{1,2},\s*\d{4})",
+            re.I,
         ),
     ),
 )
@@ -113,6 +137,11 @@ _EMPLOYEE = re.compile(
 )
 _PRE_POST = re.compile(
     rf"Equity\s+Shares\s+outstanding\s+prior\s+to\s+and\s+after\s+the\s+Offer.*?(?P<n>{_COUNT})\s+Equity\s+Shares",
+    re.I | re.S,
+)
+_PRE_ONLY = re.compile(
+    rf"Equity\s+Shares\s+outstanding\s+prior\s+to\s+the\s+Offer(?:(?!\[●\]).){{0,120}}?"
+    rf"(?P<n>{_COUNT})\s+Equity\s+Shares",
     re.I | re.S,
 )
 _NO_PROCEEDS = re.compile(
@@ -203,7 +232,7 @@ _PEER_RANGE = re.compile(
 _BALANCE: tuple[tuple[str, str], ...] = (
     (r"^Total Assets$", "fin.total_assets"),
     (r"^Total Equity$", "fin.total_equity"),
-    (r"^Equity Share Capital$", "fin.equity_share_capital"),
+    (r"(?:^|\b)Equity Share Capital$", "fin.equity_share_capital"),
     (r"^Other Equity\b", "fin.other_equity"),
     (r"^Long Term Borrowings$", "fin.borrowings_long_term"),
     (r"^Short Term Borrowings$", "fin.borrowings_short_term"),
@@ -223,8 +252,8 @@ _PNL: tuple[tuple[str, str], ...] = (
     (r"^Total Income$", "fin.total_income"),
     (r"^Cost of Materials Consumed$", "fin.cost_of_materials"),
     (r"^Employee Benefits? Expenses?$", "fin.employee_benefit_expenses"),
-    (r"^Finance Costs$", "fin.finance_costs"),
-    (r"^Depreciation and Amortisation Expenses?$", "fin.depreciation_amortisation"),
+    (r"^Finance Costs?$", "fin.finance_costs"),
+    (r"^Depreciation (?:and|&) Amorti[sz]ation(?: Expenses?)?$", "fin.depreciation_amortisation"),
     (r"^Other expenses$", "fin.other_expenses"),
     (r"^Total expenses$", "fin.total_expenses"),
     (
@@ -232,16 +261,20 @@ _PNL: tuple[tuple[str, str], ...] = (
         "fin.pbt_before_exceptional",
     ),
     (r"^Exceptional items$", "fin.exceptional_items"),
-    (r"^Restated Profit before tax$", "fin.pbt"),
+    (r"^Restated Profit(?: */ *\(Loss\))? before tax$", "fin.pbt"),
     (r"^Current tax$", "fin.tax_current"),
     (r"^Deferred tax$", "fin.tax_deferred"),
     (r"^Restated Profit for the year, net of Tax$", "fin.pat"),
+    (r"^Restated Profit(?: */ *\(Loss\))? After Tax(?: for the (?:year|period))?$", "fin.pat"),
     (r"^Total Comprehensive Income for the period$", "fin.total_comprehensive_income"),
     (r"^Basic earnings per share", "fin.eps_basic"),
+    (r"^Basic(?: \(in ₹\))?$", "fin.eps_basic"),
     (r"^Diluted earnings per share", "fin.eps_diluted"),
+    (r"^Diluted(?: \(in ₹\))?$", "fin.eps_diluted"),
 )
 _CASHFLOW: tuple[tuple[str, str], ...] = (
     (r"^Net Cash from Operating Activities", "fin.operating_cash_flow"),
+    (r"^Net cash (?:flows? )?.*operating activities$", "fin.operating_cash_flow"),
 )
 _PER_SHARE = {"fin.eps_basic", "fin.eps_diluted"}
 
@@ -254,26 +287,64 @@ _KPI_ROWS: tuple[tuple[str, str, Unit | None], ...] = (
 )
 
 
+_ENUMERATOR = re.compile(r"^\s*(?:\(?[ivxlcdm]+\)|[ivxlcdm]+\.|\(?[a-z]\)|\d+\.)\s+", re.I)
+_FORMULA_TAIL = re.compile(r"\s*\((?:[IVXA-D]+(?:\s*[+\-]\s*[IVXA-D]+)*|\d+)\)\s*$")
+
+
+def statement_label(label: str) -> str:
+    """A statement row's name without its numbering: "I. Total Income (I+II)" -> "Total Income".
+
+    Prospectuses number rows ("I.", "(i)", "a)") and footnote them ("(1)"); the readers match
+    on the name alone.
+    """
+    cleaned = re.sub(r"^[-–\s]+", "", label)
+    for _ in range(2):
+        cleaned = _ENUMERATOR.sub("", cleaned)
+    return _FORMULA_TAIL.sub("", cleaned).strip()
+
+
 class RhpExtractor:
     name = "rhp-0.1.0"
     doc_types = (DocumentType.RHP,)
 
     def extract(self, ctx: DocumentContext) -> ExtractionOutput:
         em = Emitter(self.name, DocumentType.RHP)
-        self._cover(em, ctx)
-        self._offer(em, ctx)
-        self._shareholding(em, ctx)
-        self._summary_financials(em, ctx)
-        self._basis_for_offer_price(em, ctx)
-        self._authority_sellers(em, ctx)
-        self._seller_costs(em, ctx)
-        self._objects(em, ctx)
-        self._lockin(em, ctx)
-        self._contingent(em, ctx)
-        self._directors(em, ctx)
-        self._risk_factors(em, ctx)
-        self._strengths_and_strategies(em, ctx)
+        steps = (
+            self._cover,
+            self._offer,
+            self._shareholding,
+            self._summary_financials,
+            self._basis_for_offer_price,
+            self._authority_sellers,
+            self._seller_costs,
+            self._objects,
+            self._lockin,
+            self._contingent,
+            self._directors,
+            self._risk_factors,
+            self._strengths_and_strategies,
+        )
+        for step in steps:
+            self._guarded(step, em, ctx)
         return em.output()
+
+    @staticmethod
+    def _guarded(
+        step: Callable[[Emitter, DocumentContext], None], em: Emitter, ctx: DocumentContext
+    ) -> None:
+        """Run one reading step so a layout it does not expect costs only that step's facts.
+
+        A prospectus it has never seen can print a number the readers cannot parse (a digit lost
+        to OCR) or lay a table out differently. That must leave the other steps' facts intact and
+        say what was skipped, never fail the whole document.
+        """
+        before = (len(em.candidates), len(em.notes))
+        try:
+            step(em, ctx)
+        except (ValueError, ArithmeticError, IndexError, KeyError, AttributeError) as exc:
+            del em.candidates[before[0] :]  # keep nothing half-read from the failed step
+            name = step.__name__.lstrip("_").replace("_", " ")
+            em.note("skipped", f"{name}: could not be read ({type(exc).__name__}: {str(exc)[:80]})")
 
     # ------------------------------------------------------------------ page targeting
 
@@ -326,6 +397,11 @@ class RhpExtractor:
         if total:
             em.number("issue.total_shares", total.number("n"), Unit.SHARES, total.ref("n"))
             em.number("issue.face_value", total.number("fv"), Unit.INR_PER_SHARE, total.ref("fv"))
+        else:
+            # A prospectus whose offer size is still blank ([●]) still prints the face value.
+            face = finder.first(_FACE_VALUE)
+            if face:
+                em.number("issue.face_value", face.number("fv"), Unit.INR_PER_SHARE, face.ref("fv"))
         cover_ofs = finder.first(_OFS_COVER)
         if cover_ofs:
             em.number("issue.ofs_shares", cover_ofs.number("n"), Unit.SHARES, cover_ofs.ref("n"))
@@ -347,18 +423,74 @@ class RhpExtractor:
             names = dict.fromkeys(m.group(0).strip() for m in _COMPANY_NAME.finditer(text))
             for name in (n for n in names if not re.search(r"Exchange|Board", n)):
                 em.text("issue.lead_managers", name, block.ref("v"))
-        else:
+        elif not self._managers_by_column(em, finder.ctx):
             em.not_found("issue.lead_managers", "no BOOK RUNNING LEAD MANAGERS block on the cover")
         registrar = finder.first(_REGISTRAR)
         if registrar:
             em.text("issue.registrar", registrar.group("v"), registrar.ref("v"))
 
+    @staticmethod
+    def _managers_by_column(em: Emitter, ctx: PageSource) -> bool:
+        """Lead managers from the first column of the cover table.
+
+        When the table also holds contact persons and phone numbers on the same lines, the
+        names cannot be cut out of the flat text. Their first column can: each name wraps over
+        a few lines and ends in "Limited".
+        """
+        for number in range(1, min(ctx.page_count, 6) + 1):
+            page = ctx.page(number)
+            heading = next(
+                (
+                    i
+                    for i, r in enumerate(page.rows)
+                    if re.fullmatch(r"BOOK RUNNING LEAD MANAGERS", r.text.strip(), re.I)
+                ),
+                None,
+            )
+            if heading is None:
+                continue
+            body = []
+            edge: float | None = None  # where the contact-person column starts
+            for row in page.rows[heading + 1 : heading + 40]:
+                contact = next(
+                    (c for c in row.cells if re.match(r"CONTACT PERSON", c.text, re.I)), None
+                )
+                if contact is not None:
+                    edge = contact.bbox[0] - 5
+                    continue
+                if re.search(r"REGISTRAR|LEGAL COUNSEL|SYNDICATE|BANKER|^[A-Z ]{12,}$", row.text):
+                    break
+                body.append(row)
+            if edge is None:
+                continue
+            names = [
+                [
+                    c
+                    for c in r.cells
+                    if c.bbox[0] < edge
+                    and not re.match(r"^(?:NAMES? AND LOGOS?|MANAGERS?)\b", c.text.strip(), re.I)
+                ]
+                for r in body
+            ]
+            found = 0
+            parts: list[str] = []
+            cells: list[Cell] = []
+            for line in names:
+                if not line:
+                    continue
+                parts.append(" ".join(c.text.strip() for c in line))
+                cells.extend(line)
+                if re.search(r"\b(?:Limited|Ltd\.?)$", parts[-1]):
+                    name = re.sub(r"\s+", " ", " ".join(parts)).strip()
+                    em.text("issue.lead_managers", name, ref_for_cells(cells, number, page.method))
+                    found += 1
+                    parts, cells = [], []
+            if found:
+                return True
+        return False
+
     def _listing(self, em: Emitter, finder: Finder) -> None:
-        hit = finder.first(
-            r"proposed\s+to\s+be\s+listed\s+on\s+the\s+Stock\s+Exchanges,\s+being\s+(?P<a>BSE\s+Limited)"
-            r".{0,40}?\s+and\s+(?P<b>National\s+Stock\s+Exchange\s+of\s+India\s+Limited)",
-            flags=re.I | re.S,
-        )
+        hit = finder.first(_LISTING_SENTENCE.pattern, flags=re.I | re.S)
         if hit:
             em.text("issue.listing_exchanges", "BSE", hit.ref("a"))
             em.text("issue.listing_exchanges", "NSE", hit.ref("b"))
@@ -490,10 +622,20 @@ class RhpExtractor:
                     details={"note": "the RHP states one figure 'prior to and after the Offer'"},
                 )
         else:
-            em.not_found(
-                "capital.pre_offer_shares",
-                "no 'Equity Shares outstanding prior to and after the Offer'",
-            )
+            before = finder.first(_PRE_ONLY)
+            if before:
+                em.number(
+                    "capital.pre_offer_shares",
+                    before.number("n"),
+                    Unit.SHARES,
+                    before.ref("n"),
+                    details={"note": "the RHP states the count before the Offer; after is blank"},
+                )
+            else:
+                em.not_found(
+                    "capital.pre_offer_shares",
+                    "no 'Equity Shares outstanding prior to and after the Offer'",
+                )
         no_proceeds = finder.first(_NO_PROCEEDS)
         if no_proceeds:
             em.decimal(
@@ -516,13 +658,24 @@ class RhpExtractor:
         ):
             hit = finder.first(pattern)
             if hit:
-                em.number(
-                    shares_key,
-                    hit.number("shares"),
-                    Unit.SHARES,
-                    hit.ref("shares"),
-                    details={"holders": hit.group("holders")},
-                )
+                try:
+                    em.number(
+                        shares_key,
+                        hit.number("shares"),
+                        Unit.SHARES,
+                        hit.ref("shares"),
+                        details={"holders": hit.group("holders")},
+                    )
+                except ValueError:
+                    # A digit lost in the PDF itself: say so rather than guess, and still
+                    # read the percentage on the same row.
+                    em.note(
+                        "skipped",
+                        f"{shares_key}: the printed share count '{hit.group('shares')}' is not a "
+                        "valid number",
+                        key=shares_key,
+                        page=hit.ref("shares").page,
+                    )
                 em.number(
                     pct_key,
                     hit.number("pct"),
@@ -551,7 +704,11 @@ class RhpExtractor:
         return found[0], "printed on the page"
 
     def _summary_financials(self, em: Emitter, ctx: DocumentContext) -> None:
-        pages = self._chapter(ctx, r"^SUMMARY FINANCIAL INFORMATION$", (88, 100))
+        pages = self._chapter(
+            ctx,
+            r"^SUMMARY(?: OF)?(?: RESTATED)?(?: CONSOLIDATED)? FINANCIAL INFORMATION$",
+            (88, 100),
+        )
         carried_unit: Unit | None = None
         for number in pages:
             view = ctx.page(number)
@@ -569,7 +726,9 @@ class RhpExtractor:
             return "bs"
         if any(re.search(r"Operating Activities", label, re.I) for label in labels):
             return "cf"
-        if any(re.match(r"^Revenue from Operations$", label, re.I) for label in labels):
+        if any(
+            re.match(r"^Revenue from Operations$", statement_label(label), re.I) for label in labels
+        ):
             return "pnl"
         return "unknown"
 
@@ -586,9 +745,27 @@ class RhpExtractor:
         mapping = {"bs": _BALANCE, "pnl": _PNL, "cf": _CASHFLOW}.get(kind)
         if mapping is None:
             return
+        borrowings_rows = 0
+        cash_rows: dict[str, Any] = {}
         for row in table.rows:
-            label = re.sub(r"^[-–\s]+", "", row.label)
-            for pattern, key in mapping:
+            label = statement_label(row.label)
+            if kind == "bs" and re.fullmatch(r"Cash and cash equivalents", label, re.I):
+                cash_rows["cash"] = row
+            elif kind == "bs" and re.fullmatch(
+                r"Bank balances other than cash and cash equivalents", label, re.I
+            ):
+                cash_rows["bank"] = row
+            rows_mapping = mapping
+            if kind == "bs" and re.fullmatch(r"Borrowings", label, re.I):
+                # Schedule III lists "Borrowings" under non-current, then again under current.
+                borrowings_rows += 1
+                forced = {1: "fin.borrowings_long_term", 2: "fin.borrowings_short_term"}.get(
+                    borrowings_rows
+                )
+                if forced is None:
+                    continue
+                rows_mapping = ((r".*", forced),)
+            for pattern, key in rows_mapping:
                 if not re.search(pattern, label, re.I):
                     continue
                 per_share = key in _PER_SHARE
@@ -631,6 +808,58 @@ class RhpExtractor:
                     ):
                         candidate.status = ValidationStatus.NEEDS_REVIEW
                 break
+        self._cash_and_bank(em, table, cash_rows, unit, basis, basis_source)
+
+    @staticmethod
+    def _cash_and_bank(
+        em: Emitter,
+        table: StatementTable,
+        rows: dict[str, Any],
+        unit: Unit | None,
+        basis: str,
+        basis_source: str,
+    ) -> None:
+        """Cash and bank balances, when the statement prints them as two rows.
+
+        The catalogue field is their total. Adding two printed figures is arithmetic the code
+        does exactly; the fact cites both cells and is marked for the reviewer to confirm.
+        """
+        if "cash" not in rows or "bank" not in rows or unit is None:
+            return
+        if em.has("fin.cash_and_bank"):
+            return  # the statement prints the total itself
+        for cash, bank in zip(rows["cash"].cells, rows["bank"].cells, strict=False):
+            if cash.period is None or cash.period != bank.period:
+                continue
+            if (
+                cash.period.kind != "AS_AT"
+                or cash.number.value is None
+                or bank.number.value is None
+            ):
+                continue
+            total = cash.number.value + bank.number.value
+            refs = [
+                *rows["cash"].row.label_cells(),
+                cash.cell,
+                *rows["bank"].row.label_cells(),
+                bank.cell,
+            ]
+            candidate = em.decimal(
+                "fin.cash_and_bank",
+                total,
+                unit,
+                f"{cash.number.raw} + {bank.number.raw}",
+                ref_for_cells(refs, table.page, rows["cash"].row.method),
+                period=cash.period,
+                basis=basis,
+                decimals=max(cash.number.decimals or 0, bank.number.decimals or 0),
+                details={
+                    "derived": True,
+                    "reason": "cash and cash equivalents plus other bank balances, two rows",
+                    "basis_source": basis_source,
+                },
+            )
+            candidate.status = ValidationStatus.NEEDS_REVIEW
 
     # ------------------------------------------------------------------ basis for offer price
 

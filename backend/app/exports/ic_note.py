@@ -10,8 +10,10 @@ the rationale for investment and every signature are left for people.
 from __future__ import annotations
 
 import io
+import re
 from collections import defaultdict
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
 
 from docx import Document as DocxDocument
@@ -508,6 +510,71 @@ def _recommendation(doc: DocxDoc) -> None:
     doc.add_paragraph("Approved by ____________________   Date: __________")
 
 
+def _concerns(doc: DocxDoc, data: ExportData) -> None:
+    """What the figures give reason to ask, each with its pages. Screening, never a view."""
+    _heading(doc, "Key Concerns and Questions for Management")
+    doc.add_paragraph().add_run(
+        "Screening prompts worked out by code from cited figures, with fixed thresholds. "
+        "They are not a recommendation, and no AI-generated text is used here."
+    ).italic = True
+    raised = [check for check in data.red_flags if check.status == "flag"]
+    if not raised:
+        doc.add_paragraph("No check that could run breached its threshold.")
+    for number, check in enumerate(raised, start=1):
+        level = "High" if check.severity == "high" else "Watch"
+        doc.add_paragraph().add_run(f"{number}. {check.title} ({level})").bold = True
+        for finding in check.findings:
+            doc.add_paragraph(finding, style="List Bullet")
+        if check.question:
+            doc.add_paragraph(f"Question for management: {check.question}")
+        cited = source_line((i.filename or "document", i.page) for i in check.inputs)
+        pending = (
+            " Includes figures awaiting review."
+            if any(i.needs_review for i in check.inputs)
+            else ""
+        )
+        _small(doc, f"Rule: {check.rule} {cited}.{pending}")
+    clear = [check.topic for check in data.red_flags if check.status == "clear"]
+    if clear:
+        doc.add_paragraph(f"Within thresholds: {', '.join(clear)}.")
+    unchecked = [c for c in data.red_flags if c.status == "not_checked"]
+    if unchecked:
+        doc.add_paragraph("Not checked, so no comfort should be taken from their absence above:")
+        for check in unchecked:
+            doc.add_paragraph(f"{check.topic}: {check.reason}", style="List Bullet")
+
+
+def _period_columns(periods: Iterable[str]) -> list[tuple[str, set[str]]]:
+    """One column per closing date, newest first: a year's flows and its balance sheet together.
+
+    Returns (heading, the period labels that belong in it). Financial years end on 31 March.
+    """
+    columns: dict[date, set[str]] = defaultdict(set)
+    other: set[str] = set()
+    for period in {p for p in periods if p}:
+        year = re.fullmatch(r"FY(\d{4})", period)
+        dated = re.fullmatch(r"(?:AS_AT_|\d{1,2}M_to_)(\d{4}-\d{2}-\d{2})", period)
+        if year:
+            columns[date(int(year[1]), 3, 31)].add(period)
+        elif dated:
+            columns[date.fromisoformat(dated[1])].add(period)
+        else:
+            other.add(period)
+    named = []
+    for end in sorted(columns, reverse=True):
+        labels = columns[end]
+        year_label = next((p for p in labels if p.startswith("FY")), None)
+        part = next((p for p in labels if "M_to_" in p), None)
+        if year_label:
+            name = year_label
+        elif part:
+            name = f"{part.split('M_to_')[0]}M to {end:%d %b %Y}"
+        else:
+            name = f"As at {end:%d %b %Y}"
+        named.append((name, labels))
+    return named + [(p, {p}) for p in sorted(other)]
+
+
 def _annexure(doc: DocxDoc, data: ExportData) -> None:
     _heading(doc, "Annexure 1")
     doc.add_paragraph(data.issuer).runs[0].bold = True
@@ -525,18 +592,14 @@ def _annexure(doc: DocxDoc, data: ExportData) -> None:
 
     doc.add_paragraph().add_run("Key Financial Numbers (In Rs crores)").bold = True
     rows = [(label, data.facts_for(key)) for label, key in tpl.KEY_FINANCIALS]
-    periods = sorted(
-        {f.period for _, facts in rows for f in facts if f.period and not f.entity},
-        key=lambda p: (p.startswith("FY"), p),
-        reverse=True,
-    )
-    if periods:
-        table = _table(doc, ("Particulars", *periods), len(periods) + 1)
+    columns = _period_columns(f.period for _, facts in rows for f in facts if not f.entity)
+    if columns:
+        table = _table(doc, ("Particulars", *(name for name, _ in columns)), len(columns) + 1)
         for label, facts in rows:
             cells = table.add_row().cells
             cells[0].text = label
-            for cell, period in zip(cells[1:], periods, strict=True):
-                matches = [f for f in facts if not f.entity and f.period == period]
+            for cell, (_, periods) in zip(cells[1:], columns, strict=True):
+                matches = [f for f in facts if not f.entity and f.period in periods]
                 if len(matches) <= 1:
                     _fill(cell, matches)
                 else:
@@ -628,6 +691,7 @@ def build_ic_note(data: ExportData) -> bytes:
     _policy(doc, data)
     _exceptions(doc, data)
     _recommendation(doc)
+    _concerns(doc, data)
     _annexure(doc, data)
 
     _heading(doc, "Annexure 2: Cited Facts Register")
