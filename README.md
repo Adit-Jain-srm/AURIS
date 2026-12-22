@@ -5,6 +5,7 @@
   <a href="Docs/development.md"><img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-285680"></a>
   <a href="Docs/architecture.md"><img alt="FastAPI and LangGraph" src="https://img.shields.io/badge/FastAPI-LangGraph-08796B"></a>
   <a href="frontend/package.json"><img alt="React and TypeScript" src="https://img.shields.io/badge/React-TypeScript-1469AC"></a>
+  <a href="https://deepwiki.com/Adit-Jain-srm/AURIS"><img alt="Ask DeepWiki" src="https://deepwiki.com/badge.svg"></a>
 </p>
 
 <p align="center">
